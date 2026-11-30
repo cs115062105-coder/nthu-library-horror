@@ -48,9 +48,13 @@ NEED = 4
 # 躲貓貓的角色：連線後在選角大廳選，Q 放技能（使用者：可以加各種角色，每個角色有技能）
 CHARS = {
     "catcher": {"senior": ("學長", "探查", "顯示室友現在在哪一層、大概在哪一帶（3 秒）。", 45),
-                "athlete": ("體保生", "暴衝", "10 秒內跑速 ×1.6，結束後喘 3 秒。", 60)},
+                "athlete": ("體保生", "暴衝", "10 秒內跑速 ×1.6，結束後喘 3 秒。", 60),
+                "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯鎖住 15 秒，室友沒辦法換樓層。", 60),
+                "stalker": ("埋伏者", "埋伏", "在腳下放一個感應器 60 秒，室友經過 3 公尺內你會收到通報。", 50)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 20 秒，不用去廁所。", 60),
-                 "faker": ("騙子學弟", "假警報", "在別層放出假的偷卷通報，騙抓人的跑過去。", 45)},
+                 "faker": ("騙子學弟", "假警報", "在別層放出假的偷卷通報，騙抓人的跑過去。", 45),
+                 "nerd": ("書呆子", "速讀", "15 秒內做偷卷任務的速度變兩倍。", 50),
+                 "shy": ("社恐", "隱身", "5 秒內抓人的看不到你（坐著時不能用）。", 60)},
 }
 DISGUISE = 20.0
 TASK_TIME = 8.0
@@ -117,6 +121,10 @@ class Versus:
         self.skill_cd = 0.0
         self.dash = 0.0
         self.disguise = 0.0
+        self.speedread = 0.0
+        self.cloak = 0.0
+        self.locks = {}             # 樓層 → 樓梯還鎖幾秒（糾察隊長）
+        self.traps = []             # 埋伏者的感應器：[樓層, 位置, 剩幾秒]
         self.host = net.is_host
         self.outfit = random_outfit(random.Random(seed))
         self.avatar = None
@@ -457,6 +465,9 @@ class Versus:
     def take_stairs(self, direction):
         g = self.g
         stair = g.world.stairs[direction]
+        if self.locks.get(self.floor, 0) > 0:
+            g.show_hint(f"樓梯門被糾察隊長鎖住了！（還有 {int(self.locks[self.floor]) + 1} 秒）", 2)
+            return
         blocked = BLOCKED.get((self.floor, direction))
         if blocked or not stair.get("target"):
             g.show_hint(blocked or "這裡沒有路了。", 2)
@@ -837,6 +848,23 @@ class Versus:
             self.net.send({"t": "outfit", "o": list(o)})
             g.play("page")
             g.show_hint(f"快速換裝：{int(DISGUISE)} 秒內你穿{wear(o)}。", 3)
+        elif self.char == "guard":
+            self.net.send({"t": "lock", "f": self.floor, "s": 15})
+            g.play("shh")
+            g.show_hint(f"{self.floor} 的樓梯鎖住 15 秒！室友想換樓層也沒辦法。", 3)
+        elif self.char == "stalker":
+            p = g.player.position
+            self.net.send({"t": "trap", "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
+            g.show_hint("在腳下藏了一個感應器（60 秒）。室友經過就會響。", 3)
+        elif self.char == "nerd":
+            self.speedread = 15.0
+            g.play("page")
+            g.show_hint("速讀模式！15 秒內做任務快兩倍。", 2)
+        elif self.char == "shy":
+            if self.seat is not None:
+                return
+            self.cloak = 5.0
+            g.show_hint("社恐發作，存在感歸零……（5 秒內抓人的看不到你）", 3)
         elif self.char == "faker":
             todo = [k for k, t in enumerate(self.tasks) if k not in self.done and t["floor"] != self.floor] or \
                    [k for k in range(len(self.tasks)) if k not in self.done]
@@ -860,6 +888,23 @@ class Versus:
             if self.disguise <= 0:
                 self.net.send({"t": "outfit", "o": list(self.outfit)})
                 self.g.show_hint("外套脫掉了，換回原本的穿著。", 2)
+        self.speedread = max(0.0, self.speedread - dt)
+        if self.cloak > 0:
+            self.cloak -= dt
+            if self.cloak <= 0:
+                self.g.show_hint("存在感回來了。", 1.5)
+        for f in list(self.locks):
+            self.locks[f] -= dt
+            if self.locks[f] <= 0:
+                del self.locks[f]
+        p = self.g.player.position
+        for trap in list(self.traps):        # 室友這台：踩到感應器就通知抓人的
+            trap[2] -= dt
+            if trap[2] <= 0:
+                self.traps.remove(trap)
+            elif trap[0] == self.floor and (Vec3(trap[1].x - p.x, 0, trap[1].z - p.z)).length() < 3:
+                self.traps.remove(trap)
+                self.net.send({"t": "tripped", "f": trap[0], "x": round(p.x, 1), "z": round(p.z, 1)})
         on = self.char is not None and self.started and not self.over
         self.skill_text.enabled = self.skill_bg.enabled = on
         if on:
@@ -913,7 +958,7 @@ class Versus:
                 self.finish_change()
         covered = blind or self.changing > 0
         if self.doing is not None:
-            self.do_t += dt
+            self.do_t += dt * (2 if self.speedread > 0 else 1)
             if self.do_t >= TASK_TIME:
                 self.finish_task()
         doing = self.doing is not None
@@ -971,7 +1016,7 @@ class Versus:
         if self.send_t <= 0:
             self.send_t = 0.05
             mode = 4 if self.seat is not None else (2 if g.running else 3 if g.sneaking else 1) if g.moving else 0
-            hidden = self.changing > 0
+            hidden = self.changing > 0 or self.cloak > 0
             self.net.send({"t": "s", "x": round(p.x, 2), "z": round(p.z, 2), "y": round(p.rotation_y, 1),
                            "p": round(p.camera_pivot.rotation_x, 1), "m": mode, "h": hidden,
                            "f": self.floor, "v": self.view,
@@ -1113,6 +1158,15 @@ class Versus:
                 fastops.bulk_destroy([self.puddles.pop(m["id"])])
             elif m["k"] == "book":
                 self.throw(m.get("f", "1F"), Vec3(m["x"], m["y"], m["z"]), Vec3(m["dx"], m["dy"], m["dz"]), mine=False)
+        elif t == "lock":
+            self.locks[m["f"]] = m["s"]
+            if m["f"] == self.floor:
+                g.show_hint(f"喀嚓——{m['f']} 的樓梯門被鎖住了（{m['s']} 秒）！", 3)
+        elif t == "trap":
+            self.traps.append([m["f"], Vec3(m["x"], 0, m["z"]), 60.0])
+        elif t == "tripped":
+            g.show_hint(f"感應器響了！室友剛經過 {m['f']} 的埋伏點！", 4)
+            self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 6)
         elif t == "probe":           # 抓人的（學長）探查：回傳自己在哪層、大概哪裡
             p = g.player.position
             r = random.Random()
@@ -1250,10 +1304,10 @@ class DuoPanel:
         # 選角大廳（躲貓貓）：連上之後兩邊各自選角色、按準備，兩邊都準備好才開始
         self.picking = False
         self.pick_root = Entity(parent=lobby.panel, enabled=False)
-        self.char_buttons = [_button(self.pick_root, "角色", 0.0, lambda: self.choose(0), x=-0.22, width=0.42),
-                             _button(self.pick_root, "角色", 0.0, lambda: self.choose(1), x=0.22, width=0.42)]
-        self.ready_button = _button(self.pick_root, "準備好了", -0.09, self.toggle_ready, x=0, width=0.42)
-        self.pick_status = Text(parent=self.pick_root, position=(-0.42, -0.16), scale=0.8, color=ACCENT,
+        self.char_buttons = [_button(self.pick_root, "角色", 0.02 - (i // 2) * 0.075, lambda i=i: self.choose(i),
+                                     x=-0.22 + (i % 2) * 0.44, width=0.42) for i in range(4)]
+        self.ready_button = _button(self.pick_root, "準備好了", -0.15, self.toggle_ready, x=0, width=0.42)
+        self.pick_status = Text(parent=self.pick_root, position=(-0.42, -0.2), scale=0.8, color=ACCENT,
                                 line_height=1.2)
         self.driver = Entity(update=self.update)
         self.pick("hide")
@@ -1295,17 +1349,17 @@ class DuoPanel:
         self.root.enabled = False
         self.pick_root.enabled = True
         self.lobby.panel_title.text = "選角大廳"
-        for b, k in zip(self.char_buttons, self.keys):
-            b.text = CHARS[role][k][0]
+        for i, b in enumerate(self.char_buttons):
+            b.enabled = i < len(self.keys)
+            if b.enabled:
+                b.text = CHARS[role][self.keys[i]][0]
         self.refresh_pick()
 
     def refresh_pick(self):
         role = self.pick_role
-        lines = [f"你是{ROLE_NAME[role]}。選一個角色，按 Q 用技能：", ""]
-        for k in self.keys:
-            name, skill, desc, cd = CHARS[role][k]
-            lines.append(f"{'▶ ' if k == self.char else '　'}{name}｜{skill}（冷卻 {cd} 秒）")
-            lines.append(f"　　{desc}")
+        name, skill, desc, cd = CHARS[role][self.char]
+        lines = [f"你是{ROLE_NAME[role]}。選一個角色，遊戲中按 Q 用技能。", "",
+                 f"{name}｜{skill}（冷卻 {cd} 秒）", desc]
         self.lobby.panel_text.text = "\n".join(lines)
         for b, k in zip(self.char_buttons, self.keys):
             b.color = self.accent if k == self.char else self.idle
