@@ -46,17 +46,26 @@ TASKS = {"1F": "翻閱覽桌上別人忘記的考古題", "2F": "翻期刊區藏
          "4F": "找老師指定的參考書", "5F": "抄微積分解答本", "6F": "借西文原文書"}
 NEED = 4
 # 躲貓貓的角色：連線後在選角大廳選，Q 放技能（使用者：可以加各種角色，每個角色有技能）
+# 技能平衡（使用者：所有技能平衡一下，不要有些太強）。一局 6 分鐘，冷卻 60 秒大約能用 5–6 次。
+# 原則：資訊類技能給「大概」不給精確；位移類不能跟腎上腺素疊；每個技能對方都有辦法應對。
 CHARS = {
-    "catcher": {"senior": ("學長", "探查", "顯示室友現在在哪一層、大概在哪一帶（3 秒）。", 45),
-                "athlete": ("體保生", "暴衝", "10 秒內跑速 ×1.6，結束後喘 3 秒。", 60),
-                "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯鎖住 15 秒，室友沒辦法換樓層。", 60),
-                "stalker": ("埋伏者", "埋伏", "在腳下放一個感應器 60 秒，室友經過 3 公尺內你會收到通報。", 50)},
-    "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 20 秒，不用去廁所。", 60),
-                 "faker": ("騙子學弟", "假警報", "在別層放出假的偷卷通報，騙抓人的跑過去。", 45),
-                 "nerd": ("書呆子", "速讀", "15 秒內做偷卷任務的速度變兩倍。", 50),
-                 "shy": ("社恐", "隱身", "5 秒內抓人的看不到你（坐著時不能用）。", 60)},
+    "catcher": {"senior": ("學長", "探查", "顯示室友在哪一層、大概哪一帶（範圍很大，3 秒）。室友會察覺被探查。", 60),
+                "athlete": ("體保生", "暴衝", "8 秒內跑速 ×1.6（不跟腎上腺素疊加），結束後喘 3 秒。", 50),
+                "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯鎖住 20 秒，室友在這層沒辦法換樓層。", 55),
+                "stalker": ("埋伏者", "埋伏", "在腳下藏一個感應器 45 秒（同時只能有一個），室友經過 3 公尺內你會收到通報。", 50)},
+    "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所。", 60),
+                 "faker": ("騙子學弟", "假警報", "在別層放出假的偷卷通報，騙抓人的跑過去。", 60),
+                 "nerd": ("書呆子", "速讀", "12 秒內做偷卷任務的速度變兩倍。", 50),
+                 "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60)},
 }
-DISGUISE = 20.0
+DISGUISE = 15.0
+DASH, DASH_TIRED = 8.0, 3.0
+LOCK_TIME = 20
+TRAP_TIME = 45.0
+SPEEDREAD = 12.0
+CLOAK = 4.0
+PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
+MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
 TASK_TIME = 8.0
 BLOCKED = {("1F", "down"): "B1 密集書庫：館員專用。", ("6F", "up"): "7F 是行政中心，不對外開放。"}
 
@@ -837,9 +846,9 @@ class Versus:
             self.net.send({"t": "probe"})
             g.show_hint("探查中……", 1.5)
         elif self.char == "athlete":
-            self.dash = 10.0
+            self.dash = DASH
             g.play("sting", volume=0.3)
-            g.show_hint("暴衝！10 秒內跑超快。", 2)
+            g.show_hint(f"暴衝！{int(DASH)} 秒內跑超快。", 2)
         elif self.char == "dresser":
             if self.seat is not None or self.doing is not None:
                 return
@@ -849,22 +858,22 @@ class Versus:
             g.play("page")
             g.show_hint(f"快速換裝：{int(DISGUISE)} 秒內你穿{wear(o)}。", 3)
         elif self.char == "guard":
-            self.net.send({"t": "lock", "f": self.floor, "s": 15})
+            self.net.send({"t": "lock", "f": self.floor, "s": LOCK_TIME})
             g.play("shh")
-            g.show_hint(f"{self.floor} 的樓梯鎖住 15 秒！室友想換樓層也沒辦法。", 3)
+            g.show_hint(f"{self.floor} 的樓梯鎖住 {LOCK_TIME} 秒！室友想換樓層也沒辦法。", 3)
         elif self.char == "stalker":
             p = g.player.position
             self.net.send({"t": "trap", "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
-            g.show_hint("在腳下藏了一個感應器（60 秒）。室友經過就會響。", 3)
+            g.show_hint(f"在腳下藏了一個感應器（{int(TRAP_TIME)} 秒，舊的會收回）。室友經過就會響。", 3)
         elif self.char == "nerd":
-            self.speedread = 15.0
+            self.speedread = SPEEDREAD
             g.play("page")
-            g.show_hint("速讀模式！15 秒內做任務快兩倍。", 2)
+            g.show_hint(f"速讀模式！{int(SPEEDREAD)} 秒內做任務快兩倍。", 2)
         elif self.char == "shy":
-            if self.seat is not None:
+            if self.seat is not None or self.doing is not None:
                 return
-            self.cloak = 5.0
-            g.show_hint("社恐發作，存在感歸零……（5 秒內抓人的看不到你）", 3)
+            self.cloak = CLOAK
+            g.show_hint(f"社恐發作，存在感歸零……（{int(CLOAK)} 秒內抓人的看不到你）", 3)
         elif self.char == "faker":
             todo = [k for k, t in enumerate(self.tasks) if k not in self.done and t["floor"] != self.floor] or \
                    [k for k in range(len(self.tasks)) if k not in self.done]
@@ -881,7 +890,7 @@ class Versus:
         if self.dash > 0:
             self.dash -= dt
             if self.dash <= 0:
-                self.boost = -3.0
+                self.boost = -DASH_TIRED
                 self.g.show_hint("呼……呼……衝太快，喘不過氣。", 2)
         if self.disguise > 0:
             self.disguise -= dt
@@ -983,8 +992,9 @@ class Versus:
         g.moving = any(held_keys[k] for k in "wasd") and not sitting and not frozen
         g.running = g.moving and bool(held_keys["shift"]) and not g.sneaking
         speed = 3.2 if g.running else 0.9 if g.sneaking else 1.25     # 走路速度跟路人差不多（1.0–1.45），Shift 是快走
-        speed *= 1.7 if self.boost > 0 else 0.6 if self.boost < 0 else 1.0
-        speed *= 1.6 if self.dash > 0 else 1.0
+        fast = max(1.7 if self.boost > 0 else 1.0, 1.6 if self.dash > 0 else 1.0)    # 不疊加，取比較快的
+        slow = 0.6 if self.boost < 0 else 1.0
+        speed *= min(MAX_SPEEDUP, fast) * slow
         g.player.speed = 0 if (sitting or frozen) else speed
         g.update_body()
         if sitting:
@@ -1163,7 +1173,7 @@ class Versus:
             if m["f"] == self.floor:
                 g.show_hint(f"喀嚓——{m['f']} 的樓梯門被鎖住了（{m['s']} 秒）！", 3)
         elif t == "trap":
-            self.traps.append([m["f"], Vec3(m["x"], 0, m["z"]), 60.0])
+            self.traps = [[m["f"], Vec3(m["x"], 0, m["z"]), TRAP_TIME]]      # 同時只有一個
         elif t == "tripped":
             g.show_hint(f"感應器響了！室友剛經過 {m['f']} 的埋伏點！", 4)
             self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 6)
@@ -1171,7 +1181,8 @@ class Versus:
             p = g.player.position
             r = random.Random()
             self.net.send({"t": "probed", "f": self.floor,
-                           "x": round(p.x + r.uniform(-3, 3), 1), "z": round(p.z + r.uniform(-3, 3), 1)})
+                           "x": round(p.x + r.uniform(-PROBE_FUZZ, PROBE_FUZZ), 1),
+                           "z": round(p.z + r.uniform(-PROBE_FUZZ, PROBE_FUZZ), 1)})
             g.show_hint("你覺得背後有人在打量你……", 2)
         elif t == "probed":
             g.show_hint(f"探查：室友現在在 {m['f']}！（到那層看小地圖的驚嘆號）", 3)
