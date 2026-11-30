@@ -2,7 +2,7 @@
 
 【躲貓貓】偷卷室友 vs 抓人的
 · 室友（真人）今天的穿著隨機，每層樓都有幾個同學穿得一模一樣。室友一開始坐在 2F–6F 隨便一層，
-  要混在他們裡面偷卷：每層有一個偷卷任務（在書櫃前站 8 秒），做完 4 個再從 1F 閘門溜出去就贏；
+  要混在他們裡面偷卷：每層有一份考古題藏在某排書櫃（一格格翻，找到要答對題目），拿到 4 份再從 1F 閘門溜出去就贏；
   撐到閉館也算贏。每完成一個任務，抓人的會知道是哪一層。路人也會到任務點前面站一下，當室友的掩護。
 · 抓人的從 1F 大門進來，前 10 秒閉眼，之後要一層一層找出「動作怪怪的」真人，靠近按 E 抓住他。抓錯 3 次就輸。
 · 道具（兩格，1、2 鍵使用）：飲水機裝水倒在地上讓對方滑倒、桌上的腎上腺素加速、書櫃拿書丟人（對方滿畫面都是書）。
@@ -26,6 +26,7 @@ from ursina import Entity, Text, Vec3, camera, color, held_keys, scene, time
 import fastops
 from crowd import BAGS, HATS, JACKETS, NPC, Crowd, dress_outfit, path_to, random_outfit
 from net import Net, local_ip
+from quiz import pick as pick_quiz
 from npc import to_cell
 from world import CELL, cell_pos
 
@@ -42,8 +43,9 @@ ROLE_NAME = {"catcher": "抓人的", "roommate": "偷卷室友", "librarian": "�
 ITEM_NAME = {"water": "一瓶水", "boost": "腎上腺素", "book": "一本書", "ask": "問館員"}
 TOILET_USES = 2
 # 躲貓貓的偷卷任務：每層一個，室友做完 NEED 個再從 1F 閘門溜出去就贏（使用者：改室友的獲勝機制，每層放任務）
-TASKS = {"1F": "翻閱覽桌上別人忘記的考古題", "2F": "翻期刊區藏的考古題", "3F": "在視聽區偷聽線代錄音",
-         "4F": "找老師指定的參考書", "5F": "抄微積分解答本", "6F": "借西文原文書"}
+# 使用者：任務不要做成站點（太像第五人格）→ 改成「翻書櫃找考古題」：每層只知道大概哪一排，要一格一格翻
+TASKS = {"1F": "別人忘在閱覽桌上的考古題", "2F": "夾在期刊裡的考古題", "3F": "線代錄音帶和講義",
+         "4F": "老師指定參考書裡的筆記", "5F": "微積分解答本", "6F": "原文書裡的期末重點"}
 NEED = 4
 # 躲貓貓的角色：連線後在選角大廳選，Q 放技能（使用者：可以加各種角色，每個角色有技能）
 # 技能平衡（使用者：所有技能平衡一下，不要有些太強）。一局 6 分鐘，冷卻 60 秒大約能用 5–6 次。
@@ -66,14 +68,17 @@ SPEEDREAD = 12.0
 CLOAK = 4.0
 PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
 MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
-TASK_TIME = 8.0
+TASK_TIME = 2.0        # 翻一格書櫃要幾秒
+SEARCH_SPOTS = 5
+QUIZ_KIND = {"1F": "rule", "2F": "nthu", "3F": "linalg", "4F": "riddle", "5F": "calc", "6F": "prog"}   # 找到後要答的題目       # 每層的考古題藏在哪幾格裡（只給這一帶，要一格一格翻）
 BLOCKED = {("1F", "down"): "B1 密集書庫：館員專用。", ("6F", "up"): "7F 是行政中心，不對外開放。"}
 
 HELP = {
     "hide": ("兩台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」，\n"
              "另一台按「自動找房間」或輸入對方的 IP。整棟 1F–6F 都能跑。\n\n"
-             "偷卷室友：每層都有同學跟你穿得一模一樣。每層有一個偷卷任務（站 8 秒），\n"
-             "　做完 4 個從 1F 閘門溜出去就贏；撐到 22:00（6 分鐘）也算贏。\n"
+             "偷卷室友：每層都有同學跟你穿得一模一樣。每層有一份考古題藏在\n"
+             "　驚嘆號那排書櫃，一格格翻（2 秒），找到要答對上面的題目（答錯會被藏到別格）；\n"
+             "　拿到 4 份從 1F 閘門溜出去就贏；撐到 22:00（6 分鐘）也算贏。\n"
              "抓人的：前 10 秒閉眼，之後一層層找出動作怪怪的人按 E 抓。抓錯 3 次輸。\n"
              "道具（1、2 鍵）：水倒地上讓人滑倒、腎上腺素加速、丟書擋視線。"),
     "patrol": ("兩台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」，\n"
@@ -357,45 +362,83 @@ class Versus:
             self.cams.append((f, pos, (pitch, yaw)))
 
     def make_tasks(self):
-        """每層挑一個書櫃（沒有書櫃就挑一張桌子）當偷卷任務點；兩台用同一個種子，挑出來一樣。"""
+        """每層挑一排書櫃（1F 沒有書櫃就挑幾張閱覽桌），考古題藏在其中一格。兩台用同一個種子，挑出來一樣。"""
         rng = random.Random(self.seed + 21)
         for f in FLOORS:
             w = self.world_of(f)
             reach = w.reach()
-            cands = []
+            groups = []
             for run in sorted(w.shelf_runs.values()):
+                row = []
                 for c, r in run:
                     for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                         if (c + dc, r + dr) in reach:
-                            cands.append(((c + dc, r + dr), cell_pos(c, r)))
+                            row.append((cell_pos(c + dc, r + dr), Vec3(c * CELL, 1.2, -r * CELL)))
                             break
-            if not cands:
-                for p in sorted(w.hides, key=lambda p: (p.x, p.z)):
-                    cands.append((min(reach, key=lambda k: (cell_pos(*k) - p).length()), p))
-            if not cands:
+                if len(row) >= 3:
+                    groups.append(row)
+            if not groups:
+                tables = sorted(w.hides, key=lambda p: (p.x, p.z))
+                if tables:
+                    first = rng.choice(tables)
+                    near = sorted(tables, key=lambda p: (p - first).length())[:SEARCH_SPOTS]
+                    groups.append([(cell_pos(*min(reach, key=lambda k: (cell_pos(*k) - p).length())),
+                                    Vec3(p.x, 0.9, p.z)) for p in near])
+            if not groups:
                 continue
-            cell, look = rng.choice(cands)
-            self.tasks.append(dict(floor=f, label=TASKS[f], pos=cell_pos(*cell), look=Vec3(look.x, 1.2, look.z)))
+            row = rng.choice(groups)
+            i0 = rng.randrange(0, max(1, len(row) - SEARCH_SPOTS + 1))
+            spots = row[i0:i0 + SEARCH_SPOTS]
+            mid = sum((sp[0] for sp in spots), Vec3(0, 0, 0)) / len(spots)
+            self.tasks.append(dict(floor=f, label=TASKS[f], spots=spots, hidden=rng.randrange(len(spots)),
+                                   searched=set(), pos=min((sp[0] for sp in spots), key=lambda q: (q - mid).length()),
+                                   look=spots[0][1]))
 
-    def start_task(self, k):
-        t = self.tasks[k]
-        self.doing, self.do_t = k, 0.0
-        self.g.player.look_at_2d(Vec3(t["look"].x, 0, t["look"].z), "y")
+    def start_task(self, k, j):
+        stand, look = self.tasks[k]["spots"][j]
+        self.doing, self.do_t = (k, j), 0.0
+        self.g.player.look_at_2d(Vec3(look.x, 0, look.z), "y")
         self.g.play("page")
 
     def stop_task(self):
         self.doing = None
 
     def finish_task(self):
-        k, self.doing = self.doing, None
+        (k, j), self.doing = self.doing, None
+        t = self.tasks[k]
+        t["searched"].add(j)
+        if j != t["hidden"]:
+            left = len(t["spots"]) - len(t["searched"])
+            self.g.show_hint(f"這格沒有……（這一帶還有 {left} 格沒翻）", 2)
+            return
+        # 使用者：A+C → 找到考古題之後還要答對上面的一題；答錯就看不懂，塞回去後換到別格
+        self.g.play("page")
+        self.g.dialog.talk([("旁白", f"找到{t['label']}了！上面寫著一題：")],
+                           quiz=pick_quiz(QUIZ_KIND.get(t["floor"], "calc")),
+                           on_right=lambda: self.complete_task(k), on_wrong=lambda: self.wrong_answer(k, j))
+
+    def wrong_answer(self, k, j):
+        t = self.tasks[k]
+        left = [i for i in range(len(t["spots"])) if i not in t["searched"] and i != j]
+        if not left:            # 都翻過了：重新洗一次
+            t["searched"] = {j}
+            left = [i for i in range(len(t["spots"])) if i != j]
+        t["hidden"] = random.choice(left)
+        self.g.play("shh")
+        self.g.show_hint("答錯了……這份看不懂。你把它塞回去，結果被別人拿走放到這排的別格了。", 3)
+
+    def complete_task(self, k):
+        if self.over:
+            return
+        t = self.tasks[k]
         self.done.add(k)
         n = len(self.done)
         self.g.play("chime")
         self.net.send({"t": "task", "i": k, "n": n})
         if n >= NEED:
-            self.g.show_hint("偷卷任務都完成了！快去 1F 閘門溜出去！抓人的也知道了……", 4)
+            self.g.show_hint(f"答對了！考古題都到手了，快去 1F 閘門溜出去！抓人的也知道了……", 4)
         else:
-            self.g.show_hint(f"偷卷成功！（{n}/{NEED}）抓人的會知道這層有人在偷卷，快離開。", 3)
+            self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）抓人的會知道這層有人在偷卷，快離開。", 3)
 
     def escape(self):
         self.finish("roommate", "室友抱著考古題從 1F 閘門溜出去了，偷卷成功！")
@@ -412,10 +455,14 @@ class Versus:
                 continue
             for n in self.crowds[t["floor"]].npcs:
                 n.task_t = getattr(n, "task_t", 0.0) - dt
-                if n.mode == "walk" and n.task_t <= 0 and (n.root.position - t["pos"]).length() < 0.7:
-                    n.pause = self.rng.uniform(5, 10)
-                    n.task_t = 40
-                    n.root.look_at_2d(Vec3(t["look"].x, 0, t["look"].z), "y")
+                if n.mode != "walk" or n.task_t > 0:
+                    continue
+                for stand, look in t["spots"]:        # 路人走到那排書櫃前也會停下來翻一翻
+                    if (n.root.position - stand).length() < 0.7:
+                        n.pause = self.rng.uniform(3, 8)
+                        n.task_t = 30
+                        n.root.look_at_2d(Vec3(look.x, 0, look.z), "y")
+                        break
         self.lure_cd -= dt
         if self.lure_cd > 0:
             return
@@ -537,7 +584,7 @@ class Versus:
     def targets(self):
         out = []
         g = self.g
-        if self.over or not self.started or self.changing > 0 or self.slip > 0:
+        if self.over or not self.started or self.changing > 0 or self.slip > 0 or g.dialog.active:
             return out
         if self.cctv is not None:
             return out
@@ -570,8 +617,9 @@ class Versus:
         if self.role == "roommate":
             for k, t in enumerate(self.tasks):
                 if t["floor"] == self.floor and k not in self.done:
-                    out.append((t["look"], t["pos"], f"偷卷：{t['label']}（站著 {int(TASK_TIME)} 秒）",
-                                lambda k=k: self.start_task(k)))
+                    for j, (stand, look) in enumerate(t["spots"]):
+                        if j not in t["searched"]:
+                            out.append((look, stand, "翻這格找考古題", lambda k=k, j=j: self.start_task(k, j)))
             if len(self.done) >= NEED and self.floor == "1F":
                 p = cell_pos(*self.exit_spot())
                 out.append((p + Vec3(0, 1.0, 0), p, "從閘門溜出去！", self.escape))
@@ -974,7 +1022,7 @@ class Versus:
         self.task_bg.enabled = self.task_bar.enabled = self.task_text.enabled = doing
         if doing:
             self.task_bar.scale_x = 0.49 * min(1.0, self.do_t / TASK_TIME)
-            self.task_text.text = f"偷卷中：{self.tasks[self.doing]['label']}……（E 停下來）"
+            self.task_text.text = "翻書找考古題……（E 停下來）"
         self.cover.enabled = self.cover_text.enabled = covered
         if blind:
             self.cover_text.text = f"閉上眼睛數到 10……　{int(self.time_left - (self.round - HEADSTART)) + 1}\n室友正在找地方躲"
@@ -984,7 +1032,7 @@ class Versus:
             self.cctv_text.text = (f"● REC　{self.cams[self.cctv][0]}　CAM {self.cctv + 1}/{len(self.cams)}"
                                    "　（A／D 切換，E 離開）")
         sitting = self.seat is not None
-        frozen = covered or self.cctv is not None or self.slip > 0 or self.doing is not None
+        frozen = covered or self.cctv is not None or self.slip > 0 or self.doing is not None or g.dialog.active
         if self.slip > 0:
             self.slip -= dt
             g.player.camera_pivot.rotation_z = math.sin(self.slip * 6) * 12 if self.slip > 0 else 0
@@ -999,7 +1047,7 @@ class Versus:
         g.update_body()
         if sitting:
             g.player.camera_pivot.y = 1.15
-        g.update_prompt(off=covered or self.cctv is not None)
+        g.update_prompt(off=covered or self.cctv is not None or g.dialog.active)
         if self.cctv is None:
             g.minimap.update(g.player, _Far)
         if self.host:               # 只算兩個人正在看的樓層，其他層的路人先停著
@@ -1117,7 +1165,7 @@ class Versus:
                     g.goal_text.text = "目標：任務完成！去 1F 閘門溜出去（驚嘆號）"
                 else:
                     left = "、".join(t["floor"] for k, t in enumerate(self.tasks) if k not in self.done)
-                    g.goal_text.text = f"目標：偷卷任務 {n}/{NEED}（還有：{left}，驚嘆號處站 8 秒），再從 1F 溜出去"
+                    g.goal_text.text = f"目標：找考古題 {n}/{NEED}（還有：{left}，驚嘆號那一帶的書櫃一格格翻），再從 1F 溜出去"
                 g.look_text.text = (f"你今天穿：{wear(self.outfit)}（每層都有幾個人跟你一樣）　E 坐下假裝讀書"
                                     if self.disguise <= 0 else f"變裝中（還有 {int(self.disguise) + 1} 秒）：抓人的認不出你")
             else:
@@ -1197,7 +1245,7 @@ class Versus:
                     g.show_hint("室友的偷卷任務全做完了！他要從 1F 閘門溜出去，快去堵他！", 5)
                     self.ping("1F", cell_pos(*self.exit_spot()), 30)
                 else:
-                    g.show_hint(f"有人在 {tk['floor']} {tk['label']}！", 4)     # 不說進度：假警報才騙得到人
+                    g.show_hint(f"有人在 {tk['floor']} 翻到了{tk['label']}！", 4)     # 不說進度：假警報才騙得到人
                     self.ping(tk["floor"], tk["pos"], 8)
         elif t == "hit":
             self.blind = 1.3
@@ -1244,6 +1292,7 @@ class Versus:
         self.cover.enabled = self.cover_text.enabled = False
         self.book_screen.enabled = False
         self.doing = None
+        g.dialog.root.enabled = False
         self.task_bg.enabled = self.task_bar.enabled = self.task_text.enabled = False
         g.bang.enabled = False
         self.skill_text.enabled = self.skill_bg.enabled = False
