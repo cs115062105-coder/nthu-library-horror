@@ -45,6 +45,14 @@ TOILET_USES = 2
 TASKS = {"1F": "翻閱覽桌上別人忘記的考古題", "2F": "翻期刊區藏的考古題", "3F": "在視聽區偷聽線代錄音",
          "4F": "找老師指定的參考書", "5F": "抄微積分解答本", "6F": "借西文原文書"}
 NEED = 4
+# 躲貓貓的角色：連線後在選角大廳選，Q 放技能（使用者：可以加各種角色，每個角色有技能）
+CHARS = {
+    "catcher": {"senior": ("學長", "探查", "顯示室友現在在哪一層、大概在哪一帶（3 秒）。", 45),
+                "athlete": ("體保生", "暴衝", "10 秒內跑速 ×1.6，結束後喘 3 秒。", 60)},
+    "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 20 秒，不用去廁所。", 60),
+                 "faker": ("騙子學弟", "假警報", "在別層放出假的偷卷通報，騙抓人的跑過去。", 45)},
+}
+DISGUISE = 20.0
 TASK_TIME = 8.0
 BLOCKED = {("1F", "down"): "B1 密集書庫：館員專用。", ("6F", "up"): "7F 是行政中心，不對外開放。"}
 
@@ -103,8 +111,12 @@ def wall_cells(w):
 
 
 class Versus:
-    def __init__(self, game, net, role, seed, mode="hide"):
+    def __init__(self, game, net, role, seed, mode="hide", char=None):
         self.g, self.net, self.role, self.seed, self.mode = game, net, role, seed, mode
+        self.char = char if char in CHARS.get(role, {}) else None
+        self.skill_cd = 0.0
+        self.dash = 0.0
+        self.disguise = 0.0
         self.host = net.is_host
         self.outfit = random_outfit(random.Random(seed))
         self.avatar = None
@@ -168,6 +180,10 @@ class Versus:
                                 color=color.rgba32(20, 60, 30, 90), enabled=False)
         self.cctv_text = Text(parent=camera.ui, z=-1.15, position=(-0.6, 0.44), scale=1.4,
                               color=color.rgb32(190, 255, 190), enabled=False)
+        self.skill_text = Text(parent=camera.ui, position=(0.42, -0.43), origin=(0, 0), scale=0.95,
+                               color=color.rgb32(255, 220, 120), enabled=False)
+        self.skill_bg = Entity(parent=camera.ui, model="quad", position=(0.42, -0.43), scale=(0.34, 0.06),
+                               color=color.rgba32(0, 0, 0, 150), z=0.5, enabled=False)
         self.slots = []
         for i in range(2):
             bg = Entity(parent=camera.ui, model="quad", position=(-0.12 + i * 0.24, -0.43), scale=(0.22, 0.06),
@@ -409,7 +425,10 @@ class Versus:
         msg = {"roommate": f"你在 {self.floor}。先找張椅子坐下，裝成在讀書的樣子。",
                "catcher": "閉眼 10 秒，室友正在躲……" if self.mode == "hide" else "室友在 2F–6F 某一層。裝成普通同學，去認出他！",
                "librarian": "開館了。注意哪個同學怪怪的；監控室就在你旁邊。"}[self.role]
-        self.g.show_hint("開始！" + msg, 4)
+        if self.char:
+            name, skill, desc, _ = CHARS[self.role][self.char]
+            msg += f"\n你是{name}：按 Q {skill}。"
+        self.g.show_hint("開始！" + msg, 5)
 
     # ---------- 換樓層 ----------
     def set_view(self, f):
@@ -795,6 +814,59 @@ class Versus:
         self.net.send({"t": "outfit", "o": list(o)})
         self.g.show_hint(f"換好了：現在穿{wear(o)}。", 3)
 
+    # ---------- 角色技能（Q） ----------
+    def use_skill(self):
+        g = self.g
+        if not self.char or self.skill_cd > 0 or self.over or not self.started or self.cctv is not None:
+            return
+        if self.role == "catcher" and self.time_left > self.round - HEADSTART:
+            return
+        name, skill, _, cd = CHARS[self.role][self.char]
+        if self.char == "senior":
+            self.net.send({"t": "probe"})
+            g.show_hint("探查中……", 1.5)
+        elif self.char == "athlete":
+            self.dash = 10.0
+            g.play("sting", volume=0.3)
+            g.show_hint("暴衝！10 秒內跑超快。", 2)
+        elif self.char == "dresser":
+            if self.seat is not None or self.doing is not None:
+                return
+            o = random_outfit(random.Random(), avoid=self.outfit)
+            self.disguise = DISGUISE
+            self.net.send({"t": "outfit", "o": list(o)})
+            g.play("page")
+            g.show_hint(f"快速換裝：{int(DISGUISE)} 秒內你穿{wear(o)}。", 3)
+        elif self.char == "faker":
+            todo = [k for k, t in enumerate(self.tasks) if k not in self.done and t["floor"] != self.floor] or \
+                   [k for k in range(len(self.tasks)) if k not in self.done]
+            if not todo:
+                return
+            k = random.choice(todo)
+            self.net.send({"t": "task", "i": k, "fake": True})
+            g.show_hint(f"假警報放出去了：抓人的會以為有人在 {self.tasks[k]['floor']} 偷卷。", 3)
+        self.skill_cd = cd
+
+    def update_skill(self, dt):
+        if self.skill_cd > 0:
+            self.skill_cd -= dt
+        if self.dash > 0:
+            self.dash -= dt
+            if self.dash <= 0:
+                self.boost = -3.0
+                self.g.show_hint("呼……呼……衝太快，喘不過氣。", 2)
+        if self.disguise > 0:
+            self.disguise -= dt
+            if self.disguise <= 0:
+                self.net.send({"t": "outfit", "o": list(self.outfit)})
+                self.g.show_hint("外套脫掉了，換回原本的穿著。", 2)
+        on = self.char is not None and self.started and not self.over
+        self.skill_text.enabled = self.skill_bg.enabled = on
+        if on:
+            name, skill, _, _ = CHARS[self.role][self.char]
+            wait = f"（{int(self.skill_cd) + 1} 秒）" if self.skill_cd > 0 else "（可用）"
+            self.skill_text.text = f"[Q] {skill}{wait}"
+
     def input(self, key):
         """雙人模式自己處理的按鍵；回傳 True 表示吃掉了。"""
         if self.cctv is not None:
@@ -809,6 +881,9 @@ class Versus:
             return key in ("a", "d", "left arrow", "right arrow", "e", "escape")
         if key in ("1", "2"):
             self.use(int(key) - 1)
+            return True
+        if key == "q":
+            self.use_skill()
             return True
         return False
 
@@ -830,6 +905,7 @@ class Versus:
         if self.host:
             self.time_left -= dt
         self.update_items(dt)
+        self.update_skill(dt)
         blind = self.role == "catcher" and self.mode == "hide" and self.time_left > self.round - HEADSTART
         if self.changing > 0:
             self.changing -= dt
@@ -863,6 +939,7 @@ class Versus:
         g.running = g.moving and bool(held_keys["shift"]) and not g.sneaking
         speed = 3.2 if g.running else 0.9 if g.sneaking else 1.25     # 走路速度跟路人差不多（1.0–1.45），Shift 是快走
         speed *= 1.7 if self.boost > 0 else 0.6 if self.boost < 0 else 1.0
+        speed *= 1.6 if self.dash > 0 else 1.0
         g.player.speed = 0 if (sitting or frozen) else speed
         g.update_body()
         if sitting:
@@ -986,10 +1063,11 @@ class Versus:
                 else:
                     left = "、".join(t["floor"] for k, t in enumerate(self.tasks) if k not in self.done)
                     g.goal_text.text = f"目標：偷卷任務 {n}/{NEED}（還有：{left}，驚嘆號處站 8 秒），再從 1F 溜出去"
-                g.look_text.text = f"你今天穿：{wear(self.outfit)}（每層都有幾個人跟你一樣）　E 坐下假裝讀書"
+                g.look_text.text = (f"你今天穿：{wear(self.outfit)}（每層都有幾個人跟你一樣）　E 坐下假裝讀書"
+                                    if self.disguise <= 0 else f"變裝中（還有 {int(self.disguise) + 1} 秒）：抓人的認不出你")
             else:
-                g.goal_text.text = (f"目標：室友偷卷進度 {n}/{NEED}　"
-                                    + ("他要從 1F 閘門溜出去了，快去堵！" if n >= NEED else "找出動作怪怪的人，按 E 抓住他"))
+                g.goal_text.text = ("目標：室友任務做完了，他要從 1F 閘門溜出去，快去堵！" if n >= NEED else
+                                    f"目標：室友在偷卷（做完 {NEED} 個任務就會溜走），找出動作怪怪的人按 E 抓住他")
                 g.look_text.text = f"室友穿：{wear(self.outfit)}（每層都有幾個人穿這樣）"
         elif self.role == "catcher":
             g.goal_text.text = "目標：室友在 2F–6F 某一層。認出他抓住他，但別讓館員發現你在找人"
@@ -1035,16 +1113,26 @@ class Versus:
                 fastops.bulk_destroy([self.puddles.pop(m["id"])])
             elif m["k"] == "book":
                 self.throw(m.get("f", "1F"), Vec3(m["x"], m["y"], m["z"]), Vec3(m["dx"], m["dy"], m["dz"]), mine=False)
+        elif t == "probe":           # 抓人的（學長）探查：回傳自己在哪層、大概哪裡
+            p = g.player.position
+            r = random.Random()
+            self.net.send({"t": "probed", "f": self.floor,
+                           "x": round(p.x + r.uniform(-3, 3), 1), "z": round(p.z + r.uniform(-3, 3), 1)})
+            g.show_hint("你覺得背後有人在打量你……", 2)
+        elif t == "probed":
+            g.show_hint(f"探查：室友現在在 {m['f']}！（到那層看小地圖的驚嘆號）", 3)
+            self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 3)
         elif t == "task":
             k = m["i"]
-            self.done.add(k)
+            if not m.get("fake"):
+                self.done.add(k)
             if 0 <= k < len(self.tasks):
                 tk = self.tasks[k]
-                if m["n"] >= NEED:
+                if m.get("n", 0) >= NEED:
                     g.show_hint("室友的偷卷任務全做完了！他要從 1F 閘門溜出去，快去堵他！", 5)
                     self.ping("1F", cell_pos(*self.exit_spot()), 30)
                 else:
-                    g.show_hint(f"有人在 {tk['floor']} {tk['label']}！（室友偷卷進度 {m['n']}/{NEED}）", 4)
+                    g.show_hint(f"有人在 {tk['floor']} {tk['label']}！", 4)     # 不說進度：假警報才騙得到人
                     self.ping(tk["floor"], tk["pos"], 8)
         elif t == "hit":
             self.blind = 1.3
@@ -1093,6 +1181,7 @@ class Versus:
         self.doing = None
         self.task_bg.enabled = self.task_bar.enabled = self.task_text.enabled = False
         g.bang.enabled = False
+        self.skill_text.enabled = self.skill_bg.enabled = False
         g.cleared = True
         g.player.speed = 0
         g.player.camera_pivot.rotation_z = 0
@@ -1125,7 +1214,7 @@ class Versus:
         self.roots, self.puddles, self.books = {}, {}, []
         g.bang.enabled = False
         for e in (self.cover, self.cover_text, self.book_screen, self.cctv_tint, self.cctv_text,
-                  self.task_bg, self.task_bar, self.task_text):
+                  self.task_bg, self.task_bar, self.task_text, self.skill_text, self.skill_bg):
             e.enabled = False
         for bg, t in self.slots:
             bg.enabled = t.enabled = False
@@ -1158,6 +1247,14 @@ class DuoPanel:
         self.field.limit_content_to = "0123456789."
         _button(self.root, "用 IP 加入", -0.16, self.join, x=0.35, width=0.18)
         self.status = Text(parent=self.root, position=(-0.42, -0.21), scale=0.75, color=ACCENT, line_height=1.2)
+        # 選角大廳（躲貓貓）：連上之後兩邊各自選角色、按準備，兩邊都準備好才開始
+        self.picking = False
+        self.pick_root = Entity(parent=lobby.panel, enabled=False)
+        self.char_buttons = [_button(self.pick_root, "角色", 0.0, lambda: self.choose(0), x=-0.22, width=0.42),
+                             _button(self.pick_root, "角色", 0.0, lambda: self.choose(1), x=0.22, width=0.42)]
+        self.ready_button = _button(self.pick_root, "準備好了", -0.09, self.toggle_ready, x=0, width=0.42)
+        self.pick_status = Text(parent=self.pick_root, position=(-0.42, -0.16), scale=0.8, color=ACCENT,
+                                line_height=1.2)
         self.driver = Entity(update=self.update)
         self.pick("hide")
 
@@ -1184,6 +1281,62 @@ class DuoPanel:
             self.net.close()
             self.net = None
         self.root.enabled = False
+        self.picking = False
+        self.pick_root.enabled = False
+
+    # ---------- 選角大廳 ----------
+    def enter_pick(self, role, seed, mode):
+        self.picking = True
+        self.pick_role, self.pick_seed, self.pick_mode = role, seed, mode
+        self.keys = list(CHARS[role])
+        self.char = self.keys[0]
+        self.ready_me = self.ready_them = False
+        self.their_char = None
+        self.root.enabled = False
+        self.pick_root.enabled = True
+        self.lobby.panel_title.text = "選角大廳"
+        for b, k in zip(self.char_buttons, self.keys):
+            b.text = CHARS[role][k][0]
+        self.refresh_pick()
+
+    def refresh_pick(self):
+        role = self.pick_role
+        lines = [f"你是{ROLE_NAME[role]}。選一個角色，按 Q 用技能：", ""]
+        for k in self.keys:
+            name, skill, desc, cd = CHARS[role][k]
+            lines.append(f"{'▶ ' if k == self.char else '　'}{name}｜{skill}（冷卻 {cd} 秒）")
+            lines.append(f"　　{desc}")
+        self.lobby.panel_text.text = "\n".join(lines)
+        for b, k in zip(self.char_buttons, self.keys):
+            b.color = self.accent if k == self.char else self.idle
+        self.ready_button.text = "取消準備" if self.ready_me else "準備好了"
+        other = MODES[self.pick_mode][0] if MODES[self.pick_mode][1] == role else MODES[self.pick_mode][1]
+        them = CHARS.get(other, {}).get(self.their_char, ("選擇中",))[0] if self.their_char else "選擇中"
+        self.pick_status.text = (f"你：{CHARS[role][self.char][0]}{'（已準備）' if self.ready_me else ''}\n"
+                                 f"對方（{ROLE_NAME[other]}）：{them}{'（已準備）' if self.ready_them else ''}")
+
+    def choose(self, i):
+        if self.ready_me:
+            return
+        self.char = self.keys[i]
+        self.send_pick()
+
+    def toggle_ready(self):
+        self.ready_me = not self.ready_me
+        self.send_pick()
+        self.check_both()
+
+    def send_pick(self):
+        if self.net:
+            self.net.send({"t": "char", "c": self.char, "ready": self.ready_me})
+        self.refresh_pick()
+
+    def check_both(self):
+        if self.net and self.net.is_host and self.ready_me and self.ready_them:
+            self.net.send({"t": "start", "seed": self.pick_seed, "mode": self.pick_mode,
+                           "role": MODES[self.pick_mode][1] if MODES[self.pick_mode][0] == self.pick_role
+                           else MODES[self.pick_mode][0]})
+            self.begin(self.pick_role, self.pick_seed, self.pick_mode)
 
     def fresh(self):
         if self.net:
@@ -1223,12 +1376,23 @@ class DuoPanel:
             except Exception:
                 return
             t = m.get("t")
-            if t == "joined":           # 我是房主：對方進來了，決定種子和角色，一起開始
+            if t == "joined":           # 我是房主：對方進來了，決定種子和角色
                 seed = random.randrange(1, 10 ** 9)
                 a, b = MODES[self.mode]
                 other = b if self.my_role == a else a
-                self.net.send({"t": "start", "seed": seed, "role": other, "mode": self.mode})
-                self.begin(self.my_role, seed, self.mode)
+                if self.mode == "hide":     # 躲貓貓：先進選角大廳
+                    self.net.send({"t": "lobby", "seed": seed, "role": other, "mode": self.mode})
+                    self.enter_pick(self.my_role, seed, self.mode)
+                else:
+                    self.net.send({"t": "start", "seed": seed, "role": other, "mode": self.mode})
+                    self.begin(self.my_role, seed, self.mode)
+            elif t == "lobby":
+                self.enter_pick(m["role"], m["seed"], m["mode"])
+            elif t == "char":
+                self.their_char, self.ready_them = m.get("c"), bool(m.get("ready"))
+                if self.picking:
+                    self.refresh_pick()
+                    self.check_both()
             elif t == "found":
                 self.status.text = f"找到房間 {m['ip']}，連線中……"
             elif t == "connected":
@@ -1243,9 +1407,18 @@ class DuoPanel:
                 self.status.text = "對方斷線了。"
                 self.net.close()
                 self.net = None
+                if self.picking:
+                    self.picking = False
+                    self.pick_root.enabled = False
+                    self.root.enabled = True
+                    self.lobby.panel_title.text = "雙人連線"
+                    self.lobby.panel_text.text = HELP[self.mode]
 
     def begin(self, role, seed, mode):
         net, self.net = self.net, None       # 連線交給遊戲，大廳不再收訊息
+        char = self.char if self.picking else None
+        self.picking = False
         self.root.enabled = False
+        self.pick_root.enabled = False
         self.lobby.hide()
-        self.game.start_versus(net, role, seed, mode)
+        self.game.start_versus(net, role, seed, mode, char)
