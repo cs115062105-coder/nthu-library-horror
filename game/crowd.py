@@ -265,7 +265,7 @@ class Crowd:
         """talkers：[dict(who, anchor(位置), label, action, mark)]，由 main 依劇情決定。"""
         self.clear()
         rng, fp = self.rng, self.game.font_path
-        walk = sorted(world.walkable)
+        walk = sorted(world.reach())     # 被圍住、走不進去的格子不放人
         self.cells = walk
         if not walk:
             return
@@ -301,12 +301,12 @@ class Crowd:
             self.free.append(spot)
 
     def near_walk(self, pos):
-        cells = sorted((self.world or self.game.world).walkable, key=lambda c: (cell_pos(*c) - pos).length())
+        cells = sorted((self.world or self.game.world).reach(), key=lambda c: (cell_pos(*c) - pos).length())
         return cell_pos(*cells[0]) if cells else pos
 
     def stand_spot(self, world, anchor, near=3.5):
         """離 anchor 大約 near 公尺、站得到的走道格子。"""
-        cells = sorted(world.walkable, key=lambda c: abs((cell_pos(*c) - anchor).length() - near))
+        cells = sorted(world.reach(), key=lambda c: abs((cell_pos(*c) - anchor).length() - near))
         return cell_pos(*cells[0]) if cells else anchor
 
     def seat_decoys(self, world, roommate, outfit, n=7):
@@ -346,7 +346,7 @@ class Crowd:
 
     def update(self):
         g = self.game
-        walkable = (self.world or g.world).walkable
+        walkable = (self.world or g.world).reach()
         self.global_cd -= time.dt
         for n in self.npcs:
             n.update(g, walkable, self)

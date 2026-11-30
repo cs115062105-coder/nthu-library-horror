@@ -294,7 +294,12 @@ class Roommate(Person):
             if not any((pos - t).length() < 1.4 for t in world.hides):     # 只要桌邊的椅子（沙發、躺椅不算）
                 continue
             c0, r0 = to_cell(pos)
-            near = [(c, r) for c in range(c0 - 1, c0 + 2) for r in range(r0 - 1, r0 + 2) if (c, r) in world.walkable]
+            # 使用者：5F 窗邊的位子卡在牆裡 → 椅子旁邊是館外（曲面玻璃外）或被圍住走不進去的格子，就不算
+            shut = world.walkable - world.reach()
+            if any(world.char(*k) == "x" or k in shut
+                   for k in (to_cell(pos + Vec3(dx, 0, dz)) for dx, dz in ((0.6, 0), (-0.6, 0), (0, 0.6), (0, -0.6)))):
+                continue
+            near = [(c, r) for c in range(c0 - 1, c0 + 2) for r in range(r0 - 1, r0 + 2) if (c, r) in world.reach()]
             if not near:
                 continue
             cell = min(near, key=lambda k: (cell_pos(*k) - pos).length())
