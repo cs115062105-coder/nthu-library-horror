@@ -594,6 +594,25 @@ class World:
     def unload(self):
         fastops.bulk_destroy(self.owned)
 
+    def reach(self):
+        """從樓梯口和起點走得到的走道格子。有些走道格子被玻璃或牆整個圍住（例如 2F 的玻璃小間），
+        走不進去：卡住時拉回、放路人、放道具都只能用這些格子（使用者：被傳進沒有出入口的小空間）。"""
+        if getattr(self, "_reach", None) is None:
+            walk = self.walkable
+            seeds = []
+            for p in [s["pos"] for s in self.stairs.values()] + [self.start]:
+                if walk:
+                    seeds.append(min(walk, key=lambda c: (cell_pos(*c) - p).length()))
+            reach, todo = set(seeds), list(seeds)
+            while todo:
+                c, r = todo.pop()
+                for nxt in ((c + 1, r), (c - 1, r), (c, r + 1), (c, r - 1)):
+                    if nxt in walk and nxt not in reach:
+                        reach.add(nxt)
+                        todo.append(nxt)
+            self._reach = reach or set(walk)
+        return self._reach
+
     def hide(self):
         """換到別層時整層藏起來（stash：不畫、不參與碰撞），不拆掉，回來時 show() 就好。
         只動最上層的物件；記下藏之前開著的那些，回來時只打開它們（遊戲中被關掉的東西維持關著）。"""

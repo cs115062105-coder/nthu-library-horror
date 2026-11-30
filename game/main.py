@@ -1166,7 +1166,7 @@ class Game:
 
     def nearest_open(self, pos):
         """離 pos 最近的走道格子中心（卡住時用）。"""
-        cells = sorted(self.world.walkable, key=lambda c: (cell_pos(*c) - pos).length())
+        cells = sorted(self.world.reach(), key=lambda c: (cell_pos(*c) - pos).length())
         return cell_pos(*cells[0]) if cells else pos
 
     def use(self, thing):

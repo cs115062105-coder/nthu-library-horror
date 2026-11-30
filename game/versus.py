@@ -88,7 +88,7 @@ def spread(cells, n, rng):
 def wall_cells(w):
     """靠牆的走道格子，和「往牆的方向」。"""
     out = []
-    for c, r in sorted(w.walkable):
+    for c, r in sorted(w.reach()):
         for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             if w.char(c + dc, r + dr) in "#W":
                 out.append(((c, r), Vec3(dc, 0, -dr)))
@@ -267,7 +267,7 @@ class Versus:
             self.book_screen.texture = w.book_tex[0]
             return
         up = w.stairs.get("up") or w.stairs.get("down")
-        start = to_cell(up["pos"]) if up else sorted(w.walkable)[0]
+        start = to_cell(up["pos"]) if up else sorted(w.reach())[0]
         cells = [c for c, _ in walls]
         dist = lambda c: abs(c[0] - start[0]) + abs(c[1] - start[1])
         far = max(cells, key=dist)
@@ -295,7 +295,7 @@ class Versus:
                      color=color.white, billboard=False)
                 self.toilets[f] = dict(cell=cell, look=base + Vec3(0, 1.2, 0))
         # 監視器：每層兩支，裝在靠牆的天花板角落，朝整層的中心往下看
-        mid = sum((cell_pos(*c) for c in w.walkable), Vec3(0, 0, 0)) / max(1, len(w.walkable))
+        mid = sum((cell_pos(*c) for c in w.reach()), Vec3(0, 0, 0)) / max(1, len(w.reach()))
         for c in spread(cells, 2, random.Random(self.seed + 5 + FLOORS.index(f))):
             pos = cell_pos(*c) + wall_of[c] * 0.6 + Vec3(0, 3.2, 0)
             d = Vec3(mid.x - pos.x, 0, mid.z - pos.z)
