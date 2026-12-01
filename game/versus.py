@@ -163,6 +163,15 @@ class Versus:
         self.again_me = self.again_them = False
         self.result = None          # 結算畫面（一張 PIL 畫好的圖）
         self.handed = False         # 再來一局：連線已經交回大廳
+        self.hear_t = 0.0           # 方向性腳步聲：下一聲還要等多久
+        self.ears = {}
+        try:
+            import sfx
+            from ursina import Audio
+            paths = sfx.generate()
+            self.ears = {k: Audio(paths[k], autoplay=False, volume=0) for k in ("step", "page")}
+        except Exception as e:      # 沒有音效卡也能玩
+            print("腳步聲載入失敗：", e)
         self.grab_cd = 0.0
         self.send_t = self.npc_t = 0.0
         self.rng = random.Random()
@@ -1016,6 +1025,7 @@ class Versus:
         if not self.built:         # 還在蓋樓
             return
         self.update_avatar()
+        self.hear()
         if self.over:
             return
         dt = time.dt
@@ -1097,7 +1107,8 @@ class Versus:
             self.net.send({"t": "s", "x": round(p.x, 2), "z": round(p.z, 2), "y": round(p.rotation_y, 1),
                            "p": round(p.camera_pivot.rotation_x, 1), "m": mode, "h": hidden,
                            "f": self.floor, "v": self.view,
-                           "seat": -1 if self.seat is None else self.seat})
+                           "seat": -1 if self.seat is None else self.seat,
+                           "d": 1 if self.doing is not None else 0})
         if self.host and self.remote:
             self.npc_t -= time.dt
             if self.npc_t <= 0:
@@ -1165,6 +1176,33 @@ class Versus:
                 a.stand()
             a.head.rotation = (max(-25, min(25, s["p"])), 0, 0)
         a.net_pose = s["m"] if s["m"] in (0, 4) else 1
+
+    def hear(self):
+        """方向性聲音（使用者同意做）：同一層的對方在跑步，遠遠就聽得到腳步聲；在翻書櫃，近一點聽得到翻書聲。
+        左右聲道照對方在你左邊還右邊，越近越大聲。走路、躡手躡腳不出聲（路人走路也沒聲音，不能變成破綻）。"""
+        s = self.remote
+        if self.over or not s or not self.ears or s.get("f") != self.floor or s.get("h"):
+            return
+        self.hear_t -= time.dt
+        if self.hear_t > 0:
+            return
+        if s.get("m") == 2:
+            kind, reach, gap, loud = "step", 22.0, 0.32, 0.9
+        elif s.get("d"):
+            kind, reach, gap, loud = "page", 9.0, 1.1, 0.8
+        else:
+            self.hear_t = 0.1
+            return
+        p = self.g.player
+        to = Vec3(s["x"] - p.x, 0, s["z"] - p.z)
+        dist = to.length()
+        self.hear_t = gap
+        if dist > reach:
+            return
+        a = self.ears[kind]
+        a.volume = loud * (1 - dist / reach) ** 1.5 + 0.04
+        a.balance = max(-0.5, min(0.5, (to.normalized().dot(p.right) if dist > 0.1 else 0) * 0.5))
+        a.play()
 
     def update_hud(self):
         g = self.g
@@ -1420,6 +1458,12 @@ class Versus:
             duo.begin(m["role"], m["seed"], m["mode"])
 
     def stop(self, keep_net=False):
+        for a in self.ears.values():
+            try:
+                a.stop(destroy=True)
+            except Exception:
+                pass
+        self.ears = {}
         if not keep_net:
             self.net.close()
         if self.result is not None:
