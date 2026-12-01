@@ -158,6 +158,11 @@ class Versus:
         self.time_left = self.round
         self.warnings = 0           # 我抓錯／盤查錯幾次
         self.their = 0              # 對方抓錯／盤查錯幾次
+        self.n_skill = self.n_item = self.n_quiz_wrong = 0     # 結算畫面用
+        self.their_stats = None
+        self.again_me = self.again_them = False
+        self.result = None          # 結算畫面（一張 PIL 畫好的圖）
+        self.handed = False         # 再來一局：連線已經交回大廳
         self.grab_cd = 0.0
         self.send_t = self.npc_t = 0.0
         self.rng = random.Random()
@@ -418,6 +423,7 @@ class Versus:
                            on_right=lambda: self.complete_task(k), on_wrong=lambda: self.wrong_answer(k, j))
 
     def wrong_answer(self, k, j):
+        self.n_quiz_wrong += 1
         t = self.tasks[k]
         left = [i for i in range(len(t["spots"])) if i not in t["searched"] and i != j]
         if not left:            # 都翻過了：重新洗一次
@@ -708,6 +714,7 @@ class Versus:
         if self.role == "catcher" and self.mode == "hide" and self.time_left > self.round - HEADSTART:
             return
         self.inv[slot] = None
+        self.n_item += 1
         if kind == "water":
             pos = p.position + p.forward * 0.8
             self.fx_id += 1
@@ -937,6 +944,7 @@ class Versus:
             self.net.send({"t": "task", "i": k, "fake": True})
             g.show_hint(f"假警報放出去了：抓人的會以為有人在 {self.tasks[k]['floor']} 偷卷。", 3)
         self.skill_cd = cd
+        self.n_skill += 1
 
     def update_skill(self, dt):
         if self.skill_cd > 0:
@@ -998,8 +1006,13 @@ class Versus:
     # ---------- 每一幀 ----------
     def update(self):
         g = self.g
-        for m in self.net.poll():
+        msgs = self.net.poll()
+        for i, m in enumerate(msgs):
             self.handle(m)
+            if self.handed:          # 再來一局：之後的訊息交給選角大廳處理
+                for rest in msgs[i + 1:]:
+                    self.net.inbox.put(rest)
+                return
         if not self.built:         # 還在蓋樓
             return
         self.update_avatar()
@@ -1282,9 +1295,21 @@ class Versus:
                 dress_outfit(self.avatar, tuple(m["o"]))
         elif t == "end":
             self.finish(m["w"], m["why"], send=False)
+        elif t == "stats":
+            self.their_stats = m.get("s")
+            self.draw_result()
+        elif t == "again":
+            self.again_them = True
+            self.draw_result()
+            self.check_again()
+        elif t in ("lobby", "start") and self.over:       # 房主說：再來一局
+            self.hand_back(m)
         elif t in ("lost", "bye"):
             if not self.over:
                 self.finish(None, "對方離開了，連線中斷。", send=False)
+            else:
+                self.gone = True
+                self.draw_result()
 
     def finish(self, winner, why, send=True):
         if self.over:
@@ -1313,11 +1338,93 @@ class Versus:
         else:
             head = "—— 你輸了…… ——"
         g.play("chime")
-        g.note_text.text = f"{head}\n\n{why}\n\n按 Enter 回到大廳"
-        g.note_bg.enabled = True
+        self.head, self.why = head, why
+        self.gone = winner is None
+        if not self.gone:
+            self.net.send({"t": "stats", "s": self.my_stats()})
+        self.draw_result()
 
-    def stop(self):
-        self.net.close()
+    # ---------- 結算畫面、再來一局 ----------
+    def my_stats(self):
+        return {"role": self.role, "char": self.char, "skills": self.n_skill, "items": self.n_item,
+                "tasks": len(self.done), "quiz_wrong": self.n_quiz_wrong, "wrong": self.warnings,
+                "time": int(self.round - max(0, self.time_left))}
+
+    def draw_result(self):
+        """使用者要結算畫面：雙方角色、考古題、抓錯、技能和道具次數，按 R 再來一局。"""
+        from pickroom import result_image, tex
+        if not self.over:
+            return
+        lines = []
+        for who, st in (("你", self.my_stats()), ("對手", self.their_stats)):
+            if not st:
+                lines.append((who, "（等對方的資料……）" if not self.gone else "—", []))
+                continue
+            role = st.get("role")
+            ch = CHARS.get(role, {}).get(st.get("char"))
+            title = f"{ROLE_NAME.get(role, role)}" + (f"・{ch[0]}" if ch else "")
+            rows = []
+            if role == "roommate" and self.mode == "hide":
+                rows.append(f"考古題 {st['tasks']}/{NEED}（答錯 {st['quiz_wrong']} 次）")
+            if role in ("catcher", "librarian"):
+                rows.append(f"抓錯 {st['wrong']}/{WARN_LIMIT}")
+            rows.append(f"技能 {st['skills']} 次　道具 {st['items']} 次")
+            lines.append((who, title, rows))
+        t = self.my_stats()["time"]
+        if self.gone:
+            foot = "對方已經離開了。按 Enter 回到主選單。"
+        elif self.again_me and self.again_them:
+            foot = "兩邊都要再來一局！回選角大廳中……"
+        elif self.again_me:
+            foot = "你要再來一局，等對方按 R……　　Enter 回到主選單"
+        elif self.again_them:
+            foot = "對方想再來一局！按 R 一起回選角大廳　　Enter 回到主選單"
+        else:
+            foot = "R 再來一局（回選角大廳，不用重連）　　Enter 回到主選單"
+        img = result_image(self.g.font_path, self.head.strip("— "), self.why, f"這局玩了 {t // 60}:{t % 60:02d}",
+                           lines, foot, win=self.head.find("贏") >= 0)
+        if self.result is None:
+            self.result = Entity(parent=camera.ui, model="quad", z=-0.8, scale=(1.2, 0.72))
+        self.result.texture = tex(img)
+        self.result.enabled = True
+
+    def want_again(self):
+        if not self.over or self.gone or self.again_me:
+            return
+        self.again_me = True
+        self.net.send({"t": "again"})
+        self.draw_result()
+        self.check_again()
+
+    def check_again(self):
+        """兩邊都按了 R：房主決定新的種子，叫兩邊回選角大廳（巡館模式直接開始）。"""
+        if not (self.again_me and self.again_them and self.host):
+            return
+        seed = random.randrange(1, 10 ** 9)
+        a, b = MODES[self.mode]
+        other = b if self.role == a else a
+        m = {"t": "lobby" if self.mode == "hide" else "start", "seed": seed, "role": other, "mode": self.mode}
+        self.net.send(m)
+        self.hand_back(dict(m, role=self.role))
+
+    def hand_back(self, m):
+        """把連線交還給雙人面板，收掉這局，回選角大廳（或直接開新局）。"""
+        duo, net = self.g.duo, self.net
+        self.handed = True
+        self.g.to_lobby(keep_net=True)
+        duo.net = net
+        duo.mode = m["mode"]
+        if m["t"] == "lobby":
+            duo.enter_pick(m["role"], m["seed"], m["mode"])
+        else:
+            duo.begin(m["role"], m["seed"], m["mode"])
+
+    def stop(self, keep_net=False):
+        if not keep_net:
+            self.net.close()
+        if self.result is not None:
+            fastops.bulk_destroy([self.result])
+            self.result = None
         if self.cctv is not None:
             self.close_cctv()
         g = self.g

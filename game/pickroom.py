@@ -305,6 +305,7 @@ class PickRoom:
         self.other_key = None
         self.other_target = None
         self.ui.enabled = True
+        self.note.enabled = self.card.enabled = self.prompt.enabled = False     # 上一局留下的提示收掉
         self.driver.enabled = True
         g.state = "pickroom"
         g.minimap.show(False)
@@ -511,3 +512,35 @@ class PickRoom:
         if key != self.last_bar:
             self.last_bar = key
             self.bar.texture = tex(bar_image(self.font, lines))
+
+
+def result_image(font_path, head, why, time_line, cols, foot, win=False, w=1200, h=720):
+    """雙人一局結束的結算畫面：輸贏、原因、雙方角色和數據、下一步按什麼。"""
+    img = Image.new("RGBA", (w, h), (14, 14, 18, 236))
+    d = ImageDraw.Draw(img)
+    accent = (240, 190, 70) if win else (150, 160, 175)
+    d.rectangle([0, 0, w - 1, h - 1], outline=accent, width=5)
+
+    def center(text, size, y, fill):
+        f = _font_img(font_path, size)
+        d.text(((w - d.textlength(text, font=f)) / 2, y), text, font=f, fill=fill)
+    center(head, 76, 34, accent)
+    y = 140
+    for chunk in wrap(why, 30):
+        center(chunk, 32, y, (225, 220, 205))
+        y += 44
+    center(time_line, 26, y + 6, (160, 160, 165))
+    top = y + 60
+    colw = (w - 120) // 2
+    for i, (who, title, rows) in enumerate(cols):
+        x0 = 60 + i * colw
+        d.rounded_rectangle([x0 + 10, top, x0 + colw - 10, h - 110], 16, fill=(30, 30, 38))
+        d.text((x0 + 36, top + 18), who, font=_font_img(font_path, 28), fill=(170, 170, 175))
+        d.text((x0 + 36, top + 56), title, font=_font_img(font_path, 40), fill=(245, 240, 228))
+        yy = top + 118
+        for r in rows:
+            d.text((x0 + 36, yy), r, font=_font_img(font_path, 30), fill=(220, 214, 200))
+            yy += 44
+    f = _font_img(font_path, 30)
+    d.text(((w - d.textlength(foot, font=f)) / 2, h - 80), foot, font=f, fill=(255, 210, 120))
+    return img
