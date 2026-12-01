@@ -1514,6 +1514,9 @@ mouse.ignore_paused = True
 
 
 def handle_input(key):
+    if game.state == "pickroom":
+        lobby.duo.room.input(key)
+        return
     if game.state == "intro":
         game.intro.input(key)
         return
