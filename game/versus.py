@@ -492,6 +492,10 @@ class Versus:
         if self.char:
             name, skill, desc, _ = CHARS[self.role][self.char]
             msg += f"\n你是{name}：按 Q {skill}。"
+            other = getattr(self, "their_char", None)
+            foe = next((CHARS[r][other] for r in CHARS if r != self.role and other in CHARS[r]), None)
+            if foe:
+                msg += f"\n對手是{foe[0]}（{foe[1]}）！"
         self.g.show_hint("開始！" + msg, 5)
 
     # ---------- 換樓層 ----------
@@ -1408,6 +1412,7 @@ class DuoPanel:
         self.char = self.keys[0]
         self.ready_me = self.ready_them = False
         self.their_char = None
+        self.their_chosen = False
         self.root.enabled = False
         self.pick_root.enabled = True
         self.lobby.panel_title.text = "選角大廳"
@@ -1441,7 +1446,7 @@ class DuoPanel:
             b.color = self.accent if k == self.char else self.idle
         self.ready_button.text = "取消準備" if self.ready_me else "準備好了"
         other = MODES[self.pick_mode][0] if MODES[self.pick_mode][1] == role else MODES[self.pick_mode][1]
-        them = CHARS.get(other, {}).get(self.their_char, ("選擇中",))[0] if self.their_char else "選擇中"
+        them = "已選好" if self.their_chosen else "選擇中"     # 對方選誰保密到開局
         self.room.refresh()
         self.pick_status.text = (f"你：{CHARS[role][self.char][0]}{'（已準備）' if self.ready_me else ''}\n"
                                  f"對方（{ROLE_NAME[other]}）：{them}{'（已準備）' if self.ready_them else ''}")
@@ -1459,7 +1464,7 @@ class DuoPanel:
 
     def send_pick(self):
         if self.net:
-            self.net.send({"t": "char", "c": self.char, "ready": self.ready_me})
+            self.net.send({"t": "char", "c": self.char, "ready": self.ready_me, "chosen": self.room.chosen})
         self.refresh_pick()
 
     def check_both(self):
@@ -1521,6 +1526,7 @@ class DuoPanel:
                 self.enter_pick(m["role"], m["seed"], m["mode"])
             elif t == "char":
                 self.their_char, self.ready_them = m.get("c"), bool(m.get("ready"))
+                self.their_chosen = bool(m.get("chosen"))
                 if self.picking:
                     self.refresh_pick()
                     self.check_both()
@@ -1560,3 +1566,5 @@ class DuoPanel:
         self.pick_root.enabled = False
         self.lobby.hide()
         self.game.start_versus(net, role, seed, mode, char)
+        if self.game.versus and char:
+            self.game.versus.their_char = self.their_char
