@@ -336,7 +336,7 @@ class PickRoom:
         """對方的位置（每秒 10 次）。"""
         if not self.active:
             return
-        key = m.get("c")
+        key = None      # 使用者：看得到對方選誰會被針對克制 → 對方一律穿便服，開局才公布
         if self.other is None or key != self.other_key:
             pos = self.other.root.position if self.other else None
             if self.other:
@@ -386,8 +386,7 @@ class PickRoom:
             self.note.enabled = self.note_t > 0
         for s in self.stands:
             mine = s["role"] == duo.pick_role and s["key"] == duo.char and self.chosen
-            theirs = s["role"] != duo.pick_role and s["key"] == duo.their_char
-            s["ring"].color = (color.rgb32(255, 200, 90) if mine or theirs else color.rgb32(*SIDE_COL[s["role"]]))
+            s["ring"].color = (color.rgb32(255, 200, 90) if mine else color.rgb32(*SIDE_COL[s["role"]]))
         near = self.nearest()
         for st in self.stands:          # 站在角色前面時，他頭上的名牌收起來，不擋視線
             st["plate"].enabled = st is not near
@@ -414,7 +413,7 @@ class PickRoom:
         if self.send_t <= 0 and duo.net:
             self.send_t = 0.1
             duo.net.send({"t": "lp", "x": round(me.x, 2), "z": round(me.z, 2),
-                          "ry": round(g.player.rotation_y, 1), "c": duo.char if self.chosen else None})
+                          "ry": round(g.player.rotation_y, 1)})
 
     def char_name(self, s):
         from versus import CHARS
@@ -503,7 +502,7 @@ class PickRoom:
         role = duo.pick_role
         other = MODES[duo.pick_mode][0] if MODES[duo.pick_mode][1] == role else MODES[duo.pick_mode][1]
         mine = CHARS[role][duo.char][0] if self.chosen else "還沒選"
-        them = CHARS.get(other, {}).get(duo.their_char, ("還沒選",))[0] if duo.their_char else "還沒選"
+        them = "已選好（開局才公布）" if duo.their_chosen else "還沒選"
         lines = [(f"選角大廳｜你是{ROLE_NAME[role]}：角色前按 E 看介紹，再按 E 選他，選好站上門口地墊",
                   (235, 228, 210)),
                  (f"你：{mine}{'（準備好了）' if duo.ready_me else ''}　　對方（{ROLE_NAME[other]}）：{them}"
