@@ -737,9 +737,9 @@ class Game:
         self.player.enabled = True
         self.new_day(first=True)
 
-    def to_lobby(self):
+    def to_lobby(self, keep_net=False):
         if self.versus:
-            self.versus.stop()
+            self.versus.stop(keep_net)
             self.versus = None
         if self.cut.active:          # 動畫播到一半回大廳：直接收掉，不跑播完要做的事
             self.cut.on_done = None
@@ -1458,6 +1458,7 @@ lobby = Lobby(on_start=game.start, on_quit=application.quit, aim_camera=game.aim
               music=game.bgm_volume, on_music=game.set_bgm_volume)
 game.to_lobby()
 lobby.duo = DuoPanel(lobby, game)
+game.duo = lobby.duo
 
 
 class PauseMenu:
@@ -1547,6 +1548,8 @@ def handle_input(key):
         return
     if key == "escape" and not game.cleared:
         pause_menu.open()
+    elif game.versus and game.cleared and key == "r":      # 雙人結算畫面：再來一局
+        game.versus.want_again()
     elif key == "escape" or (game.cleared and key == "enter"):
         game.to_lobby()
     elif key == "e" and not game.cleared and not game.fight:
