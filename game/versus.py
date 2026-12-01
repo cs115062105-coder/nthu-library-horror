@@ -1369,6 +1369,8 @@ class DuoPanel:
         self.ready_button = _button(self.pick_root, "準備好了", -0.15, self.toggle_ready, x=0, width=0.42)
         self.pick_status = Text(parent=self.pick_root, position=(-0.42, -0.2), scale=0.8, color=ACCENT,
                                 line_height=1.2)
+        from pickroom import PickRoom
+        self.room = PickRoom(game)      # 3D 選角大廳（使用者：做成真的大廳，走到角色前按 E）
         self.driver = Entity(update=self.update)
         self.pick("hide")
 
@@ -1413,7 +1415,21 @@ class DuoPanel:
             b.enabled = i < len(self.keys)
             if b.enabled:
                 b.text = CHARS[role][self.keys[i]][0]
+        self.lobby.hide()
+        self.room.enter(self)
         self.refresh_pick()
+
+    def leave_room(self):
+        """在 3D 選角大廳按 Esc：斷線、回到主選單的雙人連線面板。"""
+        self.room.exit()
+        if self.net:
+            self.net.close()
+            self.net = None
+        self.picking = False
+        self.pick_root.enabled = False
+        self.game.to_lobby()
+        self.open()
+        self.status.text = "你離開了選角大廳。"
 
     def refresh_pick(self):
         role = self.pick_role
@@ -1426,6 +1442,7 @@ class DuoPanel:
         self.ready_button.text = "取消準備" if self.ready_me else "準備好了"
         other = MODES[self.pick_mode][0] if MODES[self.pick_mode][1] == role else MODES[self.pick_mode][1]
         them = CHARS.get(other, {}).get(self.their_char, ("選擇中",))[0] if self.their_char else "選擇中"
+        self.room.refresh()
         self.pick_status.text = (f"你：{CHARS[role][self.char][0]}{'（已準備）' if self.ready_me else ''}\n"
                                  f"對方（{ROLE_NAME[other]}）：{them}{'（已準備）' if self.ready_them else ''}")
 
@@ -1507,6 +1524,8 @@ class DuoPanel:
                 if self.picking:
                     self.refresh_pick()
                     self.check_both()
+            elif t == "lp":
+                self.room.remote(m)
             elif t == "found":
                 self.status.text = f"找到房間 {m['ip']}，連線中……"
             elif t == "connected":
@@ -1523,6 +1542,10 @@ class DuoPanel:
                 self.net = None
                 if self.picking:
                     self.picking = False
+                    self.room.exit()
+                    self.game.to_lobby()
+                    self.open()
+                    self.status.text = "對方斷線了。"
                     self.pick_root.enabled = False
                     self.root.enabled = True
                     self.lobby.panel_title.text = "雙人連線"
@@ -1532,6 +1555,7 @@ class DuoPanel:
         net, self.net = self.net, None       # 連線交給遊戲，大廳不再收訊息
         char = self.char if self.picking else None
         self.picking = False
+        self.room.exit()
         self.root.enabled = False
         self.pick_root.enabled = False
         self.lobby.hide()
