@@ -61,7 +61,7 @@ CHARS = {
                 "stalker": ("埋伏者", "埋伏", "在腳下藏一個感應器 45 秒（同時只能有一個），室友經過 3 公尺內你會收到通報。", 50)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。", 60),
                  "faker": ("騙子學弟", "假警報", "在別層放出假的偷卷通報，騙抓人的跑過去。", 60),
-                 "nerd": ("書呆子", "速讀", "按 Q 後 12 秒內，翻書櫃找考古題只要 2 秒（平常要 4 秒）。", 50),
+                 "nerd": ("書呆子", "刪去法", "按 Q 之後，下一題考古題會刪掉兩個錯的選項，4 選 1 變 2 選 1（不會過期，最多存一次）。", 50),
                  "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60)},
 }
 DISGUISE = 15.0
@@ -140,6 +140,7 @@ class Versus:
         self.dash = 0.0
         self.disguise = 0.0
         self.speedread = 0.0
+        self.elim = False          # 書呆子的刪去法：下一題刪掉兩個錯的
         self.cloak = 0.0
         self.locks = {}             # 樓層 → 樓梯還鎖幾秒（糾察隊長）
         self.traps = []             # 埋伏者的感應器：[樓層, 位置, 剩幾秒]
@@ -434,8 +435,18 @@ class Versus:
         # 使用者：A+C → 找到考古題之後還要答對上面的一題；答錯就看不懂，塞回去後換到別格
         self.g.play("page")
         self.g.dialog.talk([("旁白", f"找到{t['label']}了！上面寫著一題：")],
-                           quiz=pick_quiz(QUIZ_KIND.get(t["floor"], "calc")),
+                           quiz=self.quiz_for(t["floor"]),
                            on_right=lambda: self.complete_task(k), on_wrong=lambda: self.wrong_answer(k, j))
+
+    def quiz_for(self, floor):
+        q, opts, right = pick_quiz(QUIZ_KIND.get(floor, "calc"))
+        if self.elim and len(opts) > 2:       # 刪去法：只留正確答案和一個錯的
+            self.elim = False
+            wrong = random.choice([i for i in range(len(opts)) if i != right])
+            keep = sorted([right, wrong])
+            opts, right = [opts[i] for i in keep], keep.index(right)
+            q = q + "（刪去法：剩兩個選項）"
+        return q, opts, right
 
     def wrong_answer(self, k, j):
         self.n_quiz_wrong += 1
@@ -937,9 +948,16 @@ class Versus:
             self.net.send({"t": "trap", "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
             g.show_hint(f"在腳下藏了一個感應器（{int(TRAP_TIME)} 秒，舊的會收回）。室友經過就會響。", 3)
         elif self.char == "nerd":
-            self.speedread = SPEEDREAD
+            # 使用者：速讀太弱 → 換成刪去法（下一題 2 選 1）。題目已經跳出來就不能按，也不能累積
+            if g.dialog.active:
+                g.show_hint("題目已經出來了，要在翻書櫃之前先按 Q。", 2)
+                return
+            if self.elim:
+                g.show_hint("刪去法已經準備好了，下一題會刪掉兩個錯的選項。", 2)
+                return
+            self.elim = True
             g.play("page")
-            g.show_hint(f"速讀模式！{int(SPEEDREAD)} 秒內翻書櫃只要 2 秒（平常 4 秒），快去驚嘆號那格。", 2)
+            g.show_hint("刪去法準備好了！下一題考古題會刪掉兩個錯的選項。", 2.5)
         elif self.char == "shy":
             if self.seat is not None or self.doing is not None:
                 g.show_hint("隱身要站著才能用（坐著、翻書時不行）。先按 E 站起來。", 2.5)
@@ -992,6 +1010,8 @@ class Versus:
         if on:
             name, skill, _, _ = CHARS[self.role][self.char]
             wait = f"（{int(self.skill_cd) + 1} 秒）" if self.skill_cd > 0 else "（可用）"
+            if self.elim:
+                wait = "（準備好了：下一題刪 2 個錯的）" + (wait if self.skill_cd > 0 else "")
             self.skill_text.text = f"[Q] {skill}{wait}"
 
     def input(self, key):
