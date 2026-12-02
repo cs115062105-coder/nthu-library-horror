@@ -46,6 +46,7 @@ ITEM_NAME = {"water": "一瓶水", "boost": "腎上腺素", "book": "一本書",
 TOILET_USES = 2
 # 躲貓貓的偷卷任務：每層一個，室友做完 NEED 個再從 1F 閘門溜出去就贏（使用者：改室友的獲勝機制，每層放任務）
 # 使用者：任務不要做成站點（太像第五人格）→ 改成「翻書櫃找考古題」：每層只知道大概哪一排，要一格一格翻
+# 使用者（12/2）：第一次玩的看不懂「找錯格」→ 改回站點：驚嘆號那格書櫃按 E 翻 4 秒，直接答題
 TASKS = {"1F": "別人忘在閱覽桌上的普物考古題", "2F": "夾在期刊裡的考古題", "3F": "離散數學的考古題",
          "4F": "老師指定參考書裡的筆記", "5F": "微積分解答本", "6F": "原文書裡的期末重點"}
 NEED = 3               # 平衡：原本 4 份，室友太難贏
@@ -71,8 +72,8 @@ SPEEDREAD = 12.0
 CLOAK = 4.0
 PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
 MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
-TASK_TIME = 2.0        # 翻一格書櫃要幾秒
-SEARCH_SPOTS = 5
+TASK_TIME = 4.0        # 翻書櫃要幾秒（站點版）
+SEARCH_SPOTS = 1
 QUIZ_KIND = {"1F": "physics", "2F": "nthu", "3F": "discrete", "4F": "riddle", "5F": "calc", "6F": "prog"}   # 找到後要答的題目       # 每層的考古題藏在哪幾格裡（只給這一帶，要一格一格翻）
 BLOCKED = {("1F", "down"): "B1 密集書庫：館員專用。", ("6F", "up"): "7F 是行政中心，不對外開放。"}
 
@@ -80,7 +81,7 @@ HELP = {
     "hide": ("兩台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」，\n"
              "另一台按「自動找房間」或輸入對方的 IP。整棟 1F–6F 都能跑。\n\n"
              "偷卷室友：每層都有同學跟你穿得一模一樣。每層有一份考古題藏在\n"
-             "　驚嘆號那排書櫃，一格格翻（2 秒），找到要答對上面的題目（答錯會被藏到別格）；\n"
+             "　驚嘆號那格書櫃，按 E 翻 4 秒，找到要答對上面的題目（答錯要再翻一次）；\n"
              "　拿到 3 份從 1F 閘門溜出去就贏；撐到 22:00（5 分鐘）也算贏。\n"
              "抓人的：前 10 秒閉眼，之後一層層找出動作怪怪的人按 E 抓。抓錯 2 次輸（抓錯後 5 秒不能再抓）。\n"
              "道具（1、2 鍵）：水倒地上讓人滑倒、腎上腺素加速、丟書擋視線。"),
@@ -428,7 +429,7 @@ class Versus:
         t["searched"].add(j)
         if j != t["hidden"]:
             left = len(t["spots"]) - len(t["searched"])
-            self.g.show_hint(f"這格沒有……（這一帶還有 {left} 格沒翻）", 2)
+            self.g.show_hint(f"這格沒有……（還有 {left} 格沒翻）", 2)
             return
         # 使用者：A+C → 找到考古題之後還要答對上面的一題；答錯就看不懂，塞回去後換到別格
         self.g.play("page")
@@ -438,14 +439,9 @@ class Versus:
 
     def wrong_answer(self, k, j):
         self.n_quiz_wrong += 1
-        t = self.tasks[k]
-        left = [i for i in range(len(t["spots"])) if i not in t["searched"] and i != j]
-        if not left:            # 都翻過了：重新洗一次
-            t["searched"] = {j}
-            left = [i for i in range(len(t["spots"])) if i != j]
-        t["hidden"] = random.choice(left)
+        self.tasks[k]["searched"].discard(j)     # 站點版：答錯就要重翻一次（再花 4 秒）
         self.g.play("shh")
-        self.g.show_hint("答錯了……這份看不懂。你把它塞回去，結果被別人拿走放到這排的別格了。", 3)
+        self.g.show_hint("答錯了……這份看不懂，被你塞回書櫃了。再按 E 翻一次（4 秒），換一題。", 3)
 
     def complete_task(self, k):
         if self.over:
@@ -643,7 +639,7 @@ class Versus:
                 if t["floor"] == self.floor and k not in self.done:
                     for j, (stand, look) in enumerate(t["spots"]):
                         if j not in t["searched"]:
-                            out.append((look, stand, "翻這格找考古題", lambda k=k, j=j: self.start_task(k, j)))
+                            out.append((look, stand, "翻書櫃找考古題（4 秒）", lambda k=k, j=j: self.start_task(k, j)))
             if len(self.done) >= NEED and self.floor == "1F":
                 p = cell_pos(*self.exit_spot())
                 out.append((p + Vec3(0, 1.0, 0), p, "從閘門溜出去！", self.escape))
@@ -1234,7 +1230,7 @@ class Versus:
                     g.goal_text.text = "目標：任務完成！去 1F 閘門溜出去（驚嘆號）"
                 else:
                     left = "、".join(t["floor"] for k, t in enumerate(self.tasks) if k not in self.done)
-                    g.goal_text.text = f"目標：找考古題 {n}/{NEED}（還有：{left}，驚嘆號那一帶的書櫃一格格翻），再從 1F 溜出去"
+                    g.goal_text.text = f"目標：找考古題 {n}/{NEED}（還有：{left}，到驚嘆號那格書櫃按 E），再從 1F 溜出去"
                 g.look_text.text = (f"你今天穿：{wear(self.outfit)}（每層都有幾個人跟你一樣）　E 坐下假裝讀書"
                                     if self.disguise <= 0 else f"變裝中（還有 {int(self.disguise) + 1} 秒）：抓人的認不出你")
             else:
