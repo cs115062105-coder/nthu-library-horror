@@ -61,7 +61,7 @@ CHARS = {
                 "stalker": ("埋伏者", "埋伏", "在腳下藏一個感應器 45 秒（同時只能有一個），室友經過 3 公尺內你會收到通報。", 50)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。", 60),
                  "faker": ("騙子學弟", "假警報", "在別層放出假的偷卷通報，騙抓人的跑過去。", 60),
-                 "nerd": ("書呆子", "速讀", "12 秒內做偷卷任務的速度變兩倍。", 50),
+                 "nerd": ("書呆子", "速讀", "按 Q 後 12 秒內，翻書櫃找考古題只要 2 秒（平常要 4 秒）。", 50),
                  "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60)},
 }
 DISGUISE = 15.0
@@ -939,7 +939,7 @@ class Versus:
         elif self.char == "nerd":
             self.speedread = SPEEDREAD
             g.play("page")
-            g.show_hint(f"速讀模式！{int(SPEEDREAD)} 秒內做任務快兩倍。", 2)
+            g.show_hint(f"速讀模式！{int(SPEEDREAD)} 秒內翻書櫃只要 2 秒（平常 4 秒），快去驚嘆號那格。", 2)
         elif self.char == "shy":
             if self.seat is not None or self.doing is not None:
                 g.show_hint("隱身要站著才能用（坐著、翻書時不行）。先按 E 站起來。", 2.5)
