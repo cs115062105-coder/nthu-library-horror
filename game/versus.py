@@ -42,7 +42,7 @@ WRONG_CD = 5.0         # 平衡：抓錯之後同學跟你理論，5 秒內不�
 CROWD = {"1F": (5, 8), "2F": (4, 6), "3F": (4, 6), "4F": (5, 10), "5F": (5, 10), "6F": (5, 10)}   # 每層（走動、坐著）
 LOOK_READERS, LOOK_WALKERS = 2, 1     # 躲貓貓：每層跟室友穿一樣的同學（坐著的、走動的）
 ROLE_NAME = {"catcher": "抓人的", "roommate": "偷卷室友", "librarian": "館員"}
-ITEM_NAME = {"water": "一瓶水", "boost": "腎上腺素", "book": "一本書", "ask": "問館員"}
+ITEM_NAME = {"water": "一瓶水", "boost": "腎上腺素", "book": "一本書", "ask": "問館員", "cover": "同學罩我"}
 TOILET_USES = 2
 # 躲貓貓的偷卷任務：每層一個，室友做完 NEED 個再從 1F 閘門溜出去就贏（使用者：改室友的獲勝機制，每層放任務）
 # 使用者：任務不要做成站點（太像第五人格）→ 改成「翻書櫃找考古題」：每層只知道大概哪一排，要一格一格翻
@@ -305,6 +305,8 @@ class Versus:
         self.set_view(self.floor)
         if self.mode == "hide" and self.role == "catcher":
             self.inv[0] = "ask"
+        elif self.mode == "hide" and self.role == "roommate":    # 使用者：室友沒有東西對標問館員 → 同學罩我
+            self.inv[0] = "cover"
         self.built = True
         self.ready_me = True
         self.net.send({"t": "ready"})
@@ -759,6 +761,9 @@ class Versus:
         elif kind == "ask":
             self.net.send({"t": "ask"})
             g.show_hint("你去問櫃臺的館員……", 2)
+        elif kind == "cover":
+            self.net.send({"t": "cover"})
+            g.show_hint("你傳訊息問同學：「有沒有看到那個在抓人的？」……", 2)
 
     def add_puddle(self, pid, f, x, z, mine):
         e = Entity(model="circle", position=(x, 0.03, z), rotation_x=90, scale=1.6,
@@ -863,6 +868,8 @@ class Versus:
         g.bang.enabled = spot is not None and self.cctv is None
         if spot is not None:
             g.bang.position = spot + Vec3(0, 2.3 + 0.12 * math.sin(time.time() * 3), 0)
+        if self.ping_t > 0 and self.ping_at and self.ping_at[0] == self.view:
+            return              # 同學罩我的標記正在顯示，小地圖先讓給它
         g.minimap.mark(spot)
 
     def ping(self, f, pos, seconds=6):
@@ -1345,6 +1352,15 @@ class Versus:
             r = random.Random()
             self.net.send({"t": "near", "f": self.floor,
                            "x": round(p.x + r.uniform(-5, 5), 1), "z": round(p.z + r.uniform(-5, 5), 1)})
+        elif t == "cover":           # 對方（室友）同學罩我：抓人的這台把自己在哪層、大概哪裡傳回去
+            p = g.player.position
+            r = random.Random()
+            self.net.send({"t": "seen", "f": self.floor,
+                           "x": round(p.x + r.uniform(-5, 5), 1), "z": round(p.z + r.uniform(-5, 5), 1)})
+        elif t == "seen":
+            f = m.get("f", "1F")
+            g.show_hint(f"同學：「那個抓人的在 {f} 那一帶晃。」（到 {f} 看小地圖上的驚嘆號）", 5)
+            self.ping(f, Vec3(m["x"], 0, m["z"]), 10)
         elif t == "near":
             f = m.get("f", "1F")
             g.show_hint(f"館員：「穿這樣的同學？好像在 {f} 那一帶。」（到 {f} 看小地圖上的驚嘆號）", 5)
