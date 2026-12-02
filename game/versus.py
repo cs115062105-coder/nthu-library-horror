@@ -60,7 +60,7 @@ CHARS = {
                 "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯鎖住 20 秒，室友在這層沒辦法換樓層。", 55),
                 "stalker": ("埋伏者", "埋伏", "在腳下藏一個感應器 45 秒（同時只能有一個），室友經過 3 公尺內你會收到通報。", 50)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。", 60),
-                 "faker": ("騙子學弟", "假警報", "在別層放出假的偷卷通報，騙抓人的跑過去。", 60),
+                 "faker": ("騙子學弟", "栽贓", "先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會變成別的樓層（最多存一次）。", 60),
                  "nerd": ("書呆子", "刪去法", "按 Q 之後，下一題考古題會刪掉兩個錯的選項，4 選 1 變 2 選 1（不會過期，最多存一次）。", 50),
                  "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60)},
 }
@@ -141,6 +141,7 @@ class Versus:
         self.disguise = 0.0
         self.speedread = 0.0
         self.elim = False          # 書呆子的刪去法：下一題刪掉兩個錯的
+        self.frame = False         # 騙子學弟的栽贓：下一次通報報成別層
         self.cloak = 0.0
         self.locks = {}             # 樓層 → 樓梯還鎖幾秒（糾察隊長）
         self.traps = []             # 埋伏者的感應器：[樓層, 位置, 剩幾秒]
@@ -463,11 +464,21 @@ class Versus:
         self.done.add(k)
         n = len(self.done)
         self.g.play("chime")
-        self.net.send({"t": "task", "i": k, "n": n})
+        msg = {"t": "task", "i": k, "n": n}
+        if self.frame and n < NEED:
+            self.frame = False
+            others = [i for i, o in enumerate(self.tasks) if o["floor"] != t["floor"]]
+            if others:
+                msg["as"] = random.choice(others)
+        self.net.send(msg)
         if n >= NEED:
             self.g.show_hint(f"答對了！考古題都到手了，快去 1F 閘門溜出去！抓人的也知道了……", 4)
         else:
-            self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）抓人的會知道這層有人在偷卷，快離開。", 3)
+            if "as" in msg:
+                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）栽贓成功：抓人的會以為是在 "
+                                 f"{self.tasks[msg['as']]['floor']}。", 4)
+            else:
+                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）抓人的會知道這層有人在偷卷，快離開。", 3)
 
     def escape(self):
         self.finish("roommate", "室友抱著考古題從 1F 閘門溜出去了，偷卷成功！")
@@ -972,13 +983,15 @@ class Versus:
             self.cloak = CLOAK
             g.show_hint(f"社恐發作，存在感歸零……（{int(CLOAK)} 秒內抓人的看不到你）", 3)
         elif self.char == "faker":
-            todo = [k for k, t in enumerate(self.tasks) if k not in self.done and t["floor"] != self.floor] or \
-                   [k for k in range(len(self.tasks)) if k not in self.done]
-            if not todo:
+            # 使用者：假警報新手不懂時機 → 改成「栽贓」：先按好，下一次拿到考古題時通報報成別層
+            if g.dialog.active:
+                g.show_hint("題目已經出來了，要在翻書櫃之前先按 Q。", 2)
                 return
-            k = random.choice(todo)
-            self.net.send({"t": "task", "i": k, "fake": True})
-            g.show_hint(f"假警報放出去了：抓人的會以為有人在 {self.tasks[k]['floor']} 偷卷。", 3)
+            if self.frame:
+                g.show_hint("栽贓已經準備好了，下一次拿到考古題就會生效。", 2)
+                return
+            self.frame = True
+            g.show_hint("栽贓準備好了！下一次拿到考古題，抓人的會以為是在別層。", 2.5)
         self.skill_cd = cd
         self.n_skill += 1
 
@@ -1019,6 +1032,8 @@ class Versus:
             wait = f"（{int(self.skill_cd) + 1} 秒）" if self.skill_cd > 0 else "（可用）"
             if self.elim:
                 wait = "（準備好了：下一題刪 2 個錯的）" + (wait if self.skill_cd > 0 else "")
+            if self.frame:
+                wait = "（準備好了：下一次通報報成別層）" + (wait if self.skill_cd > 0 else "")
             self.skill_text.text = f"[Q] {skill}{wait}"
 
     def input(self, key):
@@ -1332,11 +1347,11 @@ class Versus:
             if not m.get("fake"):
                 self.done.add(k)
             if 0 <= k < len(self.tasks):
-                tk = self.tasks[k]
+                tk = self.tasks[m.get("as", k)]          # 栽贓：通報報成別層
                 if m.get("n", 0) >= NEED:
                     g.show_hint("室友的偷卷任務全做完了！他要從 1F 閘門溜出去，快去堵他！", 5)
                     self.ping("1F", cell_pos(*self.exit_spot()), 10)     # 平衡：原本 30 秒，抓人的守門就贏
-                else:     # 不說進度：假警報才騙得到人；晚幾秒、只說哪一層，不在小地圖標位置
+                else:     # 不說進度：栽贓才騙得到人；晚幾秒、只說哪一層，不在小地圖標位置
                     self.alerts.append([ALERT_DELAY, f"有人在 {tk['floor']} 翻到了{tk['label']}！"])
         elif t == "hit":
             self.blind = 1.3
