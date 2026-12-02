@@ -28,7 +28,7 @@ from crowd import BAGS, HATS, JACKETS, NPC, Crowd, dress_outfit, path_to, random
 from net import Net, local_ip
 from quiz import pick as pick_quiz
 from npc import to_cell
-from world import CELL, cell_pos
+from world import BUMP, CELL, cell_pos
 
 FLOORS = ["1F", "2F", "3F", "4F", "5F", "6F"]
 UPPER = FLOORS[1:]
@@ -68,7 +68,8 @@ CHARS = {
                             "（樓梯被封鎖時要 10 秒）。", 60)},
 }
 DISGUISE = 15.0
-LIFT_TIME, LIFT_LOCKED = 5.0, 10.0   # 工讀生的運書電梯要等幾秒（樓梯被封鎖時比較久）
+LIFT_TIME, LIFT_LOCKED = 5.0, 10.0
+CAR_PER_FLOOR, CAR_DOORS = 1.0, 2.0   # 共用電梯：每過一層 1 秒、開關門 2 秒   # 工讀生的運書電梯要等幾秒（樓梯被封鎖時比較久）
 DASH, DASH_TIRED = 8.0, 3.0
 LOCK_TIME = 20
 TRAP_TIME = 45.0
@@ -146,6 +147,11 @@ class Versus:
         self.speedread = 0.0
         self.elim = False          # 書呆子的刪去法：下一題刪掉兩個錯的
         self.frame = False         # 騙子學弟的栽贓：下一次通報報成別層
+        self.car = "1F"            # 共用電梯停在幾樓（兩台同步；門口樓層燈顯示，看得出上一個人去哪）
+        self.car_busy = 0.0        # 對方正在搭：幾秒後才空出來
+        self.ride = None           # 我正在搭：{"t": 剩幾秒, "to": 去幾樓}
+        self.picking_floor = False # 在電梯前按了 E，等按 1–6 選樓層
+        self.dings = []            # [還有幾秒, 樓層]：對方搭的電梯到站時，同一層聽得到「叮」
         self.lift = None           # 工讀生的運書電梯：{"t": 還要等幾秒, "dir": "up"/"down"/None}
         self.cloak = 0.0
         self.locks = {}             # 樓層 → 樓梯還鎖幾秒（糾察隊長）
@@ -288,6 +294,7 @@ class Versus:
             self.place_props(f, w, layout)
         if self.mode == "hide":
             self.make_tasks()
+        self.make_car_signs()
         av_rng = random.Random(self.seed + 7)
         remote = self.other_role()
         if remote == "librarian":       # 對方是館員：用館員的模型
@@ -389,6 +396,101 @@ class Versus:
             yaw = math.degrees(math.atan2(d.x, d.z))
             pitch = max(12.0, min(30.0, math.degrees(math.atan2(3.2, max(1.0, d.length() * 0.5)))))
             self.cams.append((f, pos, (pitch, yaw)))
+
+    # ---------- 共用電梯（使用者：大家都能搭，但門口看得到上一個人去哪層） ----------
+    def car_door(self, f):
+        """那層電梯門前站的位置、門的中間（看的地方）；沒有電梯回傳 None。"""
+        w = self.world_of(f)
+        cells = w.spec.get("lift_doors")
+        if not cells:
+            return None
+        (c0, r0), (c1, r1) = cells[0], cells[-1]
+        mid = (cell_pos(c0, r0) + cell_pos(c1, r1)) / 2
+        face = mid + Vec3(0, 0, -(CELL / 2 + 0.02) + BUMP)
+        stand = min(w.reach(), key=lambda k: (cell_pos(*k) - (mid + Vec3(0, 0, -CELL))).length())
+        return cell_pos(*stand), face
+
+    def car_sign_tex(self, f):
+        from PIL import Image, ImageDraw
+        import textures as tx
+        key = ("car", f)
+        if key not in self.__dict__.setdefault("_tex", {}):
+            img = Image.new("RGB", (256, 128), (12, 12, 14))
+            d = ImageDraw.Draw(img)
+            font = tx._font(self.g.font_path, 84)
+            d.text(((256 - d.textlength(f, font=font)) / 2, 12), f, font=font, fill=(255, 70, 50))
+            from ursina import Texture
+            self._tex[key] = Texture(img, filtering="bilinear")
+        return self._tex[key]
+
+    def make_car_signs(self):
+        self.car_signs = {}
+        for f in FLOORS:
+            door = self.car_door(f)
+            if not door:
+                continue
+            self.car_signs[f] = Entity(parent=self.roots[f], model="quad", position=door[1] + Vec3(0, 2.62, -0.05),
+                                       scale=(0.6, 0.3), texture=self.car_sign_tex(self.car), unlit=True)
+
+    def set_car(self, f):
+        self.car = f
+        for e in getattr(self, "car_signs", {}).values():
+            e.texture = self.car_sign_tex(f)
+
+    def car_time(self, here, to):
+        i = FLOORS.index
+        return CAR_DOORS + CAR_PER_FLOOR * (abs(i(self.car) - i(here)) + abs(i(to) - i(here)))
+
+    def open_car(self):
+        if self.car_busy > 0:
+            self.g.show_hint("電梯使用中，等一下再按。", 2)
+            return
+        if self.locks.get(self.floor, 0) > 0:
+            self.g.show_hint("這層被糾察隊長封鎖了，電梯也停了。", 2)
+            return
+        self.picking_floor = True
+        self.g.show_hint(f"電梯停在 {self.car}。按 1–6 選要去幾樓（Esc 不搭）。每層 1 秒，加開關門 2 秒。", 4)
+
+    def call_car(self, to):
+        self.picking_floor = False
+        if to == self.floor:
+            self.g.show_hint("你已經在這層了。", 1.5)
+            return
+        if self.locks.get(to, 0) > 0:
+            self.g.show_hint(f"{to} 被糾察隊長封鎖了，電梯不停那層。", 2)
+            return
+        secs = self.car_time(self.floor, to)
+        self.ride = {"t": secs, "to": to, "full": secs}
+        self.net.send({"t": "car", "to": to, "s": round(secs, 1)})
+        self.set_car(to)
+        self.g.play("page")
+
+    def update_car(self, dt):
+        self.car_busy = max(0.0, self.car_busy - dt)
+        for d in list(self.dings):
+            d[0] -= dt
+            if d[0] <= 0:
+                self.dings.remove(d)
+                if d[1] == self.floor:
+                    self.g.play("chime", volume=0.5)
+        r = self.ride
+        if r is None:
+            return
+        r["t"] -= dt
+        if r["t"] > 0:
+            return
+        self.ride = None
+        g = self.g
+        came = "up" if FLOORS.index(r["to"]) > FLOORS.index(self.floor) else "down"
+        g.flash.color = color.rgba32(0, 0, 0, 255)
+        self.go_to(r["to"], came)
+        door = self.car_door(r["to"])
+        if door:
+            g.player.position = door[0] + Vec3(0, 0.1, 0)
+            g.player.rotation_y = 180
+        g.flash_fade()
+        g.play("chime", volume=0.5)
+        g.show_hint(f"叮！電梯到 {self.floor} 了。", 2)
 
     def make_tasks(self):
         """每層挑一排書櫃（1F 沒有書櫃就挑幾張閱覽桌），考古題藏在其中一格。兩台用同一個種子，挑出來一樣。"""
@@ -656,6 +758,9 @@ class Versus:
                 out.append((a + Vec3(0, 1.2, 0), a, "盤查這位同學", lambda: self.check(None)))
             if self.desk and self.floor == "1F":
                 out.append((self.desk["look"], cell_pos(*self.desk["cell"]), "看全館監視器", self.open_cctv))
+        door = self.car_door(self.floor) if self.ride is None and self.seat is None else None
+        if door and self.doing is None:
+            out.append((door[1] + Vec3(0, 1.2, 0), door[0], f"搭電梯（現在停在 {self.car}）", self.open_car))
         if self.role == "roommate" and self.seat is not None:
             p = g.player.position
             out.append((p + g.player.forward, p, "站起來", self.stand_up))
@@ -1066,6 +1171,15 @@ class Versus:
         if key in ("1", "2"):
             self.use(int(key) - 1)
             return True
+        if self.picking_floor:            # 共用電梯：1–6 選樓層
+            if key in "123456" and len(key) == 1:
+                self.call_car(FLOORS[int(key) - 1])
+                return True
+            if key in ("escape", "e", "w", "a", "s", "d"):
+                self.picking_floor = False
+                return key in ("escape", "e")
+        if self.ride is not None:
+            return key in ("1", "2", "q", "e")
         if self.lift is not None:          # 運書電梯：W／S 選方向，E 或 Q 取消
             if key in ("w", "up arrow", "s", "down arrow"):
                 d = "up" if key in ("w", "up arrow") else "down"
@@ -1166,11 +1280,16 @@ class Versus:
             if self.do_t >= TASK_TIME:
                 self.finish_task()
         self.update_lift(dt)
+        self.update_car(dt)
         doing = self.doing is not None
-        self.task_bg.enabled = self.task_bar.enabled = self.task_text.enabled = doing or self.lift is not None
+        self.task_bg.enabled = self.task_bar.enabled = self.task_text.enabled = (doing or self.lift is not None
+                                                                                  or self.ride is not None)
         if doing:
             self.task_bar.scale_x = 0.49 * min(1.0, self.do_t / TASK_TIME)
             self.task_text.text = "翻書找考古題……（E 停下來）"
+        elif self.ride is not None:
+            self.task_bar.scale_x = 0.49 * min(1.0, 1 - self.ride["t"] / self.ride["full"])
+            self.task_text.text = f"搭電梯去 {self.ride['to']}……"
         elif self.lift is not None:
             full = LIFT_LOCKED if self.locks.get(self.floor, 0) > 0 else LIFT_TIME
             self.task_bar.scale_x = 0.49 * min(1.0, 1 - self.lift["t"] / full)
@@ -1186,7 +1305,7 @@ class Versus:
                                    "　（A／D 切換，E 離開）")
         sitting = self.seat is not None
         frozen = (covered or self.cctv is not None or self.slip > 0 or self.doing is not None or g.dialog.active
-                  or self.lift is not None)
+                  or self.lift is not None or self.ride is not None)
         if self.slip > 0:
             self.slip -= dt
             g.player.camera_pivot.rotation_z = math.sin(self.slip * 6) * 12 if self.slip > 0 else 0
@@ -1228,7 +1347,7 @@ class Versus:
         if self.send_t <= 0:
             self.send_t = 0.05
             mode = 4 if self.seat is not None else (2 if g.running else 3 if g.sneaking else 1) if g.moving else 0
-            hidden = self.changing > 0 or self.cloak > 0
+            hidden = self.changing > 0 or self.cloak > 0 or self.ride is not None
             self.net.send({"t": "s", "x": round(p.x, 2), "z": round(p.z, 2), "y": round(p.rotation_y, 1),
                            "p": round(p.camera_pivot.rotation_x, 1), "m": mode, "h": hidden,
                            "f": self.floor, "v": self.view,
@@ -1442,6 +1561,10 @@ class Versus:
             r = random.Random()
             self.net.send({"t": "near", "f": self.floor,
                            "x": round(p.x + r.uniform(-5, 5), 1), "z": round(p.z + r.uniform(-5, 5), 1)})
+        elif t == "car":             # 對方搭了電梯：樓層燈跳到他去的那層，到站時同層聽得到叮
+            self.set_car(m["to"])
+            self.car_busy = m.get("s", 3)
+            self.dings.append([m.get("s", 3), m["to"]])
         elif t == "cover":           # 對方（室友）同學罩我：抓人的這台把自己在哪層、大概哪裡傳回去
             p = g.player.position
             r = random.Random()
