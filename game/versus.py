@@ -2,9 +2,9 @@
 
 【躲貓貓】偷卷室友 vs 抓人的
 · 室友（真人）今天的穿著隨機，每層樓都有幾個同學穿得一模一樣。室友一開始坐在 2F–6F 隨便一層，
-  要混在他們裡面偷卷：每層有一份考古題藏在某排書櫃（一格格翻，找到要答對題目），拿到 4 份再從 1F 閘門溜出去就贏；
+  要混在他們裡面偷卷：每層有一份考古題藏在某排書櫃（一格格翻，找到要答對題目），拿到 3 份再從 1F 閘門溜出去就贏；
   撐到閉館也算贏。每完成一個任務，抓人的會知道是哪一層。路人也會到任務點前面站一下，當室友的掩護。
-· 抓人的從 1F 大門進來，前 10 秒閉眼，之後要一層一層找出「動作怪怪的」真人，靠近按 E 抓住他。抓錯 3 次就輸。
+· 抓人的從 1F 大門進來，前 10 秒閉眼，之後要一層一層找出「動作怪怪的」真人，靠近按 E 抓住他。抓錯 2 次就輸（抓錯後 5 秒不能再抓）。
 · 道具（兩格，1、2 鍵使用）：飲水機裝水倒在地上讓對方滑倒、桌上的腎上腺素加速、書櫃拿書丟人（對方滿畫面都是書）。
   抓人的另外有一次「問館員」：告訴你室友在哪一層，小地圖標出大概哪一帶。NPC 不會跑、不會丟書，用道具就等於露餡。
 
@@ -34,9 +34,11 @@ FLOORS = ["1F", "2F", "3F", "4F", "5F", "6F"]
 UPPER = FLOORS[1:]
 MODES = {"hide": ("roommate", "catcher"), "patrol": ("catcher", "librarian")}
 MODE_NAME = {"hide": "躲貓貓：偷卷室友 vs 抓人的", "patrol": "巡館：抓人的 vs 館員"}
-ROUND = {"hide": 360, "patrol": 420}
+ROUND = {"hide": 300, "patrol": 420}     # 使用者：室友十幾把沒贏過 → 躲貓貓 6 分鐘改 5 分鐘
 HEADSTART = 10         # 躲貓貓：抓人的先閉眼幾秒
 WARN_LIMIT = 3
+HIDE_WARN_LIMIT = 2    # 平衡：躲貓貓每層只有 3–4 個穿一樣的人，抓錯 3 次等於全部猜一輪 → 改 2 次
+WRONG_CD = 5.0         # 平衡：抓錯之後同學跟你理論，5 秒內不能再抓
 CROWD = {"1F": (5, 8), "2F": (4, 6), "3F": (4, 6), "4F": (5, 10), "5F": (5, 10), "6F": (5, 10)}   # 每層（走動、坐著）
 LOOK_READERS, LOOK_WALKERS = 2, 1     # 躲貓貓：每層跟室友穿一樣的同學（坐著的、走動的）
 ROLE_NAME = {"catcher": "抓人的", "roommate": "偷卷室友", "librarian": "館員"}
@@ -46,7 +48,8 @@ TOILET_USES = 2
 # 使用者：任務不要做成站點（太像第五人格）→ 改成「翻書櫃找考古題」：每層只知道大概哪一排，要一格一格翻
 TASKS = {"1F": "別人忘在閱覽桌上的普物考古題", "2F": "夾在期刊裡的考古題", "3F": "離散數學的考古題",
          "4F": "老師指定參考書裡的筆記", "5F": "微積分解答本", "6F": "原文書裡的期末重點"}
-NEED = 4
+NEED = 3               # 平衡：原本 4 份，室友太難贏
+ALERT_DELAY = 6.0      # 平衡：室友翻到考古題後，過幾秒抓人的才收到通報（只說哪層，不標位置）
 # 躲貓貓的角色：連線後在選角大廳選，Q 放技能（使用者：可以加各種角色，每個角色有技能）
 # 技能平衡（使用者：所有技能平衡一下，不要有些太強）。一局 6 分鐘，冷卻 60 秒大約能用 5–6 次。
 # 原則：資訊類技能給「大概」不給精確；位移類不能跟腎上腺素疊；每個技能對方都有辦法應對。
@@ -78,8 +81,8 @@ HELP = {
              "另一台按「自動找房間」或輸入對方的 IP。整棟 1F–6F 都能跑。\n\n"
              "偷卷室友：每層都有同學跟你穿得一模一樣。每層有一份考古題藏在\n"
              "　驚嘆號那排書櫃，一格格翻（2 秒），找到要答對上面的題目（答錯會被藏到別格）；\n"
-             "　拿到 4 份從 1F 閘門溜出去就贏；撐到 22:00（6 分鐘）也算贏。\n"
-             "抓人的：前 10 秒閉眼，之後一層層找出動作怪怪的人按 E 抓。抓錯 3 次輸。\n"
+             "　拿到 3 份從 1F 閘門溜出去就贏；撐到 22:00（5 分鐘）也算贏。\n"
+             "抓人的：前 10 秒閉眼，之後一層層找出動作怪怪的人按 E 抓。抓錯 2 次輸（抓錯後 5 秒不能再抓）。\n"
              "道具（1、2 鍵）：水倒地上讓人滑倒、腎上腺素加速、丟書擋視線。"),
     "patrol": ("兩台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」，\n"
                "另一台按「自動找房間」或輸入對方的 IP。整棟 1F–6F 都能跑。\n\n"
@@ -155,9 +158,11 @@ class Versus:
         self.started = False
         self.over = False
         self.round = ROUND[mode]
+        self.warn_limit = HIDE_WARN_LIMIT if mode == "hide" else WARN_LIMIT
         self.time_left = self.round
         self.warnings = 0           # 我抓錯／盤查錯幾次
         self.their = 0              # 對方抓錯／盤查錯幾次
+        self.alerts = []            # [還要等幾秒, 通報文字]
         self.n_skill = self.n_item = self.n_quiz_wrong = 0     # 結算畫面用
         self.their_stats = None
         self.again_me = self.again_them = False
@@ -667,13 +672,14 @@ class Versus:
             self.finish("catcher", "抓到了！就是他，在偷卷！")
             return
         self.warnings += 1
+        self.grab_cd = WRONG_CD
         g.play("shh")
         pos = self.crowds[self.floor].npcs[i].root.position
         self.net.send({"t": "warn", "n": self.warnings, "f": self.floor, "x": round(pos.x, 1), "z": round(pos.z, 1)})
-        if self.warnings >= WARN_LIMIT:
-            self.finish(self.other_role(), "抓錯 3 次，被請出圖書館了。")
+        if self.warnings >= self.warn_limit:
+            self.finish(self.other_role(), f"抓錯 {self.warn_limit} 次，被請出圖書館了。")
             return
-        g.show_hint(f"抓錯人了！同學一臉莫名其妙。（抓錯 {self.warnings}/{WARN_LIMIT}）", 3)
+        g.show_hint(f"抓錯人了！同學拉著你理論了 5 秒……（抓錯 {self.warnings}/{self.warn_limit}）", 3)
 
     def check(self, i):
         """館員按 E 盤查：i 是路人編號，None 是對方玩家。"""
@@ -691,7 +697,7 @@ class Versus:
         if self.warnings >= WARN_LIMIT:
             self.finish("catcher", "館員盤查錯 3 次，被投訴了。抓人的贏！")
             return
-        g.show_hint(f"這位只是普通同學……（盤查錯 {self.warnings}/{WARN_LIMIT}）", 3)
+        g.show_hint(f"這位只是普通同學……（盤查錯 {self.warnings}/{self.warn_limit}）", 3)
 
     # ---------- 道具 ----------
     def pick(self, k):
@@ -1026,6 +1032,12 @@ class Versus:
             return
         self.update_avatar()
         self.hear()
+        for a in list(self.alerts):
+            a[0] -= time.dt
+            if a[0] <= 0:
+                self.alerts.remove(a)
+                if not self.over:
+                    g.show_hint(a[1], 4)
         if self.over:
             return
         dt = time.dt
@@ -1210,9 +1222,9 @@ class Versus:
         minutes = 18 * 60 + int(used / self.round * 240)
         left = max(0, int(self.time_left))
         if self.role == "roommate":
-            miss = f"抓人的抓錯 {self.their}/{WARN_LIMIT}"
+            miss = f"抓人的抓錯 {self.their}/{self.warn_limit}"
         else:
-            miss = f"{'抓錯' if self.role == 'catcher' else '盤查錯'} {self.warnings}/{WARN_LIMIT}"
+            miss = f"{'抓錯' if self.role == 'catcher' else '盤查錯'} {self.warnings}/{self.warn_limit}"
         g.clock_text.text = (f"{minutes // 60:02d}:{minutes % 60:02d}　雙人 {self.floor}　你是{ROLE_NAME[self.role]}　"
                              f"剩 {left // 60}:{left % 60:02d}　{miss}")
         if self.mode == "hide":
@@ -1260,12 +1272,12 @@ class Versus:
             self.their = m["n"]
             f = m.get("f")
             if self.role == "roommate":
-                g.show_hint(f"抓人的在 {f} 抓錯人了！（{self.their}/{WARN_LIMIT}）", 2.5)
+                g.show_hint(f"抓人的在 {f} 抓錯人了！（{self.their}/{self.warn_limit}）", 2.5)
             elif self.role == "librarian":
-                g.show_hint(f"{f} 有同學被騷擾！（抓人的抓錯 {self.their}/{WARN_LIMIT}）", 3)
+                g.show_hint(f"{f} 有同學被騷擾！（抓人的抓錯 {self.their}/{self.warn_limit}）", 3)
                 self.ping(f, Vec3(m.get("x", 0), 0, m.get("z", 0)))
             else:
-                g.show_hint(f"館員盤查錯人了。（{self.their}/{WARN_LIMIT}）", 2.5)
+                g.show_hint(f"館員盤查錯人了。（{self.their}/{self.warn_limit}）", 2.5)
         elif t == "fx":
             if m["k"] == "puddle":
                 self.add_puddle(m["id"], m.get("f", "1F"), m["x"], m["z"], mine=False)
@@ -1300,10 +1312,9 @@ class Versus:
                 tk = self.tasks[k]
                 if m.get("n", 0) >= NEED:
                     g.show_hint("室友的偷卷任務全做完了！他要從 1F 閘門溜出去，快去堵他！", 5)
-                    self.ping("1F", cell_pos(*self.exit_spot()), 30)
-                else:
-                    g.show_hint(f"有人在 {tk['floor']} 翻到了{tk['label']}！", 4)     # 不說進度：假警報才騙得到人
-                    self.ping(tk["floor"], tk["pos"], 8)
+                    self.ping("1F", cell_pos(*self.exit_spot()), 10)     # 平衡：原本 30 秒，抓人的守門就贏
+                else:     # 不說進度：假警報才騙得到人；晚幾秒、只說哪一層，不在小地圖標位置
+                    self.alerts.append([ALERT_DELAY, f"有人在 {tk['floor']} 翻到了{tk['label']}！"])
         elif t == "hit":
             self.blind = 1.3
             self.doing = None
@@ -1405,7 +1416,7 @@ class Versus:
             if role == "roommate" and self.mode == "hide":
                 rows.append(f"考古題 {st['tasks']}/{NEED}（答錯 {st['quiz_wrong']} 次）")
             if role in ("catcher", "librarian"):
-                rows.append(f"抓錯 {st['wrong']}/{WARN_LIMIT}")
+                rows.append(f"抓錯 {st['wrong']}/{self.warn_limit}")
             rows.append(f"技能 {st['skills']} 次　道具 {st['items']} 次")
             lines.append((who, title, rows))
         t = self.my_stats()["time"]
