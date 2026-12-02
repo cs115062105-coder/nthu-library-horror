@@ -62,6 +62,8 @@ LOOK = {
                      bag=(40, 80, 150), prop="books"),
     "shy":      dict(shirt=(130, 130, 142), pants=(30, 30, 34), hair=(55, 38, 28), style="bangs", glasses=False,
                      hood=True, prop="shy"),
+    "worker":   dict(shirt=(70, 120, 90), pants=(40, 45, 60), hair=(30, 25, 22), style="short", glasses=False,
+                     hat=("cap", (70, 120, 90)), prop="box"),
 }
 
 
@@ -136,6 +138,12 @@ def add_prop(p, key):
             elbows[i].rotation_x = -110
     elif kind == "rack":         # 變裝達人：旁邊一個衣架，掛幾件外套
         pass
+    elif kind == "box":          # 工讀生：兩手抱一箱要上架的書
+        hold(0, up=-30, bend=-70), hold(1, up=-30, bend=-70)
+        p._part(p.torso, _mesh(lambda s: (s.box((0, 0.3, 0.27), (0.42, 0.28, 0.3), (190, 150, 100)),
+                                          s.box((0, 0.445, 0.27), (0.43, 0.012, 0.03), (220, 200, 150)),
+                                          s.box((-0.08, 0.47, 0.25), (0.07, 0.06, 0.2), (50, 90, 160)),
+                                          s.box((0.05, 0.47, 0.25), (0.07, 0.05, 0.2), (170, 50, 45)))))
 
 
 def rack(parent, x, z):

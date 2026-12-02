@@ -62,9 +62,13 @@ CHARS = {
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。", 60),
                  "faker": ("騙子學弟", "栽贓", "先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會變成別的樓層（最多存一次）。", 60),
                  "nerd": ("書呆子", "刪去法", "按 Q 之後，下一題考古題會刪掉兩個錯的選項，4 選 1 變 2 選 1（不會過期，最多存一次）。", 50),
-                 "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60)},
+                 "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60),
+                 # 使用者（12/3）：不用走樓梯就能上下樓，防抓人的守樓梯口
+                 "worker": ("工讀生", "運書電梯", "按 Q 後站著不動 5 秒，用 W／S 選上樓或下樓，時間到就到那層差不多同一個位置"
+                            "（樓梯被封鎖時要 10 秒）。", 60)},
 }
 DISGUISE = 15.0
+LIFT_TIME, LIFT_LOCKED = 5.0, 10.0   # 工讀生的運書電梯要等幾秒（樓梯被封鎖時比較久）
 DASH, DASH_TIRED = 8.0, 3.0
 LOCK_TIME = 20
 TRAP_TIME = 45.0
@@ -142,6 +146,7 @@ class Versus:
         self.speedread = 0.0
         self.elim = False          # 書呆子的刪去法：下一題刪掉兩個錯的
         self.frame = False         # 騙子學弟的栽贓：下一次通報報成別層
+        self.lift = None           # 工讀生的運書電梯：{"t": 還要等幾秒, "dir": "up"/"down"/None}
         self.cloak = 0.0
         self.locks = {}             # 樓層 → 樓梯還鎖幾秒（糾察隊長）
         self.traps = []             # 埋伏者的感應器：[樓層, 位置, 剩幾秒]
@@ -957,6 +962,16 @@ class Versus:
             self.net.send({"t": "outfit", "o": list(o)})
             g.play("page")
             g.show_hint(f"快速換裝：{int(DISGUISE)} 秒內你穿{wear(o)}。", 3)
+        elif self.char == "worker":
+            if self.seat is not None or self.doing is not None or g.dialog.active:
+                g.show_hint("運書電梯要站著才能搭（坐著、翻書、答題時不行）。", 2)
+                return
+            locked = self.locks.get(self.floor, 0) > 0
+            self.lift = {"t": LIFT_LOCKED if locked else LIFT_TIME, "dir": None}
+            g.play("page")
+            g.show_hint("你偷偷鑽進運書電梯……按 W 上樓、S 下樓，站著別動。" +
+                        ("（樓梯被封鎖了，要等比較久）" if locked else ""), 3)
+            return                     # 冷卻等真的搭成功才算
         elif self.char == "guard":
             self.net.send({"t": "lock", "f": self.floor, "s": LOCK_TIME})
             g.play("shh")
@@ -1051,10 +1066,63 @@ class Versus:
         if key in ("1", "2"):
             self.use(int(key) - 1)
             return True
+        if self.lift is not None:          # 運書電梯：W／S 選方向，E 或 Q 取消
+            if key in ("w", "up arrow", "s", "down arrow"):
+                d = "up" if key in ("w", "up arrow") else "down"
+                blocked = BLOCKED.get((self.floor, d))
+                if blocked:
+                    self.g.show_hint(blocked, 2)
+                else:
+                    self.lift["dir"] = d
+                return True
+            if key in ("e", "q"):
+                self.lift = None
+                self.skill_cd = 10
+                self.g.show_hint("不搭了，從運書電梯爬出來。（10 秒後才能再用）", 2)
+                return True
         if key == "q":
             self.use_skill()
             return True
         return False
+
+    def update_lift(self, dt):
+        lf = self.lift
+        if lf is None:
+            return
+        s = self.remote
+        if self.blind > 0 or self.slip > 0 or self.over:
+            self.lift = None
+            self.skill_cd = 10
+            return
+        if s and s.get("f") == self.floor:
+            p = self.g.player.position
+            if (Vec3(s["x"] - p.x, 0, s["z"] - p.z)).length() < 3:
+                self.lift = None
+                self.skill_cd = 10
+                self.g.show_hint("抓人的走過來了，電梯門關不起來！（10 秒後才能再用）", 2.5)
+                return
+        lf["t"] -= dt
+        if lf["t"] > 0:
+            return
+        self.lift = None
+        if not lf["dir"]:
+            self.skill_cd = 10
+            self.g.show_hint("你沒選要上樓還是下樓，電梯沒動。（按 W 上樓、S 下樓）", 2.5)
+            return
+        i = FLOORS.index(self.floor) + (1 if lf["dir"] == "up" else -1)
+        if not 0 <= i < len(FLOORS):
+            self.skill_cd = 10
+            return
+        g, old = self.g, Vec3(self.g.player.position)
+        g.play("chime", volume=0.4)
+        g.flash.color = color.rgba32(0, 0, 0, 255)
+        self.go_to(FLOORS[i], lf["dir"])
+        cell = min(g.world.reach(), key=lambda c: (cell_pos(*c) - Vec3(old.x, 0, old.z)).length())
+        g.player.position = cell_pos(*cell) + Vec3(0, 0.1, 0)
+        g.flash_fade()
+        g.show_hint(f"叮！運書電梯到 {self.floor} 了。", 2)
+        self.skill_cd = CHARS[self.role][self.char][3]
+        self.n_skill += 1
 
     # ---------- 每一幀 ----------
     def update(self):
@@ -1097,11 +1165,17 @@ class Versus:
             self.do_t += dt * (2 if self.speedread > 0 else 1)
             if self.do_t >= TASK_TIME:
                 self.finish_task()
+        self.update_lift(dt)
         doing = self.doing is not None
-        self.task_bg.enabled = self.task_bar.enabled = self.task_text.enabled = doing
+        self.task_bg.enabled = self.task_bar.enabled = self.task_text.enabled = doing or self.lift is not None
         if doing:
             self.task_bar.scale_x = 0.49 * min(1.0, self.do_t / TASK_TIME)
             self.task_text.text = "翻書找考古題……（E 停下來）"
+        elif self.lift is not None:
+            full = LIFT_LOCKED if self.locks.get(self.floor, 0) > 0 else LIFT_TIME
+            self.task_bar.scale_x = 0.49 * min(1.0, 1 - self.lift["t"] / full)
+            pick = {"up": "上樓", "down": "下樓"}.get(self.lift["dir"], "還沒選")
+            self.task_text.text = f"搭運書電梯……W 上樓／S 下樓（現在：{pick}）　E 取消"
         self.cover.enabled = self.cover_text.enabled = covered
         if blind:
             self.cover_text.text = f"閉上眼睛數到 10……　{int(self.time_left - (self.round - HEADSTART)) + 1}\n室友正在找地方躲"
@@ -1111,7 +1185,8 @@ class Versus:
             self.cctv_text.text = (f"● REC　{self.cams[self.cctv][0]}　CAM {self.cctv + 1}/{len(self.cams)}"
                                    "　（A／D 切換，E 離開）")
         sitting = self.seat is not None
-        frozen = covered or self.cctv is not None or self.slip > 0 or self.doing is not None or g.dialog.active
+        frozen = (covered or self.cctv is not None or self.slip > 0 or self.doing is not None or g.dialog.active
+                  or self.lift is not None)
         if self.slip > 0:
             self.slip -= dt
             g.player.camera_pivot.rotation_z = math.sin(self.slip * 6) * 12 if self.slip > 0 else 0
