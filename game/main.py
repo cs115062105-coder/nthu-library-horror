@@ -1357,7 +1357,7 @@ class Game:
             self.step_prebuild()
             return
         if self.versus:
-            if self.state in ("play", "loading_vs"):
+            if self.state in ("play", "loading_vs", "pause"):      # 雙人模式開選單時遊戲照跑（對方沒有停）
                 self.versus.update()
             return
         if self.state != "play" or self.cleared or self.dead:
@@ -1489,7 +1489,7 @@ class PauseMenu:
         game.update_prompt(off=True)
         self.music.value = int(round(game.bgm_volume * 100))
         self.root.enabled = True
-        application.paused = True
+        application.paused = not game.versus     # 雙人模式不能真的暫停：只停自己這台會讓兩邊對不上（路人、時間）
         game.player.relative = False
         mouse.enabled = True       # 玩家平常把 Ursina 的 mouse 關掉自己算視角，暫停時要打開，不然按鈕點不到
         mouse.locked = False

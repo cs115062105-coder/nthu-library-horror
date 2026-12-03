@@ -292,6 +292,14 @@ class Versus:
                     dress_outfit(n, o)
                     n.timer = None
             self.place_props(f, w, layout)
+        if self.mode != "hide" and self.target is None:      # 抽到的那層沒有人坐著：改放在第一個有人坐的樓層
+            for f in UPPER:
+                sitting = [n for n in self.crowds[f].npcs if n.mode == "read"]
+                if sitting:
+                    dress_outfit(sitting[0], self.outfit)
+                    sitting[0].timer = None
+                    self.target = (f, self.crowds[f].npcs.index(sitting[0]))
+                    break
         if self.mode == "hide":
             self.make_tasks()
         self.make_car_signs()
@@ -451,8 +459,18 @@ class Versus:
         self.picking_floor = True
         self.g.show_hint(f"電梯停在 {self.car}。按 1–6 選要去幾樓（Esc 不搭）。每層 1 秒，加開關門 2 秒。", 4)
 
+    def near_car(self):
+        door = self.car_door(self.floor)
+        p = self.g.player.position
+        return door is not None and (Vec3(p.x, 0, p.z) - Vec3(door[0].x, 0, door[0].z)).length() < 3
+
     def call_car(self, to):
         self.picking_floor = False
+        if self.car_busy > 0:
+            self.g.show_hint("電梯被別人搭走了，等一下再按。", 2)
+            return
+        if not self.near_car():
+            return
         if to == self.floor:
             self.g.show_hint("你已經在這層了。", 1.5)
             return
@@ -467,6 +485,8 @@ class Versus:
 
     def update_car(self, dt):
         self.car_busy = max(0.0, self.car_busy - dt)
+        if self.picking_floor and (self.car_busy > 0 or not self.near_car()):
+            self.picking_floor = False           # 走開了、或電梯被對方搭走了：取消選樓層
         for d in list(self.dings):
             d[0] -= dt
             if d[0] <= 0:
@@ -572,6 +592,8 @@ class Versus:
         n = len(self.done)
         self.g.play("chime")
         msg = {"t": "task", "i": k, "n": n}
+        if self.frame and n >= NEED:
+            self.frame = False             # 最後一份不用栽贓（反正抓人的會知道你要出館）
         if self.frame and n < NEED:
             self.frame = False
             others = [i for i, o in enumerate(self.tasks) if o["floor"] != t["floor"]]
@@ -688,6 +710,7 @@ class Versus:
     # ---------- 座位 ----------
     def free_seats(self):
         npcs = [n.root.position for n in self.crowds[self.floor].npcs]
+        npcs += [n.seat[0] for n in self.crowds[self.floor].npcs if n.mode == "to_seat" and n.seat]   # 路人要去坐的位子
         taken = self.remote_seat[1] if self.remote_seat and self.remote_seat[0] == self.floor else None
         out = []
         for i, s in enumerate(self.spots[self.floor]):
@@ -707,6 +730,9 @@ class Versus:
         crowd, spot = self.crowds[f], self.spots[f][i]
         if taken:
             crowd.free = [s for s in crowd.free if (s[0] - spot[0]).length() > 0.5]
+            for n in crowd.npcs:          # 已經在走過去的路人換別的地方走，不然會坐到真人身上
+                if n.mode == "to_seat" and n.seat and (n.seat[0] - spot[0]).length() < 0.5:
+                    n.seat, n.mode, n.goal, n.path = None, "walk", None, []
         elif all((s[0] - spot[0]).length() > 0.5 for s in crowd.free):
             crowd.free.append(spot)
 
@@ -824,8 +850,8 @@ class Versus:
         self.warnings += 1
         g.play("shh")
         self.net.send({"t": "warn", "n": self.warnings})
-        if self.warnings >= WARN_LIMIT:
-            self.finish("catcher", "館員盤查錯 3 次，被投訴了。抓人的贏！")
+        if self.warnings >= self.warn_limit:
+            self.finish("catcher", f"館員盤查錯 {self.warn_limit} 次，被投訴了。抓人的贏！")
             return
         g.show_hint(f"這位只是普通同學……（盤查錯 {self.warnings}/{self.warn_limit}）", 3)
 
@@ -1073,6 +1099,7 @@ class Versus:
                 return
             locked = self.locks.get(self.floor, 0) > 0
             self.lift = {"t": LIFT_LOCKED if locked else LIFT_TIME, "dir": None}
+            self.lift["full"] = self.lift["t"]
             g.play("page")
             g.show_hint("你偷偷鑽進運書電梯……按 W 上樓、S 下樓，站著別動。" +
                         ("（樓梯被封鎖了，要等比較久）" if locked else ""), 3)
@@ -1120,7 +1147,7 @@ class Versus:
             self.skill_cd -= dt
         if self.dash > 0:
             self.dash -= dt
-            if self.dash <= 0:
+            if self.dash <= 0 and self.boost <= 0:     # 正在喝腎上腺素就不要蓋掉
                 self.boost = -DASH_TIRED
                 self.g.show_hint("呼……呼……衝太快，喘不過氣。", 2)
         if self.disguise > 0:
@@ -1168,10 +1195,7 @@ class Versus:
             elif key in ("e", "escape"):
                 self.close_cctv()
             return key in ("a", "d", "left arrow", "right arrow", "e", "escape")
-        if key in ("1", "2"):
-            self.use(int(key) - 1)
-            return True
-        if self.picking_floor:            # 共用電梯：1–6 選樓層
+        if self.picking_floor:            # 共用電梯：1–6 選樓層（要在道具鍵之前，不然按 1、2 會用掉道具）
             if key in "123456" and len(key) == 1:
                 self.call_car(FLOORS[int(key) - 1])
                 return True
@@ -1180,6 +1204,9 @@ class Versus:
                 return key in ("escape", "e")
         if self.ride is not None:
             return key in ("1", "2", "q", "e")
+        if key in ("1", "2"):
+            self.use(int(key) - 1)
+            return True
         if self.lift is not None:          # 運書電梯：W／S 選方向，E 或 Q 取消
             if key in ("w", "up arrow", "s", "down arrow"):
                 d = "up" if key in ("w", "up arrow") else "down"
@@ -1291,8 +1318,7 @@ class Versus:
             self.task_bar.scale_x = 0.49 * min(1.0, 1 - self.ride["t"] / self.ride["full"])
             self.task_text.text = f"搭電梯去 {self.ride['to']}……"
         elif self.lift is not None:
-            full = LIFT_LOCKED if self.locks.get(self.floor, 0) > 0 else LIFT_TIME
-            self.task_bar.scale_x = 0.49 * min(1.0, 1 - self.lift["t"] / full)
+            self.task_bar.scale_x = 0.49 * min(1.0, 1 - self.lift["t"] / self.lift["full"])
             pick = {"up": "上樓", "down": "下樓"}.get(self.lift["dir"], "還沒選")
             self.task_text.text = f"搭運書電梯……W 上樓／S 下樓（現在：{pick}）　E 取消"
         self.cover.enabled = self.cover_text.enabled = covered
@@ -1305,7 +1331,7 @@ class Versus:
                                    "　（A／D 切換，E 離開）")
         sitting = self.seat is not None
         frozen = (covered or self.cctv is not None or self.slip > 0 or self.doing is not None or g.dialog.active
-                  or self.lift is not None or self.ride is not None)
+                  or self.lift is not None or self.ride is not None or g.state == "pause")
         if self.slip > 0:
             self.slip -= dt
             g.player.camera_pivot.rotation_z = math.sin(self.slip * 6) * 12 if self.slip > 0 else 0
@@ -1331,8 +1357,7 @@ class Versus:
                 self.lure_npcs(dt)
         if self.role == "roommate" and self.mode == "hide":
             self.mark_task()
-        else:
-            self.apply_npcs()
+        self.apply_npcs()          # 加入的那台（不管哪個角色）都要照房主傳來的位置動路人
         self.send_state()
         self.update_hud()
         if self.host and self.time_left <= 0:

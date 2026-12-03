@@ -222,10 +222,11 @@ def poster_image(font_path, title, rows, accent, w=520, h=680):
     f = _font_img(font_path, 52)
     d.text(((w - d.textlength(title, font=f)) / 2, 24), title, font=f, fill=(255, 255, 255))
     y = 140
+    step = min(110, (h - 210) // max(1, len(rows)))      # 角色變多就排緊一點，不壓到最下面那行字
     for name, skill in rows:
         d.text((36, y), name, font=_font_img(font_path, 40), fill=(40, 40, 46))
-        d.text((36, y + 50), skill, font=_font_img(font_path, 30), fill=accent)
-        y += 110
+        d.text((36, y + 46), skill, font=_font_img(font_path, 30), fill=accent)
+        y += step
     f = _font_img(font_path, 28)
     t = "走過來按 E 看技能"
     d.text(((w - d.textlength(t, font=f)) / 2, h - 50), t, font=f, fill=(120, 120, 126))
