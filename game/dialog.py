@@ -10,8 +10,28 @@ COLORS = {"你": (230, 120, 30), "室友": (70, 120, 200), "館員": (40, 130, 9
           "教授": (130, 80, 160), "學生": (60, 140, 160), "市民": (160, 110, 60), "櫃臺館員": (40, 130, 90)}
 
 
-def wrap(s, width=30):
-    return "\n".join(line[i:i + width] for line in s.split("\n") for i in range(0, max(len(line), 1), width))
+def text_width(s):
+    """畫面上大概佔幾個半形字寬（中文算 2）。"""
+    return sum(2 if ord(ch) > 0x2E80 else 1 for ch in s)
+
+
+def wrap(s, width=64):
+    """照畫面寬度換行（中文算 2 格）；英文程式碼盡量在空白處斷，不切在字中間。"""
+    out = []
+    for line in s.split("\n"):
+        cur = ""
+        for ch in line:
+            if text_width(cur + ch) > width:
+                cut = cur.rfind(" ")
+                if cut > len(cur) // 2 and all(ord(c) < 0x2E80 for c in cur[cut:]):
+                    out.append(cur[:cut])
+                    cur = cur[cut + 1:]
+                else:
+                    out.append(cur)
+                    cur = ""
+            cur += ch
+        out.append(cur)
+    return "\n".join(out)
 
 
 class Dialog:
@@ -55,7 +75,11 @@ class Dialog:
         q, options, _ = self.quiz
         self.asking = True
         self.shown = 999
-        self.text.text = wrap(q) + "\n" + "　".join(f"{k + 1}. {o}" for k, o in enumerate(options))
+        opts = [f"{k + 1}. {o}" for k, o in enumerate(options)]
+        line = "　".join(opts)
+        if text_width(line) > 80:      # 選項太長（程設題的程式碼）一行塞不下 → 兩個一行
+            line = "\n".join("　".join(opts[i:i + 2]) for i in range(0, len(opts), 2))
+        self.text.text = wrap(q) + "\n" + line
         self.tip.text = "按數字鍵 1–4 作答"
 
     def close(self, which):
