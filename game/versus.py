@@ -60,14 +60,14 @@ ALERT_DELAY = 6.0      # 平衡：室友翻到考古題後，過幾秒抓人的�
 CHARS = {
     "catcher": {"senior": ("學長", "探查", "顯示室友在哪一層、大概哪一帶（範圍很大，3 秒）。室友會察覺被探查。", 60),
                 "athlete": ("體保生", "暴衝", "8 秒內跑速 ×1.6（不跟腎上腺素疊加），結束後喘 3 秒。", 50),
-                "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯、電梯鎖住 20 秒，馬上知道室友在不在這層（沒人冷卻退一半）。"
+                "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯、電梯鎖住 20 秒，馬上知道室友在不在這層（沒人冷卻退 1/3）。"
                           "封鎖中室友不能開始翻考古題，他去按樓梯電梯會響警鈴；你在這層跑步變 3.4。", 55),
                 # 使用者（12/3）新版埋伏者：充能制
                 "stalker": ("埋伏者", "埋伏", "在腳下藏感應器：最多存 2 顆（每 18 秒回 1 顆），場上最多 3 顆，每顆 75 秒（放下 2 秒後隱形）。"
                             "室友走進 3.5 公尺：你收到通報、他的輪廓穿牆亮 3 秒、他變慢 2.5 秒。", 0)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。", 60),
                  "faker": ("騙子學弟", "栽贓", "先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會變成別的樓層（最多存一次）。", 60),
-                 "nerd": ("書呆子", "刪去法", "按 Q 之後，下一題考古題會刪掉兩個錯的選項，4 選 1 變 2 選 1（不會過期，最多存一次）。", 50),
+                 "nerd": ("書呆子", "刪去法", "按 Q 之後，下一次翻考古題只要 2 秒，而且題目會刪掉兩個錯的選項，4 選 1 變 2 選 1（不會過期，最多存一次）。", 50),
                  "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60),
                  # 使用者（12/3）：不用走樓梯就能上下樓，防抓人的守樓梯口
                  # 使用者（12/3）：影分身——被追的時候讓鬼猜錯人；抓到分身不算抓錯，只會愣住
@@ -92,6 +92,7 @@ CLONE_TIME, CLONE_SPEED, CLONE_STUN = 6.0, 3.2, 1.5   # 影分身：最多跑幾
 PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
 MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
 TASK_TIME = 4.0        # 翻書櫃要幾秒（站點版）
+NERD_TASK_TIME = 2.0   # 書呆子刪去法準備好時，翻書只要幾秒
 SEARCH_SPOTS = 1
 QUIZ_KIND = {"1F": "physics", "2F": "nthu", "3F": "discrete", "4F": "riddle", "5F": "calc", "6F": "prog"}   # 找到後要答的題目       # 每層的考古題藏在哪幾格裡（只給這一帶，要一格一格翻）
 BLOCKED = {("1F", "down"): "B1 密集書庫：館員專用。", ("6F", "up"): "7F 是行政中心，不對外開放。"}
@@ -101,7 +102,7 @@ HELP = {
              "另一台按「自動找房間」或輸入對方的 IP。整棟 1F–6F 都能跑。\n\n"
              "偷卷室友：每層都有同學跟你穿得一模一樣。每層有一份考古題藏在\n"
              "　驚嘆號那格書櫃，按 E 翻 4 秒，找到要答對上面的題目（答錯要再翻一次）；\n"
-             "　拿到 3 份從 1F 閘門溜出去就贏；撐到 22:00（5 分鐘）也算贏。\n"
+             "　拿到 3 份從 1F 閘門溜出去就贏；撐到 22:00（5 分鐘）沒被抓算和局。\n"
              "抓人的：前 10 秒閉眼，之後一層層找出動作怪怪的人按 E 抓。抓錯 2 次輸（抓錯後 5 秒不能再抓）。\n"
              "道具（1、2 鍵）：水倒地上讓人滑倒、腎上腺素加速、丟書擋視線。"),
     "patrol": ("兩台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」，\n"
@@ -586,7 +587,9 @@ class Versus:
             self.g.show_hint(f"{to} 被糾察隊長封鎖了，電梯不停那層。", 2)
             return
         secs = self.car_time(self.floor, to)
-        self.ride = {"t": secs, "to": to, "full": secs}
+        # 使用者（12/3）：等電梯來的時候還站在門口（看得到、抓得到），開門進去之後才消失
+        wait = CAR_PER_FLOOR * abs(FLOORS.index(self.car) - FLOORS.index(self.floor)) + CAR_DOORS / 2
+        self.ride = {"t": secs, "to": to, "full": secs, "wait": wait}
         self.net.send({"t": "car", "to": to, "s": round(secs, 1)})
         self.set_car(to)
         self.g.play("page")
@@ -661,6 +664,10 @@ class Versus:
         self.doing, self.do_t = (k, j), 0.0
         self.g.player.look_at_2d(Vec3(look.x, 0, look.z), "y")
         self.g.play("page")
+
+    def task_need(self):
+        """翻一次要幾秒：書呆子的刪去法準備好時只要 NERD_TASK_TIME 秒（使用者 12/3 加強）。"""
+        return NERD_TASK_TIME if self.elim else TASK_TIME
 
     def stop_task(self):
         self.doing = None
@@ -1380,7 +1387,7 @@ class Versus:
                 return
             self.elim = True
             g.play("page")
-            g.show_hint("刪去法準備好了！下一題考古題會刪掉兩個錯的選項。", 2.5)
+            g.show_hint("刪去法準備好了！下一次翻考古題只要 2 秒，題目還會刪掉兩個錯的選項。", 2.5)
         elif self.char == "shy":
             if self.seat is not None or self.doing is not None:
                 g.show_hint("隱身要站著才能用（坐著、翻書時不行）。先按 E 站起來。", 2.5)
@@ -1576,7 +1583,7 @@ class Versus:
         covered = blind or self.changing > 0
         if self.doing is not None:
             self.do_t += dt * (2 if self.speedread > 0 else 1)
-            if self.do_t >= TASK_TIME:
+            if self.do_t >= self.task_need():
                 self.finish_task()
         self.update_lift(dt)
         self.update_car(dt)
@@ -1584,7 +1591,7 @@ class Versus:
         self.task_bg.enabled = self.task_bar.enabled = self.task_text.enabled = (doing or self.lift is not None
                                                                                   or self.ride is not None)
         if doing:
-            self.task_bar.scale_x = 0.49 * min(1.0, self.do_t / TASK_TIME)
+            self.task_bar.scale_x = 0.49 * min(1.0, self.do_t / self.task_need())
             self.task_text.text = "翻書找考古題……（E 停下來）"
         elif self.ride is not None:
             self.task_bar.scale_x = 0.49 * min(1.0, 1 - self.ride["t"] / self.ride["full"])
@@ -1638,7 +1645,8 @@ class Versus:
         self.update_hud()
         if self.host and self.time_left <= 0:
             if self.mode == "hide":
-                self.finish("roommate", "（叮咚）22:00 閉館了，室友成功混到最後！")
+                # 使用者（12/3）：撐到閉館算和局（不然室友整局坐著不動就贏，考古題變得可有可無）
+                self.finish("draw", f"（叮咚）22:00 閉館了。室友只拿到 {len(self.done)}/{NEED} 份，抓人的也沒抓到人——和局。")
             else:
                 self.finish("librarian", "（叮咚）22:00 閉館了，抓人的沒抓到室友，也被館員盯到最後。")
 
@@ -1648,7 +1656,8 @@ class Versus:
         if self.send_t <= 0:
             self.send_t = 0.05
             mode = 4 if self.seat is not None else (2 if g.running else 3 if g.sneaking else 1) if g.moving else 0
-            hidden = self.changing > 0 or self.cloak > 0 or self.ride is not None
+            inside = self.ride is not None and self.ride["t"] <= self.ride["full"] - self.ride.get("wait", 0)
+            hidden = self.changing > 0 or self.cloak > 0 or inside
             self.net.send({"t": "s", "x": round(p.x, 2), "z": round(p.z, 2), "y": round(p.rotation_y, 1),
                            "p": round(p.camera_pivot.rotation_x, 1), "m": mode, "h": hidden,
                            "f": self.floor, "v": self.view, "q": self.sprint > 0,
@@ -1657,7 +1666,7 @@ class Versus:
         if self.host and self.remote:
             self.npc_t -= time.dt
             if self.npc_t <= 0:
-                self.npc_t = 0.1
+                self.npc_t = 0.05        # 使用者（12/3）：路人跟真人一樣 0.05 秒同步一次，看起來一樣順
                 f = self.remote.get("v", "1F")
                 rows = []
                 for n in self.crowds[f].npcs:
@@ -1669,7 +1678,7 @@ class Versus:
         """加入的那台：路人照開房間那台傳來的位置走（中間平滑補上）。"""
         if not self.npc_rows or self.npc_rows[0] != self.view:
             return
-        k = min(1.0, time.dt * 10)
+        k = min(1.0, time.dt * 12)      # 跟對方玩家（update_avatar）一樣的平滑
         for n, (x, z, yaw, pose) in zip(self.crowds[self.view].npcs, self.npc_rows[1]):
             target = Vec3(x, 0, z)
             d = target - n.root.position
@@ -1829,8 +1838,9 @@ class Versus:
                 g.play("sting", volume=0.4)
                 g.show_hint(f"！{m['f']} 有人！室友就在這層，{LOCK_TIME} 秒內他跑不掉、也不能翻考古題。", 4)
             else:
-                self.skill_cd = min(self.skill_cd, CHARS["catcher"]["guard"][3] / 2)
-                g.show_hint(f"{m['f']} 沒人。封鎖空樓層，冷卻退一半。", 3)
+                full = CHARS["catcher"]["guard"][3]
+                self.skill_cd = min(self.skill_cd, full - full / 3)     # 使用者：退一半太多 → 退 1/3
+                g.show_hint(f"{m['f']} 沒人。封鎖空樓層，冷卻退 1/3。", 3)
         elif t == "lock_alarm":
             g.play("sting", volume=0.5)
             g.show_hint(f"警鈴！有人想從 {m['f']} 的樓梯或電梯溜走！", 4)
@@ -1951,6 +1961,8 @@ class Versus:
         g.update_prompt(off=True)
         if winner is None:
             head = "—— 連線中斷 ——"
+        elif winner == "draw":
+            head = "—— 和局 ——"
         elif winner == self.role:
             head = "—— 你贏了！ ——"
         else:
