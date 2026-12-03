@@ -60,7 +60,8 @@ ALERT_DELAY = 6.0      # 平衡：室友翻到考古題後，過幾秒抓人的�
 CHARS = {
     "catcher": {"senior": ("學長", "探查", "顯示室友在哪一層、大概哪一帶（範圍很大，3 秒）。室友會察覺被探查。", 60),
                 "athlete": ("體保生", "暴衝", "8 秒內跑速 ×1.6（不跟腎上腺素疊加），結束後喘 3 秒。", 50),
-                "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯鎖住 20 秒，室友在這層沒辦法換樓層。", 55),
+                "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯、電梯鎖住 20 秒，馬上知道室友在不在這層（沒人冷卻退一半）。"
+                          "封鎖中室友不能開始翻考古題，他去按樓梯電梯會響警鈴；你在這層跑步變 3.4。", 55),
                 "stalker": ("埋伏者", "埋伏", "在腳下藏一個感應器 45 秒（同時只能有一個），室友經過 3 公尺內你會收到通報。", 50)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。", 60),
                  "faker": ("騙子學弟", "栽贓", "先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會變成別的樓層（最多存一次）。", 60),
@@ -78,6 +79,7 @@ LIFT_TIME, LIFT_LOCKED = 5.0, 10.0
 CAR_PER_FLOOR, CAR_DOORS = 1.0, 2.0   # 共用電梯：每過一層 1 秒、開關門 2 秒   # 工讀生的運書電梯要等幾秒（樓梯被封鎖時比較久）
 DASH, DASH_TIRED = 8.0, 3.0
 LOCK_TIME = 20
+LOCK_FAST = 3.4 / 3.2   # 使用者（12/3）：糾察隊長在自己封鎖的樓層跑步 3.4（不跟腎上腺素、暴衝疊加）
 TRAP_TIME = 45.0
 SPEEDREAD = 12.0
 CLOAK = 4.0
@@ -165,6 +167,8 @@ class Versus:
         self.puffs = []             # 冒煙特效
         self.stun = 0.0             # 抓到分身：愣住幾秒
         self.locks = {}             # 樓層 → 樓梯還鎖幾秒（糾察隊長）
+        self.my_lock = None         # 糾察隊長自己：[樓層, 還鎖幾秒]
+        self.alarm_cd = 0.0         # 室友這台：關門警鈴多久才能再響一次
         self.traps = []             # 埋伏者的感應器：[樓層, 位置, 剩幾秒]
         self.host = net.is_host
         self.outfit = random_outfit(random.Random(seed))
@@ -468,10 +472,17 @@ class Versus:
             self.g.show_hint("電梯使用中，等一下再按。", 2)
             return
         if self.locks.get(self.floor, 0) > 0:
-            self.g.show_hint("這層被糾察隊長封鎖了，電梯也停了。", 2)
+            self.g.show_hint("這層被糾察隊長封鎖了，電梯也停了。警鈴響了……", 2)
+            self.lock_alarm()
             return
         self.picking_floor = True
         self.g.show_hint(f"電梯停在 {self.car}。按 1–6 選要去幾樓（Esc 不搭）。每層 1 秒，加開關門 2 秒。", 4)
+
+    def lock_alarm(self):
+        """室友在被封鎖的樓層去按樓梯或電梯：抓人的收到警鈴（只說哪層，不標位置）。"""
+        if self.role == "roommate" and self.alarm_cd <= 0:
+            self.alarm_cd = 5.0
+            self.net.send({"t": "lock_alarm", "f": self.floor})
 
     def near_car(self):
         door = self.car_door(self.floor)
@@ -560,6 +571,9 @@ class Versus:
                                    look=spots[0][1]))
 
     def start_task(self, k, j):
+        if self.locks.get(self.floor, 0) > 0:      # 使用者：封鎖期間不能開始翻（已經在翻的不中斷）
+            self.g.show_hint(f"糾察隊長在這層巡邏，現在翻考古題太明顯了。（還有 {int(self.locks[self.floor]) + 1} 秒）", 2)
+            return
         stand, look = self.tasks[k]["spots"][j]
         self.doing, self.do_t = (k, j), 0.0
         self.g.player.look_at_2d(Vec3(look.x, 0, look.z), "y")
@@ -709,7 +723,8 @@ class Versus:
         g = self.g
         stair = g.world.stairs[direction]
         if self.locks.get(self.floor, 0) > 0:
-            g.show_hint(f"樓梯門被糾察隊長鎖住了！（還有 {int(self.locks[self.floor]) + 1} 秒）", 2)
+            g.show_hint(f"樓梯門被糾察隊長鎖住了！警鈴響了……（還有 {int(self.locks[self.floor]) + 1} 秒）", 2)
+            self.lock_alarm()
             return
         blocked = BLOCKED.get((self.floor, direction))
         if blocked or not stair.get("target"):
@@ -1255,8 +1270,9 @@ class Versus:
             return                     # 冷卻等真的搭成功才算
         elif self.char == "guard":
             self.net.send({"t": "lock", "f": self.floor, "s": LOCK_TIME})
+            self.my_lock = [self.floor, float(LOCK_TIME)]
             g.play("shh")
-            g.show_hint(f"{self.floor} 的樓梯鎖住 {LOCK_TIME} 秒！室友想換樓層也沒辦法。", 3)
+            g.show_hint(f"{self.floor} 的樓梯、電梯鎖住 {LOCK_TIME} 秒！查看這層有沒有人……", 3)
         elif self.char == "stalker":
             p = g.player.position
             self.net.send({"t": "trap", "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
@@ -1321,6 +1337,11 @@ class Versus:
             self.cloak -= dt
             if self.cloak <= 0:
                 self.g.show_hint("存在感回來了。", 1.5)
+        self.alarm_cd -= dt
+        if self.my_lock:
+            self.my_lock[1] -= dt
+            if self.my_lock[1] <= 0:
+                self.my_lock = None
         for f in list(self.locks):
             self.locks[f] -= dt
             if self.locks[f] <= 0:
@@ -1504,7 +1525,8 @@ class Versus:
         g.running = g.moving and bool(held_keys["shift"]) and not g.sneaking
         speed = 3.2 if g.running else 0.9 if g.sneaking else 1.25     # 走路速度跟路人差不多（1.0–1.45），Shift 是快走
         fast = max(1.7 if self.boost > 0 else 1.0, 1.6 if self.dash > 0 else 1.0,
-                   COVER_FAST if self.sprint > 0 else 1.0)    # 不疊加，取比較快的
+                   COVER_FAST if self.sprint > 0 else 1.0,
+                   LOCK_FAST if g.running and self.my_lock and self.my_lock[0] == self.floor else 1.0)    # 不疊加，取比較快的
         slow = 0.6 if self.boost < 0 else 1.0
         speed *= min(MAX_SPEEDUP, fast) * slow
         g.player.speed = 0 if (sitting or frozen) else speed
@@ -1709,8 +1731,20 @@ class Versus:
                 self.throw(m.get("f", "1F"), Vec3(m["x"], m["y"], m["z"]), Vec3(m["dx"], m["dy"], m["dz"]), mine=False)
         elif t == "lock":
             self.locks[m["f"]] = m["s"]
-            if m["f"] == self.floor:
-                g.show_hint(f"喀嚓——{m['f']} 的樓梯門被鎖住了（{m['s']} 秒）！", 3)
+            here = m["f"] == self.floor and self.ride is None
+            self.net.send({"t": "lock_ans", "f": m["f"], "here": here})     # 關門警報：只回答在不在這層
+            if here:
+                g.show_hint(f"喀嚓——{m['f']} 的樓梯、電梯被鎖住了（{m['s']} 秒）！糾察隊長知道你在這層，現在也不能翻考古題。", 4)
+        elif t == "lock_ans":
+            if m.get("here"):
+                g.play("sting", volume=0.4)
+                g.show_hint(f"！{m['f']} 有人！室友就在這層，{LOCK_TIME} 秒內他跑不掉、也不能翻考古題。", 4)
+            else:
+                self.skill_cd = min(self.skill_cd, CHARS["catcher"]["guard"][3] / 2)
+                g.show_hint(f"{m['f']} 沒人。封鎖空樓層，冷卻退一半。", 3)
+        elif t == "lock_alarm":
+            g.play("sting", volume=0.5)
+            g.show_hint(f"警鈴！有人想從 {m['f']} 的樓梯或電梯溜走！", 4)
         elif t == "trap":
             self.traps = [[m["f"], Vec3(m["x"], 0, m["z"]), TRAP_TIME]]      # 同時只有一個
         elif t == "tripped":
