@@ -795,16 +795,22 @@ class Versus:
             p = g.player.position
             return [(p + g.player.forward, p, "先不偷卷了", self.stop_task)]
         if self.role == "roommate":
+            task_looks = []
             for k, t in enumerate(self.tasks):
                 if t["floor"] == self.floor and k not in self.done:
                     for j, (stand, look) in enumerate(t["spots"]):
                         if j not in t["searched"]:
-                            out.append((look, stand, "翻書櫃找考古題（4 秒）", lambda k=k, j=j: self.start_task(k, j)))
+                            task_looks.append(look)
+                            label = "翻桌上的考古題（4 秒）" if self.floor == "1F" else "翻書櫃找考古題（4 秒）"
+                            out.append((look, stand, label, lambda k=k, j=j: self.start_task(k, j)))
             if len(self.done) >= NEED and self.floor == "1F":
                 p = cell_pos(*self.exit_spot())
                 out.append((p + Vec3(0, 1.0, 0), p, "從閘門溜出去！", self.escape))
             for i in self.free_seats():
                 s = self.spots[self.floor][i]
+                # 使用者：1F 考古題在閱覽桌上，旁邊的「坐下」會搶走 E → 站點那張桌子旁的位子先不給坐
+                if any((Vec3(s[0].x, 0, s[0].z) - Vec3(lk.x, 0, lk.z)).length() < 2.2 for lk in task_looks):
+                    continue
                 out.append((s[0] + Vec3(0, 0.8, 0), cell_pos(*s[1]), "坐下來假裝讀書", lambda i=i: self.sit(i)))
         if None in self.inv:
             for k, pk in enumerate(self.pickups.get(self.floor, [])):
