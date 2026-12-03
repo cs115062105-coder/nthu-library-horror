@@ -6,7 +6,7 @@
   撐到閉館也算贏。每完成一個任務，抓人的會知道是哪一層。路人也會到任務點前面站一下，當室友的掩護。
 · 抓人的從 1F 大門進來，前 10 秒閉眼，之後要一層一層找出「動作怪怪的」真人，靠近按 E 抓住他。抓錯 2 次就輸（抓錯後 5 秒不能再抓）。
 · 道具（兩格，1、2 鍵使用）：飲水機裝水倒在地上讓對方滑倒、桌上的腎上腺素加速、書櫃拿書丟人（對方滿畫面都是書）。
-  抓人的另外有一次「問館員」：告訴你室友在哪一層，小地圖標出大概哪一帶。NPC 不會跑、不會丟書，用道具就等於露餡。
+  抓人的另外有一次「問館員」（開局 50 秒後才能用）：告訴你室友在哪一層，小地圖標出大概哪一帶。NPC 不會跑、不會丟書，用道具就等於露餡。
 
 【巡館】抓人的 vs 館員
 · 室友是 AI，坐在 2F–6F 其中一層讀書；旁邊坐著穿得很像的同學。抓人的照線索一層層找、抓到就贏，但要裝成普通同學。
@@ -36,6 +36,9 @@ MODES = {"hide": ("roommate", "catcher"), "patrol": ("catcher", "librarian")}
 MODE_NAME = {"hide": "躲貓貓：偷卷室友 vs 抓人的", "patrol": "巡館：抓人的 vs 館員"}
 ROUND = {"hide": 300, "patrol": 420}     # 使用者：室友十幾把沒贏過 → 躲貓貓 6 分鐘改 5 分鐘
 HEADSTART = 10         # 躲貓貓：抓人的先閉眼幾秒
+ASK_UNLOCK = 50        # 使用者（12/3）：問館員開局 50 秒後才能用，讓室友先分散
+COVER_SEEN = 5.0       # 同學罩我：抓人的準確位置標幾秒
+COVER_SPRINT, COVER_FAST = 3.0, 1.5   # 同學罩我：衝刺幾秒、幾倍速（跑步沒聲音、結束不喘；跟腎上腺素不疊加）
 WARN_LIMIT = 3
 HIDE_WARN_LIMIT = 2    # 平衡：躲貓貓每層只有 3–4 個穿一樣的人，抓錯 3 次等於全部猜一輪 → 改 2 次
 WRONG_CD = 5.0         # 平衡：抓錯之後同學跟你理論，5 秒內不能再抓
@@ -200,6 +203,7 @@ class Versus:
         self.puddles = {}           # id → Entity
         self.books = []             # 飛行中的書
         self.boost = 0.0            # >0 加速中；<0 喘氣變慢
+        self.sprint = 0.0           # 同學罩我的衝刺：>0 加速、跑步沒聲音
         self.slip = 0.0
         self.blind = 0.0
         self.ping_t = 0.0
@@ -885,7 +889,12 @@ class Versus:
 
     def use(self, slot):
         kind = self.inv[slot]
-        if not kind or self.seat is not None or self.over or not self.started or self.cctv is not None:
+        if not kind or self.over or not self.started or self.cctv is not None:
+            return
+        if self.seat is not None and kind != "cover":     # 同學罩我坐著也能用（傳訊息而已）
+            return
+        if kind == "ask" and self.round - self.time_left < ASK_UNLOCK:
+            self.g.show_hint(f"館員還在忙，開局 {ASK_UNLOCK} 秒後才能問（再 {int(ASK_UNLOCK - (self.round - self.time_left)) + 1} 秒）。", 2)
             return
         g, p = self.g, self.g.player
         if self.role == "catcher" and self.mode == "hide" and self.time_left > self.round - HEADSTART:
@@ -916,7 +925,8 @@ class Versus:
             g.show_hint("你去問櫃臺的館員……", 2)
         elif kind == "cover":
             self.net.send({"t": "cover"})
-            g.show_hint("你傳訊息問同學：「有沒有看到那個在抓人的？」……", 2)
+            self.sprint = COVER_SPRINT
+            g.show_hint(f"同學：「我幫你擋一下，快走！」（{int(COVER_SPRINT)} 秒內跑很快、腳步沒聲音）", 2.5)
 
     def add_puddle(self, pid, f, x, z, mine):
         e = Entity(model="circle", position=(x, 0.03, z), rotation_x=90, scale=1.6,
@@ -976,6 +986,8 @@ class Versus:
             if hit or npc is not None or b.life <= 0 or b.y < 0.05:
                 fastops.bulk_destroy([b])
                 self.books.remove(b)
+        if self.sprint > 0:
+            self.sprint -= dt
         if self.boost > 0:
             self.boost -= dt
             if self.boost <= 0:
@@ -993,7 +1005,9 @@ class Versus:
         for i, (bg, t) in enumerate(self.slots):
             on = self.mode == "hide"
             bg.enabled = t.enabled = on
-            t.text = f"[{i + 1}] {ITEM_NAME[self.inv[i]]}" if self.inv[i] else f"[{i + 1}] （空）"
+            wait = ASK_UNLOCK - (self.round - self.time_left) if self.inv[i] == "ask" and self.started else 0
+            t.text = (f"[{i + 1}] {ITEM_NAME[self.inv[i]]}" + (f"（{int(wait) + 1} 秒）" if wait > 0 else "")) \
+                if self.inv[i] else f"[{i + 1}] （空）"
 
     def book_blocker(self, b):
         """飛行中的書撞到什麼：路人（回傳 NPC）、牆（True），沒撞到回傳 None。"""
@@ -1345,7 +1359,8 @@ class Versus:
         g.moving = any(held_keys[k] for k in "wasd") and not sitting and not frozen
         g.running = g.moving and bool(held_keys["shift"]) and not g.sneaking
         speed = 3.2 if g.running else 0.9 if g.sneaking else 1.25     # 走路速度跟路人差不多（1.0–1.45），Shift 是快走
-        fast = max(1.7 if self.boost > 0 else 1.0, 1.6 if self.dash > 0 else 1.0)    # 不疊加，取比較快的
+        fast = max(1.7 if self.boost > 0 else 1.0, 1.6 if self.dash > 0 else 1.0,
+                   COVER_FAST if self.sprint > 0 else 1.0)    # 不疊加，取比較快的
         slow = 0.6 if self.boost < 0 else 1.0
         speed *= min(MAX_SPEEDUP, fast) * slow
         g.player.speed = 0 if (sitting or frozen) else speed
@@ -1381,7 +1396,7 @@ class Versus:
             hidden = self.changing > 0 or self.cloak > 0 or self.ride is not None
             self.net.send({"t": "s", "x": round(p.x, 2), "z": round(p.z, 2), "y": round(p.rotation_y, 1),
                            "p": round(p.camera_pivot.rotation_x, 1), "m": mode, "h": hidden,
-                           "f": self.floor, "v": self.view,
+                           "f": self.floor, "v": self.view, "q": self.sprint > 0,
                            "seat": -1 if self.seat is None else self.seat,
                            "d": 1 if self.doing is not None else 0})
         if self.host and self.remote:
@@ -1461,7 +1476,7 @@ class Versus:
         self.hear_t -= time.dt
         if self.hear_t > 0:
             return
-        if s.get("m") == 2:
+        if s.get("m") == 2 and not s.get("q"):      # 同學罩我衝刺中：跑步沒聲音
             kind, reach, gap, loud = "step", 22.0, 0.32, 0.9
         elif s.get("d"):
             kind, reach, gap, loud = "page", 9.0, 1.1, 0.8
@@ -1596,15 +1611,13 @@ class Versus:
             self.set_car(m["to"])
             self.car_busy = m.get("s", 3)
             self.dings.append([m.get("s", 3), m["to"]])
-        elif t == "cover":           # 對方（室友）同學罩我：抓人的這台把自己在哪層、大概哪裡傳回去
+        elif t == "cover":           # 對方（室友）同學罩我：抓人的這台把自己在哪層、準確位置傳回去
             p = g.player.position
-            r = random.Random()
-            self.net.send({"t": "seen", "f": self.floor,
-                           "x": round(p.x + r.uniform(-5, 5), 1), "z": round(p.z + r.uniform(-5, 5), 1)})
+            self.net.send({"t": "seen", "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
         elif t == "seen":
             f = m.get("f", "1F")
-            g.show_hint(f"同學：「那個抓人的在 {f} 那一帶晃。」（到 {f} 看小地圖上的驚嘆號）", 5)
-            self.ping(f, Vec3(m["x"], 0, m["z"]), 10)
+            g.show_hint(f"同學：「抓人的現在就在 {f} 這裡！」（小地圖驚嘆號，{int(COVER_SEEN)} 秒）", COVER_SEEN)
+            self.ping(f, Vec3(m["x"], 0, m["z"]), COVER_SEEN)
         elif t == "near":
             f = m.get("f", "1F")
             g.show_hint(f"館員：「穿這樣的同學？好像在 {f} 那一帶。」（到 {f} 看小地圖上的驚嘆號）", 5)
