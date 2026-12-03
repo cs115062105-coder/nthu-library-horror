@@ -67,6 +67,9 @@ CHARS = {
                  "nerd": ("書呆子", "刪去法", "按 Q 之後，下一題考古題會刪掉兩個錯的選項，4 選 1 變 2 選 1（不會過期，最多存一次）。", 50),
                  "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60),
                  # 使用者（12/3）：不用走樓梯就能上下樓，防抓人的守樓梯口
+                 # 使用者（12/3）：影分身——被追的時候讓鬼猜錯人；抓到分身不算抓錯，只會愣住
+                 "twin": ("影分身", "分頭逃竄", "原地冒煙，變出 2 個跟你一模一樣的分身，往兩側直線衝（最多 6 秒、撞牆前散掉）。"
+                          "抓人的抓到分身不算抓錯，但會愣住 1.5 秒，分身全部散掉。", 60),
                  "worker": ("工讀生", "運書電梯", "按 Q 後站著不動 5 秒，用 W／S 選上樓或下樓，時間到就到那層差不多同一個位置"
                             "（樓梯被封鎖時要 10 秒）。", 60)},
 }
@@ -78,6 +81,7 @@ LOCK_TIME = 20
 TRAP_TIME = 45.0
 SPEEDREAD = 12.0
 CLOAK = 4.0
+CLONE_TIME, CLONE_SPEED, CLONE_STUN = 6.0, 3.2, 1.5   # 影分身：最多跑幾秒、跑多快（跟玩家跑步一樣）、抓到分身愣幾秒
 PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
 MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
 TASK_TIME = 4.0        # 翻書櫃要幾秒（站點版）
@@ -157,10 +161,14 @@ class Versus:
         self.dings = []            # [還有幾秒, 樓層]：對方搭的電梯到站時，同一層聽得到「叮」
         self.lift = None           # 工讀生的運書電梯：{"t": 還要等幾秒, "dir": "up"/"down"/None}
         self.cloak = 0.0
+        self.clones = []            # 影分身：[{"n": NPC, "f": 樓層, "dir": Vec3, "t": 剩幾秒, "stop": 還能跑幾公尺, "hear": 下一聲腳步}]
+        self.puffs = []             # 冒煙特效
+        self.stun = 0.0             # 抓到分身：愣住幾秒
         self.locks = {}             # 樓層 → 樓梯還鎖幾秒（糾察隊長）
         self.traps = []             # 埋伏者的感應器：[樓層, 位置, 剩幾秒]
         self.host = net.is_host
         self.outfit = random_outfit(random.Random(seed))
+        self.cur_outfit = self.outfit      # 現在穿的（快速換裝時不一樣）：影分身照這套穿
         self.avatar = None
         self.built = False
         self.floor = self.view = "1F"   # 我在哪層；正在看哪層（看監視器時可以不一樣）
@@ -187,11 +195,13 @@ class Versus:
         self.handed = False         # 再來一局：連線已經交回大廳
         self.hear_t = 0.0           # 方向性腳步聲：下一聲還要等多久
         self.ears = {}
+        self.clone_ears = []
         try:
             import sfx
             from ursina import Audio
             paths = sfx.generate()
             self.ears = {k: Audio(paths[k], autoplay=False, volume=0) for k in ("step", "page")}
+            self.clone_ears = [Audio(paths["step"], autoplay=False, volume=0) for _ in range(2)]   # 分身也有腳步聲
         except Exception as e:      # 沒有音效卡也能玩
             print("腳步聲載入失敗：", e)
         self.grab_cd = 0.0
@@ -778,6 +788,10 @@ class Versus:
                 out.append((n.position + Vec3(0, 1.0, 0), n.position, "抓住他！", lambda i=i: self.grab(i)))
             if a is not None and self.mode == "hide":
                 out.append((a + Vec3(0, 1.0, 0), a, "抓住他！", lambda: self.grab(None)))
+            for c in self.clones:
+                if c["f"] == self.floor:
+                    cp = c["n"].root.position
+                    out.append((cp + Vec3(0, 1.0, 0), Vec3(cp), "抓住他！", self.grab_clone))
             t = self.toilets.get(self.floor)
             if t and self.toilet_left > 0:
                 out.append((t["look"], cell_pos(*t["cell"]), f"進廁所換衣服（剩 {self.toilet_left} 次）", self.enter_toilet))
@@ -846,6 +860,120 @@ class Versus:
             self.finish(self.other_role(), f"抓錯 {self.warn_limit} 次，被請出圖書館了。")
             return
         g.show_hint(f"抓錯人了！同學拉著你理論了 5 秒……（抓錯 {self.warnings}/{self.warn_limit}）", 3)
+
+    def grab_clone(self):
+        """抓到影分身：不算抓錯，愣住一下，分身全部散掉（兩台一起）。"""
+        g = self.g
+        if self.grab_cd > 0 or self.over:
+            return
+        self.grab_cd = CLONE_STUN
+        self.stun = CLONE_STUN
+        for c in self.clones:
+            self.puff(c["f"], c["n"].root.position)
+        self.clear_clones()
+        self.net.send({"t": "clones_gone"})
+        g.play("shh")
+        g.show_hint("抓到的是一團煙！是分身……你愣住了一下。（不算抓錯）", 2.5)
+
+    # ---------- 影分身 ----------
+    def run_length(self, f, start, yaw, limit):
+        """從 start 朝 yaw 直走，走幾公尺會撞到牆（不能走的格子）。"""
+        w = self.world_of(f)
+        d = Vec3(math.sin(math.radians(yaw)), 0, math.cos(math.radians(yaw)))
+        walk = w.walkable
+        k = 0.0
+        while k < limit:
+            nxt = start + d * (k + 0.5)
+            if to_cell(nxt) not in walk:
+                break
+            k += 0.5
+        return max(0.0, k - 0.6)        # 撞牆前停下來
+
+    def clone_dirs(self):
+        """兩個分身往兩側：跟你面向夾 30–120 度、能直走最遠的方向，左右各一個。
+        都走不遠（窄走道）就改成一個往前、一個往後。"""
+        p = self.g.player
+        h = p.rotation_y
+        limit = CLONE_TIME * CLONE_SPEED
+        dirs = []
+        for side in (1, -1):
+            best = max(((self.run_length(self.floor, p.position, h + side * a, limit), h + side * a)
+                        for a in range(30, 125, 15)))
+            dirs.append(best)
+        if all(k < 3 for k, _ in dirs):
+            dirs = [(0, h), (0, h + 180)]
+        return [round(y % 360, 1) for _, y in dirs]
+
+    def spawn_clones(self, f, x, z, dirs, outfit):
+        self.clear_clones()
+        start = Vec3(x, 0, z)
+        limit = CLONE_TIME * CLONE_SPEED
+        for y in dirs:
+            # 跟抓人的那台看到的室友身體同一個亂數種子：身高、髮型、褲子、眼鏡都一模一樣
+            n = NPC("學生", random.Random(self.seed + 7), self.g.font_path, outfit=self.outfit)
+            dress_outfit(n, tuple(outfit))
+            n.root.position = start
+            n.root.rotation_y = y
+            n.root.enabled = f == self.view
+            d = Vec3(math.sin(math.radians(y)), 0, math.cos(math.radians(y)))
+            self.clones.append({"n": n, "f": f, "dir": d, "t": CLONE_TIME,
+                                "stop": self.run_length(f, start, y, limit), "hear": 0.0})
+        self.puff(f, start)
+
+    def clear_clones(self):
+        doomed = []
+        for c in self.clones:
+            doomed += fastops._descendants(c["n"].root) + [c["n"].root]
+        if doomed:
+            fastops.bulk_destroy(doomed)
+        self.clones = []
+
+    def puff(self, f, pos):
+        if f != self.view:
+            return
+        for k in range(5):
+            off = Vec3(random.uniform(-0.4, 0.4), random.uniform(0.2, 1.4), random.uniform(-0.4, 0.4))
+            e = Entity(model="sphere", position=pos + off, scale=0.5, color=color.rgba32(200, 200, 205, 170))
+            e.life = 1.0
+            self.puffs.append(e)
+
+    def update_clones(self, dt):
+        for e in list(self.puffs):
+            e.life -= dt
+            e.scale = e.scale_x + dt * 1.2
+            e.y += dt * 0.4
+            e.color = color.rgba32(200, 200, 205, int(170 * max(0.0, e.life)))
+            if e.life <= 0:
+                self.puffs.remove(e)
+                fastops.bulk_destroy([e])
+        if not self.clones:
+            return
+        p = self.g.player
+        for c in list(self.clones):
+            n = c["n"]
+            n.root.enabled = c["f"] == self.view
+            step = min(CLONE_SPEED * dt, c["stop"])
+            c["t"] -= dt
+            c["stop"] -= step
+            if c["t"] <= 0 or c["stop"] <= 0.01:        # 跑完、或撞牆前：冒煙散掉
+                self.puff(c["f"], n.root.position)
+                fastops.bulk_destroy(fastops._descendants(n.root) + [n.root])
+                self.clones.remove(c)
+                continue
+            n.root.position += c["dir"] * step
+            n.walk_anim(11)
+            c["hear"] -= dt                               # 分身跑步也有腳步聲（抓人的那台）
+            if (self.role == "catcher" and c["hear"] <= 0 and c["f"] == self.floor
+                    and self.clone_ears and not self.over):
+                c["hear"] = 0.32
+                to = n.root.position - p.position
+                to.y = 0
+                dist = to.length()
+                if dist < 22:
+                    a = self.clone_ears[self.clones.index(c) % len(self.clone_ears)]
+                    a.volume = 0.9 * (1 - dist / 22) ** 1.5 + 0.04
+                    a.balance = max(-0.5, min(0.5, (to.normalized().dot(p.right) if dist > 0.1 else 0) * 0.5))
+                    a.play()
 
     def check(self, i):
         """館員按 E 盤查：i 是路人編號，None 是對方玩家。"""
@@ -1110,6 +1238,7 @@ class Versus:
                 return
             o = random_outfit(random.Random(), avoid=self.outfit)
             self.disguise = DISGUISE
+            self.cur_outfit = o
             self.net.send({"t": "outfit", "o": list(o)})
             g.play("page")
             g.show_hint(f"快速換裝：{int(DISGUISE)} 秒內你穿{wear(o)}。", 3)
@@ -1149,6 +1278,17 @@ class Versus:
                 return
             self.cloak = CLOAK
             g.show_hint(f"社恐發作，存在感歸零……（{int(CLOAK)} 秒內抓人的看不到你）", 3)
+        elif self.char == "twin":
+            if self.seat is not None or self.doing is not None or g.dialog.active or self.ride is not None:
+                g.show_hint("分身要站著才能用（坐著、翻書、答題時不行）。", 2.5)
+                return
+            p = g.player.position
+            dirs = self.clone_dirs()
+            o = list(self.cur_outfit)
+            self.spawn_clones(self.floor, p.x, p.z, dirs, o)
+            self.net.send({"t": "clones", "f": self.floor, "x": round(p.x, 2), "z": round(p.z, 2), "d": dirs, "o": o})
+            g.play("sting", volume=0.3)
+            g.show_hint("分頭逃竄！兩個分身往兩邊衝了，你也快跑。", 2.5)
         elif self.char == "faker":
             # 使用者：假警報新手不懂時機 → 改成「栽贓」：先按好，下一次拿到考古題時通報報成別層
             if g.dialog.active:
@@ -1173,6 +1313,7 @@ class Versus:
         if self.disguise > 0:
             self.disguise -= dt
             if self.disguise <= 0:
+                self.cur_outfit = self.outfit
                 self.net.send({"t": "outfit", "o": list(self.outfit)})
                 self.g.show_hint("外套脫掉了，換回原本的穿著。", 2)
         self.speedread = max(0.0, self.speedread - dt)
@@ -1309,6 +1450,7 @@ class Versus:
             return
         dt = time.dt
         self.grab_cd -= dt
+        self.update_clones(dt)
         if not self.started:
             g.player.speed = 0
             return
@@ -1350,7 +1492,9 @@ class Versus:
             self.cctv_text.text = (f"● REC　{self.cams[self.cctv][0]}　CAM {self.cctv + 1}/{len(self.cams)}"
                                    "　（A／D 切換，E 離開）")
         sitting = self.seat is not None
-        frozen = (covered or self.cctv is not None or self.slip > 0 or self.doing is not None or g.dialog.active
+        if self.stun > 0:
+            self.stun -= dt
+        frozen = (covered or self.stun > 0 or self.cctv is not None or self.slip > 0 or self.doing is not None or g.dialog.active
                   or self.lift is not None or self.ride is not None or g.state == "pause")
         if self.slip > 0:
             self.slip -= dt
@@ -1628,6 +1772,13 @@ class Versus:
                 g.show_hint(f"（監視器）有人走進 {f} 的廁所了……", 3)
                 if f in self.toilets:
                     self.ping(f, cell_pos(*self.toilets[f]["cell"]), 6)
+        elif t == "clones":         # 對方（影分身）開技：這台也變出兩個分身，照同樣的方向跑
+            self.spawn_clones(m["f"], m["x"], m["z"], m["d"], m["o"])
+        elif t == "clones_gone":    # 抓人的抓到分身：分身全部散掉
+            for c in self.clones:
+                self.puff(c["f"], c["n"].root.position)
+            self.clear_clones()
+            self.g.show_hint("抓人的撲向分身，愣住了！快走。", 2)
         elif t == "outfit":
             if self.avatar is not None and self.avatar is not g.librarian:
                 dress_outfit(self.avatar, tuple(m["o"]))
@@ -1764,6 +1915,15 @@ class Versus:
             except Exception:
                 pass
         self.ears = {}
+        for a in self.clone_ears:
+            try:
+                a.stop(destroy=True)
+            except Exception:
+                pass
+        self.clone_ears = []
+        self.clear_clones()
+        fastops.bulk_destroy(self.puffs)
+        self.puffs = []
         if not keep_net:
             self.net.close()
         if self.result is not None:
