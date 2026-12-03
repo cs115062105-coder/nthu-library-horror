@@ -566,7 +566,7 @@ class PickRoom:
             foot = "已經選了這個角色。走到門口的地墊上就是準備好了。" if picked else "再按一次 E 選這個角色　　走開就關掉"
         else:
             foot = f"這是{ROLE_NAME[s['role']]}的角色，你不能選。知己知彼！"
-        img = card_image(self.font, name, f"{ROLE_NAME[s['role']]}｜{skill}（按 Q，冷卻 {cd} 秒）", [desc], foot,
+        img = card_image(self.font, name, f"{ROLE_NAME[s['role']]}｜{skill}（按 Q，{'充能制' if not cd else f'冷卻 {cd} 秒'}）", [desc], foot,
                          accent=SIDE_COL[s["role"]])
         self.card.texture = tex(img)
         self.card.scale, self.card.y = (0.84, 0.355), -0.24
@@ -581,7 +581,7 @@ class PickRoom:
         w, accent = 1100, SIDE_COL[role]
         rows = []
         for name, skill, desc, cd in CHARS[role].values():
-            rows.append((f"{name}｜{skill}（冷卻 {cd} 秒）", wrap(desc, 34)))
+            rows.append((f"{name}｜{skill}（{'充能制' if not cd else f'冷卻 {cd} 秒'}）", wrap(desc, 34)))
         h = 120 + sum(56 + 40 * len(r[1]) + 14 for r in rows) + 60
         img = Image.new("RGBA", (w, h), (16, 16, 20, 235))
         d = ImageDraw.Draw(img)
