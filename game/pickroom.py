@@ -62,6 +62,8 @@ LOOK = {
                      bag=(40, 80, 150), prop="books"),
     "shy":      dict(shirt=(130, 130, 142), pants=(30, 30, 34), hair=(55, 38, 28), style="bangs", glasses=False,
                      hood=True, prop="shy"),
+    "twin":     dict(shirt=(80, 60, 120), pants=(30, 30, 34), hair=(25, 22, 20), style="bangs", glasses=False,
+                     prop="smoke"),
     "worker":   dict(shirt=(70, 120, 90), pants=(40, 45, 60), hair=(30, 25, 22), style="short", glasses=False,
                      hat=("cap", (70, 120, 90)), prop="box"),
 }
@@ -138,6 +140,12 @@ def add_prop(p, key):
             elbows[i].rotation_x = -110
     elif kind == "rack":         # 變裝達人：旁邊一個衣架，掛幾件外套
         pass
+    elif kind == "smoke":        # 影分身：起跑的姿勢，腳邊一團煙
+        arms[0].rotation_x, arms[1].rotation_x = -45, 40
+        elbows[0].rotation_x = elbows[1].rotation_x = -70
+        p._part(p.root, _mesh(lambda s: [s.ellipsoid((x, y, z), (r, r * 0.8, r), (215, 215, 222), seg=12, rings=8)
+                                         for x, y, z, r in ((-0.35, 0.2, -0.1, 0.22), (0.3, 0.15, 0.05, 0.18),
+                                                            (-0.1, 0.12, -0.35, 0.16), (0.12, 0.35, -0.25, 0.14))]))
     elif kind == "box":          # 工讀生：兩手抱一箱要上架的書
         hold(0, up=-30, bend=-70), hold(1, up=-30, bend=-70)
         p._part(p.torso, _mesh(lambda s: (s.box((0, 0.3, 0.27), (0.42, 0.28, 0.3), (190, 150, 100)),
