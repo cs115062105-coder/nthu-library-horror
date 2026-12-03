@@ -62,7 +62,9 @@ CHARS = {
                 "athlete": ("體保生", "暴衝", "8 秒內跑速 ×1.6（不跟腎上腺素疊加），結束後喘 3 秒。", 50),
                 "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯、電梯鎖住 20 秒，馬上知道室友在不在這層（沒人冷卻退一半）。"
                           "封鎖中室友不能開始翻考古題，他去按樓梯電梯會響警鈴；你在這層跑步變 3.4。", 55),
-                "stalker": ("埋伏者", "埋伏", "在腳下藏一個感應器 45 秒（同時只能有一個），室友經過 3 公尺內你會收到通報。", 50)},
+                # 使用者（12/3）新版埋伏者：充能制
+                "stalker": ("埋伏者", "埋伏", "在腳下藏感應器：最多存 2 顆（每 18 秒回 1 顆），場上最多 3 顆，每顆 75 秒（放下 2 秒後隱形）。"
+                            "室友走進 3.5 公尺：你收到通報、他的輪廓穿牆亮 3 秒、他變慢 2.5 秒。", 0)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。", 60),
                  "faker": ("騙子學弟", "栽贓", "先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會變成別的樓層（最多存一次）。", 60),
                  "nerd": ("書呆子", "刪去法", "按 Q 之後，下一題考古題會刪掉兩個錯的選項，4 選 1 變 2 選 1（不會過期，最多存一次）。", 50),
@@ -80,7 +82,10 @@ CAR_PER_FLOOR, CAR_DOORS = 1.0, 2.0   # 共用電梯：每過一層 1 秒、開�
 DASH, DASH_TIRED = 8.0, 3.0
 LOCK_TIME = 20
 LOCK_FAST = 3.4 / 3.2   # 使用者（12/3）：糾察隊長在自己封鎖的樓層跑步 3.4（不跟腎上腺素、暴衝疊加）
-TRAP_TIME = 45.0
+TRAP_TIME = 75.0
+TRAP_MAX_CHARGE, TRAP_RECHARGE, TRAP_MAX_ON = 2, 18.0, 3   # 存幾顆、幾秒回一顆、場上最多幾顆
+TRAP_RADIUS, TRAP_HIDE = 3.5, 2.0                          # 感應半徑、放下後幾秒隱形（也是幾秒後才開始感應）
+TRAP_OUTLINE, TRAP_SLOW, TRAP_SLOW_TIME = 3.0, 0.75, 2.5   # 室友輪廓亮幾秒、減速成幾倍、減速幾秒
 SPEEDREAD = 12.0
 CLOAK = 4.0
 CLONE_TIME, CLONE_SPEED, CLONE_STUN = 6.0, 3.2, 1.5   # 影分身：最多跑幾秒、跑多快（跟玩家跑步一樣）、抓到分身愣幾秒
@@ -169,7 +174,12 @@ class Versus:
         self.locks = {}             # 樓層 → 樓梯還鎖幾秒（糾察隊長）
         self.my_lock = None         # 糾察隊長自己：[樓層, 還鎖幾秒]
         self.alarm_cd = 0.0         # 室友這台：關門警鈴多久才能再響一次
-        self.traps = []             # 埋伏者的感應器：[樓層, 位置, 剩幾秒]
+        self.traps = []             # 埋伏者的感應器（兩台都有）：{"id", "f", "pos", "t" 剩幾秒, "age", "ent"}
+        self.charges = TRAP_MAX_CHARGE if char == "stalker" else 0
+        self.charge_t = 0.0
+        self.trap_id = 0
+        self.outline = 0.0          # 抓人的：室友輪廓穿牆亮幾秒
+        self.trap_slow = 0.0        # 室友：踩到感應器變慢幾秒
         self.host = net.is_host
         self.outfit = random_outfit(random.Random(seed))
         self.cur_outfit = self.outfit      # 現在穿的（快速換裝時不一樣）：影分身照這套穿
@@ -477,6 +487,79 @@ class Versus:
             return
         self.picking_floor = True
         self.g.show_hint(f"電梯停在 {self.car}。按 1–6 選要去幾樓（Esc 不搭）。每層 1 秒，加開關門 2 秒。", 4)
+
+    def add_trap(self, tid, f, x, z):
+        """兩台都放一個感應器：前 2 秒看得到（紅燈閃），之後隱形；抓人的自己一直看得到淡淡的圈。"""
+        while len(self.traps) >= TRAP_MAX_ON:
+            self.remove_trap(self.traps[0]["id"])
+        pos = Vec3(x, 0, z)
+        ent = Entity(position=pos + Vec3(0, 0.04, 0))
+        Entity(parent=ent, model="cube", scale=(0.18, 0.08, 0.18), y=0.04, color=color.rgb32(40, 40, 45))
+        Entity(parent=ent, model="sphere", scale=0.07, y=0.1, color=color.rgb32(255, 40, 40))
+        ring = Entity(parent=ent, model="circle", rotation_x=90, scale=TRAP_RADIUS * 2,
+                      color=color.rgba32(255, 80, 60, 40), enabled=self.role == "catcher")
+        ent.ring = ring
+        ent.enabled = f == self.view
+        self.traps.append({"id": tid, "f": f, "pos": pos, "t": TRAP_TIME, "age": 0.0, "ent": ent})
+
+    def remove_trap(self, tid):
+        for tr in list(self.traps):
+            if tr["id"] == tid:
+                fastops.bulk_destroy(fastops._descendants(tr["ent"]) + [tr["ent"]])
+                self.traps.remove(tr)
+
+    def update_traps(self, dt):
+        if self.char == "stalker" and self.charges < TRAP_MAX_CHARGE:
+            self.charge_t += dt
+            if self.charge_t >= TRAP_RECHARGE:
+                self.charge_t = 0.0
+                self.charges += 1
+        self.outline = max(0.0, self.outline - dt)
+        self.trap_slow = max(0.0, self.trap_slow - dt)
+        if self.avatar is not None and self.role == "catcher":
+            lit = self.outline > 0
+            if getattr(self.avatar, "lit", False) != lit:      # 輪廓穿牆亮：一圈黃色光暈，不吃深度（隔著牆也看得到）
+                self.avatar.lit = lit
+                halo = getattr(self.avatar, "halo", None)
+                if halo is None:
+                    halo = Entity(parent=self.avatar.root, model="sphere", y=0.9, scale=(0.75, 2.0, 0.75),
+                                  color=color.rgba32(255, 215, 60, 110), always_on_top=True, unlit=True)
+                    self.avatar.halo = halo
+                halo.enabled = lit
+        p = self.g.player.position
+        for tr in list(self.traps):
+            tr["t"] -= dt
+            tr["age"] += dt
+            ent = tr["ent"]
+            ent.enabled = tr["f"] == self.view
+            seen = self.role == "catcher" or tr["age"] < TRAP_HIDE
+            for c in ent.children:
+                if c is not ent.ring:
+                    c.enabled = seen and (tr["age"] > TRAP_HIDE or int(tr["age"] * 4) % 2 == 0 or self.role == "catcher")
+            if tr["t"] <= 0:
+                self.remove_trap(tr["id"])
+                continue
+            if self.role != "roommate" or tr["age"] < TRAP_HIDE or self.over:
+                continue
+            # 室友這台判定：自己（隱身中只給通報）、或自己的影分身（只給通報）
+            who = None
+            if tr["f"] == self.floor and self.ride is None and (Vec3(tr["pos"].x - p.x, 0, tr["pos"].z - p.z)).length() < TRAP_RADIUS:
+                who = ("me", p) if self.cloak <= 0 else ("weak", p)
+            else:
+                for c in self.clones:
+                    cp = c["n"].root.position
+                    if c["f"] == tr["f"] and (Vec3(tr["pos"].x - cp.x, 0, tr["pos"].z - cp.z)).length() < TRAP_RADIUS:
+                        who = ("weak", cp)
+                        break
+            if who:
+                kind, at = who
+                self.remove_trap(tr["id"])
+                self.net.send({"t": "tripped", "id": tr["id"], "f": tr["f"], "x": round(at.x, 1), "z": round(at.z, 1),
+                               "full": kind == "me"})
+                if kind == "me":
+                    self.trap_slow = TRAP_SLOW_TIME
+                    self.g.play("shh")
+                    self.g.show_hint("嗶——踩到感應器了！腳步一軟（變慢 2.5 秒），抓人的看得到你的輪廓！", 3)
 
     def lock_alarm(self):
         """室友在被封鎖的樓層去按樓梯或電梯：抓人的收到警鈴（只說哪層，不標位置）。"""
@@ -1274,9 +1357,19 @@ class Versus:
             g.play("shh")
             g.show_hint(f"{self.floor} 的樓梯、電梯鎖住 {LOCK_TIME} 秒！查看這層有沒有人……", 3)
         elif self.char == "stalker":
+            if self.charges <= 0:
+                g.show_hint(f"感應器用完了，{int(TRAP_RECHARGE - self.charge_t) + 1} 秒後回 1 顆。", 2)
+                return
+            self.charges -= 1
             p = g.player.position
-            self.net.send({"t": "trap", "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
-            g.show_hint(f"在腳下藏了一個感應器（{int(TRAP_TIME)} 秒，舊的會收回）。室友經過就會響。", 3)
+            self.trap_id += 1
+            self.add_trap(self.trap_id, self.floor, p.x, p.z)
+            self.net.send({"t": "trap", "id": self.trap_id, "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
+            g.play("page")
+            g.show_hint(f"在腳下藏了一個感應器（{int(TRAP_TIME)} 秒，場上最多 {TRAP_MAX_ON} 顆，多的會收回最舊的）。", 3)
+            self.skill_cd = 1.0
+            self.n_skill += 1
+            return
         elif self.char == "nerd":
             # 使用者：速讀太弱 → 換成刪去法（下一題 2 選 1）。題目已經跳出來就不能按，也不能累積
             if g.dialog.active:
@@ -1346,14 +1439,7 @@ class Versus:
             self.locks[f] -= dt
             if self.locks[f] <= 0:
                 del self.locks[f]
-        p = self.g.player.position
-        for trap in list(self.traps):        # 室友這台：踩到感應器就通知抓人的
-            trap[2] -= dt
-            if trap[2] <= 0:
-                self.traps.remove(trap)
-            elif trap[0] == self.floor and (Vec3(trap[1].x - p.x, 0, trap[1].z - p.z)).length() < 3:
-                self.traps.remove(trap)
-                self.net.send({"t": "tripped", "f": trap[0], "x": round(p.x, 1), "z": round(p.z, 1)})
+        self.update_traps(dt)
         on = self.char is not None and self.started and not self.over
         self.skill_text.enabled = self.skill_bg.enabled = on
         if on:
@@ -1363,6 +1449,9 @@ class Versus:
                 wait = "（準備好了：下一題刪 2 個錯的）" + (wait if self.skill_cd > 0 else "")
             if self.frame:
                 wait = "（準備好了：下一次通報報成別層）" + (wait if self.skill_cd > 0 else "")
+            if self.char == "stalker":
+                more = f"，{int(TRAP_RECHARGE - self.charge_t) + 1} 秒回 1 顆" if self.charges < TRAP_MAX_CHARGE else ""
+                wait = f"（{self.charges}/{TRAP_MAX_CHARGE} 顆{more}；場上 {len(self.traps)}）"
             self.skill_text.text = f"[Q] {skill}{wait}"
 
     def input(self, key):
@@ -1527,7 +1616,7 @@ class Versus:
         fast = max(1.7 if self.boost > 0 else 1.0, 1.6 if self.dash > 0 else 1.0,
                    COVER_FAST if self.sprint > 0 else 1.0,
                    LOCK_FAST if g.running and self.my_lock and self.my_lock[0] == self.floor else 1.0)    # 不疊加，取比較快的
-        slow = 0.6 if self.boost < 0 else 1.0
+        slow = min(0.6 if self.boost < 0 else 1.0, TRAP_SLOW if self.trap_slow > 0 else 1.0)    # 喘氣和踩到感應器不疊加
         speed *= min(MAX_SPEEDUP, fast) * slow
         g.player.speed = 0 if (sitting or frozen) else speed
         g.update_body()
@@ -1746,9 +1835,15 @@ class Versus:
             g.play("sting", volume=0.5)
             g.show_hint(f"警鈴！有人想從 {m['f']} 的樓梯或電梯溜走！", 4)
         elif t == "trap":
-            self.traps = [[m["f"], Vec3(m["x"], 0, m["z"]), TRAP_TIME]]      # 同時只有一個
+            self.add_trap(m.get("id", 0), m["f"], m["x"], m["z"])
         elif t == "tripped":
-            g.show_hint(f"感應器響了！室友剛經過 {m['f']} 的埋伏點！", 4)
+            self.remove_trap(m.get("id"))
+            g.play("sting", volume=0.5)
+            if m.get("full"):
+                self.outline = TRAP_OUTLINE
+                g.show_hint(f"感應器響了！室友在 {m['f']} 的埋伏點，輪廓亮 {int(TRAP_OUTLINE)} 秒，他也變慢了！", 4)
+            else:
+                g.show_hint(f"感應器響了！有人經過 {m['f']} 的埋伏點……", 4)
             self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 6)
         elif t == "probe":           # 抓人的（學長）探查：回傳自己在哪層、大概哪裡
             p = g.player.position
@@ -1956,6 +2051,8 @@ class Versus:
                 pass
         self.clone_ears = []
         self.clear_clones()
+        for tr in list(self.traps):
+            self.remove_trap(tr["id"])
         fastops.bulk_destroy(self.puffs)
         self.puffs = []
         if not keep_net:
@@ -2087,7 +2184,7 @@ class DuoPanel:
         role = self.pick_role
         name, skill, desc, cd = CHARS[role][self.char]
         lines = [f"你是{ROLE_NAME[role]}。選一個角色，遊戲中按 Q 用技能。", "",
-                 f"{name}｜{skill}（冷卻 {cd} 秒）", desc]
+                 f"{name}｜{skill}（{'充能制' if not cd else f'冷卻 {cd} 秒'}）", desc]
         self.lobby.panel_text.text = "\n".join(lines)
         for b, k in zip(self.char_buttons, self.keys):
             b.color = self.accent if k == self.char else self.idle
