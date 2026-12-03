@@ -1548,8 +1548,8 @@ def handle_input(key):
         return
     if key == "escape" and not game.cleared:
         pause_menu.open()
-    elif game.versus and game.cleared and key == "r":      # 雙人結算畫面：再來一局
-        game.versus.want_again()
+    elif game.versus and game.cleared and key in ("r", "t"):      # 雙人結算畫面：R 同一邊再來、T 換邊再來
+        game.versus.want_again(swap=key == "t")
     elif key == "escape" or (game.cleared and key == "enter"):
         game.to_lobby()
     elif key == "e" and not game.cleared and not game.fight:

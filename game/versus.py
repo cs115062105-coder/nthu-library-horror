@@ -205,7 +205,7 @@ class Versus:
         self.alerts = []            # [還要等幾秒, 通報文字]
         self.n_skill = self.n_item = self.n_quiz_wrong = 0     # 結算畫面用
         self.their_stats = None
-        self.again_me = self.again_them = False
+        self.again_me = self.again_them = None     # 再來一局：None 還沒按、"same" 同一邊、"swap" 換邊
         self.result = None          # 結算畫面（一張 PIL 畫好的圖）
         self.handed = False         # 再來一局：連線已經交回大廳
         self.hear_t = 0.0           # 方向性腳步聲：下一聲還要等多久
@@ -1927,7 +1927,7 @@ class Versus:
             self.their_stats = m.get("s")
             self.draw_result()
         elif t == "again":
-            self.again_them = True
+            self.again_them = "swap" if m.get("swap") else "same"
             self.draw_result()
             self.check_again()
         elif t in ("lobby", "start") and self.over:       # 房主說：再來一局
@@ -2003,14 +2003,21 @@ class Versus:
         t = self.my_stats()["time"]
         if self.gone:
             foot = "對方已經離開了。按 Enter 回到主選單。"
-        elif self.again_me and self.again_them:
-            foot = "兩邊都要再來一局！回選角大廳中……"
+        elif self.again_me and self.again_me == self.again_them:
+            foot = ("兩邊都要換邊！" if self.again_me == "swap" else "兩邊都要再來一局！") + "回選角大廳中……"
+        elif self.again_them and self.again_me:
+            want = "換邊" if self.again_them == "swap" else "同一邊"
+            foot = f"對方想{want}再來，你選的不一樣：按 {'T' if self.again_them == 'swap' else 'R'} 跟他一樣　　Enter 回到主選單"
         elif self.again_me:
-            foot = "你要再來一局，等對方按 R……　　Enter 回到主選單"
+            key = "T（換邊）" if self.again_me == "swap" else "R（同一邊）"
+            foot = f"你選了{'換邊' if self.again_me == 'swap' else '同一邊'}再來，等對方也按 {key}……　　Enter 回到主選單"
         elif self.again_them:
-            foot = "對方想再來一局！按 R 一起回選角大廳　　Enter 回到主選單"
+            if self.again_them == "swap":
+                foot = "對方想換邊再來一局！按 T 換邊（R 是同一邊）　　Enter 回到主選單"
+            else:
+                foot = "對方想再來一局！按 R 同一邊（T 是換邊）　　Enter 回到主選單"
         else:
-            foot = "R 再來一局（回選角大廳，不用重連）　　Enter 回到主選單"
+            foot = "R 同一邊再來一局　T 換邊再來一局（不用重連）　　Enter 回到主選單"
         img = result_image(self.g.font_path, self.head.strip("— "), self.why, f"這局玩了 {t // 60}:{t % 60:02d}",
                            lines, foot, win=self.head.find("贏") >= 0)
         if self.result is None:
@@ -2018,24 +2025,27 @@ class Versus:
         self.result.texture = tex(img)
         self.result.enabled = True
 
-    def want_again(self):
-        if not self.over or self.gone or self.again_me:
+    def want_again(self, swap=False):
+        """R：同一邊再來一局；T：換邊再來一局（使用者 12/3）。兩邊選的要一樣才開始，按錯可以再按另一個改。"""
+        pick = "swap" if swap else "same"
+        if not self.over or self.gone or self.again_me == pick or self.handed:
             return
-        self.again_me = True
-        self.net.send({"t": "again"})
+        self.again_me = pick
+        self.net.send({"t": "again", "swap": swap})
         self.draw_result()
         self.check_again()
 
     def check_again(self):
         """兩邊都按了 R：房主決定新的種子，叫兩邊回選角大廳（巡館模式直接開始）。"""
-        if not (self.again_me and self.again_them and self.host):
+        if not (self.again_me and self.again_me == self.again_them and self.host):
             return
         seed = random.randrange(1, 10 ** 9)
         a, b = MODES[self.mode]
         other = b if self.role == a else a
-        m = {"t": "lobby" if self.mode == "hide" else "start", "seed": seed, "role": other, "mode": self.mode}
+        mine, theirs = (other, self.role) if self.again_me == "swap" else (self.role, other)
+        m = {"t": "lobby" if self.mode == "hide" else "start", "seed": seed, "role": theirs, "mode": self.mode}
         self.net.send(m)
-        self.hand_back(dict(m, role=self.role))
+        self.hand_back(dict(m, role=mine))
 
     def hand_back(self, m):
         """把連線交還給雙人面板，收掉這局，回選角大廳（或直接開新局）。"""
