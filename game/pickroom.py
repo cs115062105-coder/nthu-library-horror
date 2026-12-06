@@ -173,20 +173,27 @@ def _font_img(font_path, size):
     return tx._font(font_path, size)
 
 
-def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w=900, h=380):
-    img = Image.new("RGBA", (w, h), (16, 16, 20, 235))
+def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w=900, h=380, cd=""):
+    """角色卡（跟主選單同一個樣式）：圓角深色底、黃色名字、技能標籤、說明、最下面一行操作提示。"""
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, w - 1, h - 1], outline=accent, width=4)
-    d.rectangle([0, 0, 14, h], fill=accent)
-    d.text((44, 26), title, font=_font_img(font_path, 58), fill=(245, 240, 228))
-    d.text((44, 104), sub, font=_font_img(font_path, 32), fill=accent)
-    y = 160
-    f = _font_img(font_path, 30)
+    d.rounded_rectangle([0, 0, w - 1, h - 1], 26, fill=(14, 16, 24, 225), outline=accent + (255,), width=3)
+    f = _font_img(font_path, 58)
+    d.text((44, 26), title, font=f, fill=(255, 206, 64))
+    x = 44 + d.textlength(title, font=f) + 26
+    fs = _font_img(font_path, 28)
+    tw = d.textlength(sub, font=fs)
+    d.rounded_rectangle([x, 44, x + tw + 36, 92], 24, fill=accent + (255,))
+    d.text((x + 18, 68), sub, font=fs, fill=(255, 255, 255), anchor="lm")
+    if cd:
+        d.text((w - 40, 68), cd, font=_font_img(font_path, 28), fill=(165, 170, 185), anchor="rm")
+    y = 126
+    fb = _font_img(font_path, 30)
     for line in body_lines:
-        for chunk in wrap(line, 26):
-            d.text((44, y), chunk, font=f, fill=(220, 214, 200))
+        for chunk in wrap(line, 27):
+            d.text((44, y), chunk, font=fb, fill=(235, 235, 240))
             y += 42
-    d.text((44, h - 58), foot, font=_font_img(font_path, 26), fill=(170, 170, 170))
+    d.text((w - 40, h - 30), foot, font=_font_img(font_path, 25), fill=(165, 170, 185), anchor="rd")
     return img
 
 
@@ -213,12 +220,28 @@ def banner_image(font_path, text, sub, bg, w=1024, h=200):
     return img
 
 
-def bar_image(font_path, lines, w=1400, h=120):
+def bar_image(font_path, head, sub, chips, w=1900, h=200):
+    """選角大廳上方的狀態列：左邊「選角大廳」＋你是誰，右邊兩個狀態標籤（準備好了變綠色）。"""
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    grad = Image.new("L", (1, h))
+    grad.putdata([int(215 * (1 - y / h) ** 0.9) for y in range(h)])
+    band = Image.new("RGBA", (w, h), (8, 8, 14, 255))
+    band.putalpha(grad.resize((w, h)))
+    img.alpha_composite(band)
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle([0, 0, w - 1, h - 1], 18, fill=(12, 12, 16, 200))
-    for i, (t, fill) in enumerate(lines):
-        d.text((30, 14 + i * 50), t, font=_font_img(font_path, 36), fill=fill)
+    f = _font_img(font_path, 60)
+    d.text((60, 30), "選角大廳", font=f, fill=(255, 206, 64), stroke_width=2, stroke_fill=(60, 40, 0))
+    x = 60 + d.textlength("選角大廳", font=f) + 36
+    d.text((x, 46), head, font=_font_img(font_path, 38), fill=(238, 238, 242))
+    d.text((62, 116), sub, font=_font_img(font_path, 32), fill=(215, 217, 228))
+    fc = _font_img(font_path, 32)
+    right = w - 50
+    for text, on in reversed(chips):
+        tw = d.textlength(text, font=fc)
+        d.rounded_rectangle([right - tw - 56, 34, right, 98], 32,
+                            fill=(70, 170, 100, 255) if on else (70, 72, 84, 255))
+        d.text((right - 28, 66), text, font=fc, fill=(245, 245, 245), anchor="rm")
+        right -= tw + 56 + 20
     return img
 
 
@@ -264,10 +287,10 @@ class PickRoom:
         self.root = None
         self.active = False
         self.ui = Entity(parent=camera.ui, z=-0.5, enabled=False)
-        self.bar = Entity(parent=self.ui, model="quad", position=(0, 0.42), scale=(1.4, 0.12))
+        self.bar = Entity(parent=self.ui, model="quad", position=(0, 0.42), scale=(1.78, 0.156))
         self.card = Entity(parent=self.ui, model="quad", position=(0, -0.24), scale=(0.84, 0.355), enabled=False)
         self.prompt = Entity(parent=self.ui, model="quad", position=(0, -0.06), scale=(0.7 * 0.8, 0.084 * 0.8), enabled=False)
-        self.note = Entity(parent=self.ui, model="quad", position=(0, 0.3), scale=(1.1 * 0.9, 0.084 * 0.9), enabled=False)
+        self.note = Entity(parent=self.ui, model="quad", position=(0, 0.26), scale=(1.1 * 0.9, 0.084 * 0.9), enabled=False)
         self.note_t = 0.0
         self.cache = {}
         self.driver = Entity(update=self.update, enabled=False)
@@ -566,7 +589,7 @@ class PickRoom:
             foot = "已經選了這個角色。走到門口的地墊上就是準備好了。" if picked else "再按一次 E 選這個角色　　走開就關掉"
         else:
             foot = f"這是{ROLE_NAME[s['role']]}的角色，你不能選。知己知彼！"
-        img = card_image(self.font, name, f"{ROLE_NAME[s['role']]}｜{skill}（按 Q，{'充能制' if not cd else f'冷卻 {cd} 秒'}）", [desc], foot,
+        img = card_image(self.font, name, f"技能：{skill}（Q）・{'充能制' if not cd else f'冷卻 {cd} 秒'}", [desc], foot,
                          accent=SIDE_COL[s["role"]])
         self.card.texture = tex(img)
         self.card.scale, self.card.y = (0.84, 0.355), -0.24
@@ -654,19 +677,23 @@ class PickRoom:
         role = duo.pick_role
         other = MODES[duo.pick_mode][0] if MODES[duo.pick_mode][1] == role else MODES[duo.pick_mode][1]
         mine = CHARS[role][duo.char][0] if self.chosen else "還沒選"
-        them = "已選好（開局才公布）" if duo.their_chosen else "還沒選"
-        lines = [(f"{ROOM[role]['name']}｜你是{ROLE_NAME[role]}：角色前按 E 看介紹，再按 E 選他，選好站上門口地墊",
-                  (235, 228, 210)),
-                 (f"你：{mine}{'（準備好了）' if duo.ready_me else ''}　　對方（{ROLE_NAME[other]}）：{them}"
-                  f"{'（準備好了）' if duo.ready_them else ''}　　Esc 離開", (240, 160, 80))]
+        head = f"{ROOM[role]['name']}・你是{ROLE_NAME[role]}"
+        sub = "角色前按 E 看介紹，再按 E 選他；選好站上門口地墊就是準備好了。Esc 離開"
+        chips = [(f"你：{mine}{'・準備好了' if duo.ready_me else ''}", duo.ready_me),
+                 (f"對方（{ROLE_NAME[other]}）：{'已選好' if duo.their_chosen else '選擇中'}"
+                  f"{'・準備好了' if duo.ready_them else ''}", duo.ready_them)]
         if duo.ready_them and not self.their_ready:
             self.toast(f"對方（{ROLE_NAME[other]}）準備好了！", 3)
             self.game.play("chime")
         self.their_ready = duo.ready_them
-        key = tuple(t for t, _ in lines)
+        key = (head, sub) + tuple(t for t, _ in chips)
         if key != self.last_bar:
             self.last_bar = key
-            self.bar.texture = tex(bar_image(self.font, lines))
+            self.bar.texture = tex(bar_image(self.font, head, sub, chips))
+            from ursina import window
+            a = window.aspect_ratio
+            self.bar.scale = (a, a * 200 / 1900)
+            self.bar.y = 0.5 - a * 200 / 1900 / 2
 
 
 def result_image(font_path, head, why, time_line, cols, foot, win=False, w=1200, h=720):

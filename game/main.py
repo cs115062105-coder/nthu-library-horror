@@ -14,7 +14,7 @@ import os
 import random
 from pathlib import Path
 
-from ursina import (Ursina, Audio, Entity, Text, Vec2, Vec3, application, camera, color, destroy,
+from ursina import (Ursina, Audio, Entity, Text, Texture, Vec2, Vec3, application, camera, color, destroy,
                     held_keys, invoke, mouse, raycast, scene, time, window)
 
 import sfx
@@ -55,6 +55,8 @@ def save_setting(key, value):
     except Exception:
         pass
 
+FLOOR_LABEL = {"1F": "借還書・知識集", "2F": "期刊・學位論文・校史展示", "3F": "視聽媒體・語言學習",
+               "4F": "中文圖書 000–499", "5F": "中文圖書 500–999", "6F": "西文圖書・安靜閱讀區"}
 MENU_SPOT = (7, 13)     # 大廳背景：1F 入口旁，望向圓形的知識集展區
 MENU_LIBRARIAN = (9, 13)
 SKY = color.rgb32(226, 226, 218)   # 白天的霧：遠處淡淡的米白色
@@ -147,13 +149,9 @@ class Game:
         self.world = None
         self.floor_cache = {}      # 這一局蓋過的樓層（藏起來，不拆）
         self.prebuild, self.prebuild_wait = [], 0
-        self.loading = Entity(parent=camera.ui, z=-0.9, enabled=False)
-        Entity(parent=self.loading, model="quad", scale=(4, 2), color=color.rgb32(20, 18, 28))
-        self.loading_text = Text(parent=self.loading, position=(0, 0.06, -0.03), origin=(0, 0), scale=1.6,
-                                 color=color.rgb32(235, 228, 210))
-        Entity(parent=self.loading, model="quad", position=(0, -0.05, -0.01), scale=(0.62, 0.035), color=color.rgb32(60, 56, 70))
-        self.loading_bar = Entity(parent=self.loading, model="quad", origin=(-0.5, 0), position=(-0.3, -0.05, -0.02),
-                                  scale=(0.0, 0.025), color=color.rgb32(226, 112, 42))
+        # 載入畫面（menu.loading_image 畫的整張圖）：遊戲截圖當背景＋樓層名稱＋小提示＋進度條
+        self.loading = Entity(parent=camera.ui, z=-0.9, model="quad", enabled=False)
+        self.load_photo, self.load_tip = None, ""
         self.in_safe_zone = False
         self.hidden = False
         self.minimap = Minimap()     # 右上角的小地圖，每換一層重畫
@@ -422,7 +420,8 @@ class Game:
         """回饋：只有小地圖不知道要去哪 → 畫面上方一直有一個指向下一步的箭頭＋距離。
         在 4F 認室友那一步不指（不然直接指出室友是誰）。"""
         target = None
-        if self.state == "play" and not self.cleared and not self.fight and not self.dialog.active and not self.dead:
+        if self.state == "play" and not self.cleared and not self.fight and not self.dialog.active and not self.dead \
+                and self.show_guide:
             target = self.help_target()
             if target is not None and "trail4" in self.items and "phase2" not in self.items and self.world.floor == "4F":
                 target = None
@@ -722,8 +721,7 @@ class Game:
         self.prebuild_wait = 1
         self.state = "loading"
         self.player.enabled = False
-        self.loading.enabled = True
-        self.loading_text.text = "準備圖書館中……"
+        self.show_loading(0, "準備圖書館中……")
 
     def start_versus(self, net, role, seed, mode="hide", char=None):
         """雙人模式：整棟 1F–6F 都蓋好（跟單人一樣先蓋完藏起來），路人和對方的身體由 versus.py 處理。"""
@@ -742,8 +740,18 @@ class Game:
         self.prebuild_wait = 1
         self.state = "loading"
         self.player.enabled = False
+        self.show_loading(0, "雙人模式：準備整棟圖書館")
+
+    def show_loading(self, frac, head):
+        from menu import TIPS, loading_image
+        if frac == 0 or self.load_photo is None:
+            photos = sorted((Path(__file__).parent / "photos").glob("load_*.jpg"))
+            self.load_photo = random.choice(photos) if photos else None
+            self.load_tip = random.choice(TIPS)
+        img = loading_image(self.font_path, window.aspect_ratio, self.load_photo, head, self.load_tip, frac)
+        self.loading.texture = Texture(img, filtering="bilinear")
+        self.loading.scale = (window.aspect_ratio, 1)
         self.loading.enabled = True
-        self.loading_text.text = "雙人模式：準備整棟圖書館中……"
 
     def begin_versus(self):
         self.hide_note()
@@ -772,8 +780,7 @@ class Game:
                 self.floor_cache[name] = w
             done = 6 - len(self.prebuild)
             nxt = self.prebuild[0] if self.prebuild else ""
-            self.loading_text.text = (f"準備圖書館中……　{done}/6" + (f"\n正在蓋 {nxt}" if nxt else ""))
-            self.loading_bar.scale_x = 0.6 * done / 6
+            self.show_loading(done / 6, f"{nxt}　{FLOOR_LABEL.get(nxt, '')}" if nxt else "準備好了！")
             self.prebuild_wait = 1
             return
         self.loading.enabled = False
@@ -852,12 +859,21 @@ class Game:
 
     def setup_audio(self):
         self.sounds = {}
+        self.sfx_base = {}
+        self.sfx_volume = load_setting("sfx_volume", 1.0)
+        self.mouse_sens = load_setting("mouse_sens", 0.5)     # 0.5 = 原本的靈敏度
+        self.show_guide = load_setting("show_guide", True)
+        import player as _pl
+        _pl.SENS = 0.25 + 1.5 * self.mouse_sens
         try:
             paths = sfx.generate()
             volumes = dict(step=0.35, sting=0.5, page=0.6, rumble=0.7, beep=0.6, chime=0.7, ring=0.5,
-                           thud=0.8, shh=0.8, punch=0.9)
-            self.sounds = {name: Audio(paths[name], autoplay=False, volume=v) for name, v in volumes.items()}
-            self.sounds["hum"] = Audio(paths["hum"], loop=True, autoplay=True, volume=0.06)   # 冷氣和日光燈
+                           thud=0.8, shh=0.8, punch=0.9, tick=0.35, click=0.5)
+            self.sfx_base = dict(volumes, hum=0.06)
+            self.sounds = {name: Audio(paths[name], autoplay=False, volume=v * self.sfx_volume)
+                           for name, v in volumes.items()}
+            self.sounds["hum"] = Audio(paths["hum"], loop=True, autoplay=True,
+                                       volume=0.06 * self.sfx_volume)   # 冷氣和日光燈
         except Exception as e:   # 沒有音效卡也能玩
             print("音效載入失敗：", e)
         # 背景音樂（使用者給的 the_mountain-retro-game）：一直循環；有重要音效時（走路聲除外）自動調小
@@ -877,10 +893,9 @@ class Game:
     def play(self, name, volume=None):
         s = self.sounds.get(name)
         if s:
-            if volume is not None:
-                s.volume = volume
+            s.volume = (volume if volume is not None else self.sfx_base.get(name, 1.0)) * self.sfx_volume
             s.play()
-            if name not in ("step", "hum"):          # 重要音效：背景音樂先讓開
+            if name not in ("step", "hum", "tick", "click"):          # 重要音效：背景音樂先讓開
                 try:
                     length = float(s.length) or 1.0
                 except Exception:
@@ -905,6 +920,27 @@ class Game:
         rate = 6.0 if target < self.bgm_level else 1.2          # 壓下去快、回來慢
         self.bgm_level += (target - self.bgm_level) * min(1.0, time.dt * rate)
         self.bgm.volume = self.bgm_volume * self.bgm_level
+
+    def set_sfx_volume(self, v):
+        self.sfx_volume = max(0.0, min(1.0, round(v, 2)))
+        save_setting("sfx_volume", self.sfx_volume)
+        if "hum" in self.sounds:
+            self.sounds["hum"].volume = 0.06 * self.sfx_volume
+
+    def set_mouse_sens(self, v):
+        """0–1；0.5 是原本的靈敏度，最小 0.25 倍、最大 1.75 倍。"""
+        import player as _pl
+        self.mouse_sens = max(0.0, min(1.0, round(v, 2)))
+        _pl.SENS = 0.25 + 1.5 * self.mouse_sens
+        save_setting("mouse_sens", self.mouse_sens)
+
+    def set_show_guide(self, on):
+        self.show_guide = bool(on)
+        save_setting("show_guide", self.show_guide)
+
+    def set_fullscreen(self, on):
+        window.fullscreen = bool(on)
+        save_setting("fullscreen", bool(on))
 
     def set_head_bob(self, on):
         self.head_bob = bool(on)
@@ -1546,7 +1582,10 @@ setup_font(font_path)
 window.color = SKY
 game = Game(font_path)
 lobby = Lobby(on_start=game.start, on_quit=application.quit, aim_camera=game.aim_menu_camera,
-              music=game.bgm_volume, on_music=game.set_bgm_volume)
+              music=game.bgm_volume, on_music=game.set_bgm_volume, font_path=font_path)
+lobby.game = game
+if load_setting("fullscreen", False):
+    window.fullscreen = True
 game.to_lobby()
 lobby.duo = DuoPanel(lobby, game)
 game.duo = lobby.duo
@@ -1603,7 +1642,6 @@ class PauseMenu:
         self.root.enabled = False
         application.paused = False
         game.state = "play"
-        lobby.music.value = int(round(game.bgm_volume * 100))
         mouse.locked = True
         if game.player.enabled:
             mouse.enabled = False
@@ -1629,8 +1667,7 @@ def handle_input(key):
         game.cut.input(key)
         return
     if game.state == "menu":
-        if key == "escape":
-            lobby.hide_panel()
+        lobby.input(key)
         return
     if game.dialog.active:
         game.dialog.input(key)
@@ -1667,7 +1704,6 @@ def handle_input(key):
         game.minimap.toggle()
     elif key in ("-", "="):          # 遊戲中調背景音樂音量
         game.set_bgm_volume(game.bgm_volume + (0.1 if key == "=" else -0.1), show=True)
-        lobby.music.value = int(game.bgm_volume * 100)
 
 
 # 用一個空 Entity 掛每幀更新與按鍵處理，不依賴 __main__ 裡的全域函式

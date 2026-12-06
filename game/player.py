@@ -16,6 +16,7 @@ from ursina.prefabs.first_person_controller import FirstPersonController
 
 RADIUS = 0.35          # 玩家的「身體半徑」：離牆這麼近就不能再往前
 DEG_PER_PIXEL = 0.12   # 滑鼠靈敏度（mouse_sensitivity 是 40 時）
+SENS = 1.0             # 設定頁的滑鼠靈敏度倍數（main 會改）
 MAX_PIXELS = 150       # 一幀超過這麼多像素的移動當成雜訊丟掉
 
 
@@ -120,7 +121,7 @@ class Player(FirstPersonController):
     # ---------- 每幀 ----------
     def update(self):
         dx, dy = self.mouse_delta()
-        k = DEG_PER_PIXEL * self.mouse_sensitivity[0] / 40
+        k = DEG_PER_PIXEL * SENS * self.mouse_sensitivity[0] / 40
         self.rotation_y += dx * k
         self.camera_pivot.rotation_x = clamp(self.camera_pivot.rotation_x + dy * k, -85, 85)
 
