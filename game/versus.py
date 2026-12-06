@@ -544,7 +544,7 @@ class Versus:
                 continue
             # 室友這台判定：自己（隱身中只給通報）、或自己的影分身（只給通報）
             who = None
-            if tr["f"] == self.floor and self.ride is None and (Vec3(tr["pos"].x - p.x, 0, tr["pos"].z - p.z)).length() < TRAP_RADIUS:
+            if tr["f"] == self.floor and not self.in_car() and (Vec3(tr["pos"].x - p.x, 0, tr["pos"].z - p.z)).length() < TRAP_RADIUS:
                 who = ("me", p) if self.cloak <= 0 else ("weak", p)
             else:
                 for c in self.clones:
@@ -567,6 +567,17 @@ class Versus:
         if self.role == "roommate" and self.alarm_cd <= 0:
             self.alarm_cd = 5.0
             self.net.send({"t": "lock_alarm", "f": self.floor})
+
+    def in_car(self):
+        """已經進電梯（對方看不到、抓不到）；等電梯來的那段還站在門口，不算。"""
+        r = self.ride
+        return r is not None and r["t"] <= r["full"] - r.get("wait", 0)
+
+    def cancel_ride(self, why):
+        """還在門口等電梯時取消（電梯照樣開過來，樓層燈不變）。"""
+        if self.ride is not None and not self.in_car():
+            self.ride = None
+            self.g.show_hint(why, 2)
 
     def near_car(self):
         door = self.car_door(self.floor)
@@ -1481,6 +1492,9 @@ class Versus:
                 self.picking_floor = False
                 return key in ("escape", "e")
         if self.ride is not None:
+            if not self.in_car() and key in ("e", "w", "a", "s", "d", "escape"):   # 還在門口等：E 或移動就不搭了
+                self.cancel_ride("你不等電梯了。")
+                return key in ("e", "escape")
             return key in ("1", "2", "q", "e")
         if key in ("1", "2"):
             self.use(int(key) - 1)
@@ -1656,8 +1670,7 @@ class Versus:
         if self.send_t <= 0:
             self.send_t = 0.05
             mode = 4 if self.seat is not None else (2 if g.running else 3 if g.sneaking else 1) if g.moving else 0
-            inside = self.ride is not None and self.ride["t"] <= self.ride["full"] - self.ride.get("wait", 0)
-            hidden = self.changing > 0 or self.cloak > 0 or inside
+            hidden = self.changing > 0 or self.cloak > 0 or self.in_car()
             self.net.send({"t": "s", "x": round(p.x, 2), "z": round(p.z, 2), "y": round(p.rotation_y, 1),
                            "p": round(p.camera_pivot.rotation_x, 1), "m": mode, "h": hidden,
                            "f": self.floor, "v": self.view, "q": self.sprint > 0,
@@ -1829,7 +1842,9 @@ class Versus:
                 self.throw(m.get("f", "1F"), Vec3(m["x"], m["y"], m["z"]), Vec3(m["dx"], m["dy"], m["dz"]), mine=False)
         elif t == "lock":
             self.locks[m["f"]] = m["s"]
-            here = m["f"] == self.floor and self.ride is None
+            here = m["f"] == self.floor and not self.in_car()
+            if here and self.ride is not None:      # 還在門口等電梯就被封鎖：電梯不來了
+                self.cancel_ride("電梯被糾察隊長封鎖了，不來了！")
             self.net.send({"t": "lock_ans", "f": m["f"], "here": here})     # 關門警報：只回答在不在這層
             if here:
                 g.show_hint(f"喀嚓——{m['f']} 的樓梯、電梯被鎖住了（{m['s']} 秒）！糾察隊長知道你在這層，現在也不能翻考古題。", 4)
