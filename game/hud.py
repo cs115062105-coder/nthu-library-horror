@@ -461,7 +461,7 @@ class Hud:
             s.set(*v)
         # 樓層條（小地圖下面）
         mm = self.g.minimap
-        top = (mm.root.y - mm.h / 2 - 0.035) if mm.root.enabled else 0.4
+        top = (mm.root.y - mm.h / 2 - 0.035) if mm.root.enabled and not mm.big else 0.4
         x = -0.06
         for i, (f, pill, t, mark) in enumerate(self.strip):
             y = top - 0.022 - i * 0.046

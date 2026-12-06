@@ -34,6 +34,27 @@ def bang_texture():
     return Texture(img)
 
 
+def close_texture():
+    """深灰圓底、白色叉叉（字型沒有 ✕，用畫的）。"""
+    k = 128
+    img = Image.new("RGBA", (k, k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.ellipse((4, 4, k - 4, k - 4), fill=(70, 70, 78, 255), outline=(200, 200, 205, 255), width=5)
+    d.line((40, 40, 88, 88), fill=(245, 245, 245, 255), width=12)
+    d.line((88, 40, 40, 88), fill=(245, 245, 245, 255), width=12)
+    return Texture(img)
+
+
+def arrow_texture():
+    """往上指的黃色箭頭（畫面上方的方向指引）。"""
+    k = 128
+    img = Image.new("RGBA", (k, k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.polygon([(64, 6), (118, 70), (84, 70), (84, 122), (44, 122), (44, 70), (10, 70)],
+              fill=(255, 205, 30, 255), outline=(90, 60, 0, 255))
+    return Texture(img)
+
+
 def triangle():
     return Mesh(vertices=[(0, 0.5, 0), (-0.38, -0.45, 0), (0.38, -0.45, 0)], triangles=[(0, 1, 2)], mode="triangle")
 
@@ -50,7 +71,9 @@ class Minimap:
         self.bang = Entity(parent=self.root, model="quad", texture=bang_texture(), z=-0.04, scale=0.03, enabled=False)
         self.bang_pos = None
         self.on = True
+        self.big = False            # 回饋：小地圖可以點開看 → M：小 → 大 → 關
         self.cols = self.rows = 1
+        self.labels = []
 
     def load(self, world):
         """換樓層時重畫一張地圖。一格畫成 4×4 個像素。"""
@@ -81,6 +104,26 @@ class Minimap:
         self.frame.y = 0.014
         self.title.text = world.floor
         self.title.position = (w / 2, h / 2 + 0.032)
+        # 回饋：小地圖標區域名稱（校史展示區找不到）→ 用每層吊牌的名字，標在吊牌那格
+        for t in self.labels:
+            t.enabled = False
+        self.labels = []
+        seen, boxes = set(), []
+        for (c, r), (zh, _) in world.spec.get("hanging", {}).items():
+            if "樓梯" in zh or zh in seen:
+                continue
+            seen.add(zh)
+            x, y = ((c + 0.5) / self.cols - 0.5) * w, (0.5 - (r + 0.5) / self.rows) * h
+            half = len(zh) * 0.0062 + 0.004
+            for _ in range(4):          # 跟已經放的名字疊在一起：往下挪一點
+                if not any(abs(x - px) < half + ph and abs(y - py) < 0.013 for px, py, ph in boxes):
+                    break
+                y -= 0.013
+            boxes.append((x, y, half))
+            t = Text(parent=self.root, text=zh, position=(x, y), origin=(0, 0), z=-0.025, scale=0.5,
+                     color=color.rgb32(30, 50, 120))
+            t.create_background(padding=0.004, radius=0.003, color=color.rgba32(255, 255, 255, 170))
+            self.labels.append(t)
 
     def spot(self, pos):
         """3D 座標換成小地圖上的位置。"""
@@ -88,8 +131,16 @@ class Minimap:
         return ((c + 0.5) / self.cols - 0.5) * self.w, (0.5 - (r + 0.5) / self.rows) * self.h
 
     def update(self, player, librarian):
-        self.root.x = window.aspect_ratio / 2 - self.w / 2 - 0.025
-        self.root.y = 0.5 - self.h / 2 - 0.045
+        if self.big:            # 放大：畫面正中間，高度 0.85
+            k = 0.85 / max(self.h, 0.01)
+            k = min(k, (window.aspect_ratio - 0.1) / max(self.w, 0.01))
+            self.root.scale = k
+            self.root.x, self.root.y, self.root.z = 0, -0.01, -0.9     # 蓋在其他介面上面
+        else:
+            self.root.scale = 1
+            self.root.z = -0.1
+            self.root.x = window.aspect_ratio / 2 - self.w / 2 - 0.025
+            self.root.y = 0.5 - self.h / 2 - 0.045
         self.you.position = (*self.spot(player.position), -0.03)
         self.you.rotation_z = player.rotation_y
         self.bang.enabled = self.bang_pos is not None
@@ -110,5 +161,11 @@ class Minimap:
         self.root.enabled = on and self.on
 
     def toggle(self):
-        self.on = not self.on
+        """M：小地圖 → 放大 → 關掉 → 小地圖。"""
+        if self.on and not self.big:
+            self.big = True
+        elif self.big:
+            self.big, self.on = False, False
+        else:
+            self.on = True
         self.root.enabled = self.on

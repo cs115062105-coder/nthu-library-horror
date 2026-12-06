@@ -965,8 +965,8 @@ class World:
             if wc in self.recess_cells() and out.z < 0:   # 凹進去的電梯／樓梯牆：貼回真正的牆面，不要浮在空中
                 if self.char(*wc) not in "UD":
                     continue                                    # 電梯門上不貼海報
-                back = BUMP - 0.05                         # 貼在樓梯門外面一點
-            self.quad(cell_pos(c, r) + dvec * (CELL / 2 + 0.01) - out * back + Vec3(self.rng.uniform(-0.4, 0.4), 1.55, 0),
+                back = BUMP - 0.11                         # 貼在樓梯門外面一點（門板前面 3 公分；原本剛好跟門面重疊會閃）
+            self.quad(cell_pos(c, r) + dvec * (CELL / 2 + 0.025) - out * back + Vec3(self.rng.uniform(-0.4, 0.4), 1.55, 0),
                       (0.6, 0.85), self.t[kind], rot=(0, facing_y(out), self.rng.uniform(-4, 4)))
         self.ceiling_lights()
 

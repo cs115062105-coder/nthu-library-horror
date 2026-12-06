@@ -25,7 +25,7 @@ from dialog import Dialog
 from intro import Intro
 from cutscene import Cutscene
 from quiz import LOCKER_RIDDLES, pick as pick_quiz
-from minimap import Minimap, bang_texture, triangle
+from minimap import Minimap, arrow_texture, bang_texture, close_texture, triangle
 from npc import Hunter, Librarian, Roommate, to_cell
 from player import Player
 from versus import DuoPanel
@@ -165,6 +165,9 @@ class Game:
         self.librarian = Librarian(self)
         self.roommate = Roommate(self)
         self.setup_audio()
+        # 回饋「穿模」：貼牆的海報、公告遠一點就閃 → 深度精度不夠。近平面 0.1→0.15、遠平面 10000→400（霧 110 公尺就看不到了）
+        camera.clip_plane_near = 0.15
+        camera.clip_plane_far = 400
         self.ui_left = Entity(parent=camera.ui)   # 貼著畫面左緣的介面，螢幕比例不同也不會被切掉
         self.hud_bg = Entity(parent=self.ui_left, model="quad", origin=(-0.5, 0.5), position=(0.02, 0.49),
                              scale=(1.25, 0.125), color=color.rgba32(255, 255, 255, 150), z=0.6)
@@ -181,7 +184,19 @@ class Game:
         self.note_text = Text(position=(-0.6, 0.12), scale=1.3, color=color.rgb32(240, 230, 200))
         self.note_bg = Entity(parent=camera.ui, model="quad", color=color.rgba32(0, 0, 0, 210),
                               scale=(1.3, 0.45), position=(-0.02, 0.04), z=0.5, enabled=False)
+        # 回饋：中間的文字框沒有叉叉 → 右上角畫一個（PIL 畫，字型沒有 ✕），按 Enter 或 X 關掉
+        self.note_x = Entity(parent=self.note_bg, model="quad", texture=close_texture(), z=-0.01,
+                             position=(0.47, 0.42), scale=(0.035 / 1.3, 0.035 / 0.45))
+        self.note_x_text = Text(parent=camera.ui, text="Enter／X 關閉", position=(0.6, -0.15), origin=(0.5, 0),
+                                scale=0.8, color=color.rgb32(170, 170, 170), z=0.45, enabled=False)
         self.flash = Entity(parent=camera.ui, model="quad", scale=(2, 1), color=color.rgba32(0, 0, 0, 0), z=-1)
+        # 回饋：換天的黑畫面沒有字，以為當機 → 黑畫面上寫發生什麼事、第幾天
+        self.card_bg = Entity(parent=camera.ui, model="quad", scale=(4, 2), color=color.rgba32(8, 8, 14, 0), z=-1.05)
+        self.card_title = Text(parent=camera.ui, origin=(0, 0), position=(0, 0.05), scale=2.0, z=-1.1,
+                               color=color.rgba32(235, 228, 210, 0))
+        self.card_sub = Text(parent=camera.ui, origin=(0, 0), position=(0, -0.05), scale=1.1, z=-1.1,
+                             color=color.rgba32(200, 195, 180, 0))
+        self.card_t = 0.0
         self.entry_bg = Entity(parent=camera.ui, model="quad", color=color.rgba32(10, 20, 30, 235),
                                scale=(0.8, 0.45), z=0.4, enabled=False)
         self.entry_title = Text(position=(0, 0.16), origin=(0, 0), scale=1.2, color=color.rgb32(150, 200, 240))
@@ -216,6 +231,10 @@ class Game:
         self.edge_bang = Entity(parent=camera.ui, model="quad", texture=bang_texture(), scale=0.07, enabled=False)
         self.edge_arrow = Entity(parent=self.edge_bang, model=triangle(), color=color.rgb32(255, 205, 30), scale=0.6,
                                  double_sided=True)
+        self.guide = Entity(parent=camera.ui, model="quad", texture=arrow_texture(), position=(0, 0.3), scale=0.06,
+                            enabled=False)
+        self.guide_text = Text(parent=camera.ui, position=(0, 0.245), origin=(0, 0), scale=1.0,
+                               color=color.rgb32(255, 230, 140), enabled=False)
         self.goal_bang = Entity(parent=self.ui_left, model="quad", texture=bang_texture(), position=(0.022, 0.413),
                                 scale=0.03, enabled=False)
         self.dialog = Dialog()        # 跟路人、櫃臺對話和答題
@@ -344,6 +363,7 @@ class Game:
                            if t["kind"] == "locker" and t.get("data") == self.locker_no), None)
         else:
             want, target = "1F", next((t["pos"] for t in w.interactables if t["kind"] == "counter_pc"), None)
+        self.help_want = want
         if w.floor != want:
             way = "up" if ORDER.index(want) > ORDER.index(w.floor) else "down"
             stair = w.stairs.get(way)
@@ -396,7 +416,39 @@ class Game:
                     self.edge_arrow.position = (side * 0.85, 0)
                     self.edge_arrow.rotation_z = 90 * side
 
+        self.update_guide()
+
+    def update_guide(self):
+        """回饋：只有小地圖不知道要去哪 → 畫面上方一直有一個指向下一步的箭頭＋距離。
+        在 4F 認室友那一步不指（不然直接指出室友是誰）。"""
+        target = None
+        if self.state == "play" and not self.cleared and not self.fight and not self.dialog.active and not self.dead:
+            target = self.help_target()
+            if target is not None and "trail4" in self.items and "phase2" not in self.items and self.world.floor == "4F":
+                target = None
+        self.guide.enabled = self.guide_text.enabled = target is not None
+        if target is None:
+            return
+        to = target - self.player.position
+        to.y = 0
+        dist = to.length()
+        fwd = camera.forward
+        fwd = Vec3(fwd.x, 0, fwd.z).normalized()
+        if dist > 0.3:
+            n = to.normalized()
+            ang = math.degrees(math.atan2(fwd.x * n.z - fwd.z * n.x, fwd.dot(n)))   # 正的在左邊
+            self.guide.rotation_z = -ang
+        want = getattr(self, "help_want", self.world.floor)
+        if want != self.world.floor:
+            text = f"往 {want}：先去樓梯 {int(dist)} m"
+        else:
+            text = "就在附近" if dist < 2.5 else f"{int(dist)} m"
+        if text != self.guide_text.text:
+            self.guide_text.text = text
+            self.guide_text.create_background(padding=0.008, radius=0.006, color=color.rgba32(0, 0, 0, 170))
+
     def hide_help(self):
+        self.guide.enabled = self.guide_text.enabled = False
         self.bang.enabled = self.goal_bang.enabled = self.edge_bang.enabled = False
         self.minimap.mark(None)
 
@@ -601,6 +653,7 @@ class Game:
         self.player.enabled = False
         self.flash.color = color.rgba32(20, 10, 10, 120)
         self.note_bg.enabled = True
+        self.note_x.enabled = False
         self.note_text.text = (f"—— GAME OVER ——\n\n你被室友抓到 {self.caught} 次。\n"
                                "他把你的考試用書全部沒收，還在宿舍門口貼了一張「偷卷者」。\n\n"
                                f"{self.difficulty}·第 {self.day} 天·館員警告 {self.total_warnings} 次\n按 Enter 回到大廳")
@@ -809,6 +862,7 @@ class Game:
             print("音效載入失敗：", e)
         # 背景音樂（使用者給的 the_mountain-retro-game）：一直循環；有重要音效時（走路聲除外）自動調小
         self.bgm_volume = load_setting("bgm_volume", 0.5)
+        self.head_bob = load_setting("head_bob", True)
         self.bgm_duck_until = 0.0
         self.bgm_level = 1.0
         self.bgm = None
@@ -851,6 +905,10 @@ class Game:
         rate = 6.0 if target < self.bgm_level else 1.2          # 壓下去快、回來慢
         self.bgm_level += (target - self.bgm_level) * min(1.0, time.dt * rate)
         self.bgm.volume = self.bgm_volume * self.bgm_level
+
+    def set_head_bob(self, on):
+        self.head_bob = bool(on)
+        save_setting("head_bob", self.head_bob)
 
     def set_bgm_volume(self, v, show=False):
         self.bgm_volume = max(0.0, min(1.0, round(v, 2)))
@@ -898,6 +956,11 @@ class Game:
                    "順便查查室友在搞什麼。頭上有「？」的路人可以問線索。")
         else:
             msg = f"{why}\n第 {self.day} 天 18:00，你又來到總圖 {self.world.floor}。查到的線索都還記得。"
+            title = f"第 {self.day} 天　18:00"
+            if self.card_t > 0:          # end_day 已經在黑畫面寫了原因：換成第幾天，原因放下面
+                self.show_card(title, why, max(self.card_t, 2.0))
+            else:
+                self.show_card(title, why, 2.2)
         self.show_hint(wrap(msg, 26), 6)
 
     def place_player(self):
@@ -932,6 +995,7 @@ class Game:
         self.dead = True
         self.hidden = False
         self.flash.color = tint
+        self.show_card(why, "明天 18:00 再來……", 4.0)
         self.later(self.flash_fade, 1.8)
         self.later(lambda: self.new_day(why=why), 1.8)
 
@@ -1078,6 +1142,7 @@ class Game:
         self.play("page")
         self.note_text.text = text
         self.note_bg.enabled = True
+        self.note_x.enabled = self.note_x_text.enabled = True
         self.later(self.hide_note, 8)
 
     def near(self, pos, dist):
@@ -1342,6 +1407,7 @@ class Game:
         self.player.enabled = False
         self.play("page")
         self.note_bg.enabled = True
+        self.note_x.enabled = False
         if "notes" in self.items:
             story = ("成績公布：你 92，他 100。他翻出那本展示櫃裡的筆記：\n「這本來就是要給你的。我怕你被當，才偷偷讀。」\n"
                      "你們決定期末不擺爛了，一起去總圖。\n\n—— 真結局：偷卷聯盟 ——")
@@ -1354,9 +1420,26 @@ class Game:
     def hide_note(self):
         self.note_text.text = ""
         self.note_bg.enabled = False
+        self.note_x_text.enabled = False
+
+    def show_card(self, title, sub="", secs=2.2):
+        """黑畫面上的大字（換天、被請出去）。secs 秒後慢慢淡掉。"""
+        self.card_title.text = title
+        self.card_sub.text = sub
+        self.card_t = secs
+
+    def update_card(self):
+        if self.card_t <= 0:
+            return
+        self.card_t -= time.dt
+        a = max(0.0, min(1.0, self.card_t / 0.6))
+        self.card_bg.color = color.rgba32(8, 8, 14, int(255 * a))
+        self.card_title.color = color.rgba32(235, 228, 210, int(255 * a))
+        self.card_sub.color = color.rgba32(200, 195, 180, int(255 * a))
 
     def update(self):
         update_camera()
+        self.update_card()
         self.ui_left.x = -window.aspect_ratio / 2
         if self.state == "loading":
             self.step_prebuild()
@@ -1366,6 +1449,7 @@ class Game:
                 self.versus.update()
             return
         if self.state != "play" or self.cleared or self.dead:
+            self.guide.enabled = self.guide_text.enabled = False
             return
         self.minimap.update(self.player, self.librarian)
         if self.fight:
@@ -1438,8 +1522,10 @@ class Game:
             if self.step_timer <= 0:
                 self.step_timer = 0.48
                 self.play("step", volume=0.08 if self.sneaking else 0.6 if self.running else 0.35)
-        eye = 0.6 if self.hidden else 1.2 if self.sneaking else 1.7
-        self.player.camera_pivot.y += (eye + math.sin(self.bob) * 0.04 - self.player.camera_pivot.y) * min(1, time.dt * 10)
+        # 回饋：視角太高（1.7→1.6）、走路太抖會暈 → 晃動預設減小，暫停選單可以關掉
+        eye = 0.6 if self.hidden else 1.15 if self.sneaking else 1.6
+        bob = math.sin(self.bob) * 0.022 if self.head_bob else 0.0
+        self.player.camera_pivot.y += (eye + bob - self.player.camera_pivot.y) * min(1, time.dt * 10)
 
     def toggle_hide(self):
         if self.hidden:
@@ -1474,10 +1560,14 @@ class PauseMenu:
         from ursina import Slider
         self.root = Entity(parent=camera.ui, z=-0.8, enabled=False, ignore_paused=True)
         Entity(parent=self.root, model="quad", scale=(4, 2), color=color.rgba32(0, 0, 0, 150), ignore_paused=True)
-        Entity(parent=self.root, model="quad", scale=(0.62, 0.56), color=color.rgba32(18, 18, 22, 235), ignore_paused=True)
+        Entity(parent=self.root, model="quad", scale=(0.62, 0.64), position=(0, -0.03), color=color.rgba32(18, 18, 22, 235),
+               ignore_paused=True)
         Text(parent=self.root, text="暫停", position=(0, 0.2), origin=(0, 0), scale=2.2, color=color.rgb32(225, 218, 200))
-        self.buttons = [_button(self.root, "繼續遊戲", 0.07, self.resume, x=0, width=0.4),
-                        _button(self.root, "回到大廳（這局會結束）", -0.17, self.quit, x=0, width=0.4)]
+        self.bob = _button(self.root, "走路鏡頭晃動", -0.12, self.toggle_bob, x=0, width=0.4)     # 回饋：走路太抖會暈
+        self.bob_scale = self.bob.text_entity.scale
+        self.buttons = [_button(self.root, "繼續遊戲", 0.07, self.resume, x=0, width=0.4), self.bob,
+                        _button(self.root, "回到大廳（這局會結束）", -0.21, self.quit, x=0, width=0.4)]
+        self.bob_label()
         Text(parent=self.root, text="音樂", position=(-0.19, -0.035), scale=0.9, color=color.light_gray)
         self.music = Slider(min=0, max=100, default=int(game.bgm_volume * 100), step=5, dynamic=True,
                             parent=self.root, position=(-0.1, -0.045), scale=0.5, ignore_paused=True)
@@ -1488,6 +1578,15 @@ class PauseMenu:
     @property
     def active(self):
         return self.root.enabled
+
+    def bob_label(self):
+        self.bob.text = f"走路鏡頭晃動：{'開' if game.head_bob else '關（防暈）'}"
+        if getattr(self, "bob_scale", None) is not None:
+            self.bob.text_entity.scale = self.bob_scale
+
+    def toggle_bob(self):
+        game.set_head_bob(not game.head_bob)
+        self.bob_label()
 
     def open(self):
         game.state = "pause"
@@ -1542,6 +1641,9 @@ def handle_input(key):
     if game.state == "pause":
         if key == "escape":
             pause_menu.resume()
+        return
+    if key in ("enter", "x") and game.note_bg.enabled and not game.cleared and game.state == "play":
+        game.hide_note()
         return
     if game.versus and game.state == "play" and not game.cleared and game.versus.input(key):
         return
