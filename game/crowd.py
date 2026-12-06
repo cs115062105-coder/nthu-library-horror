@@ -60,6 +60,42 @@ def path_to(walkable, start, goal):
     return out[::-1]
 
 
+def clear_line(walkable, a, b, half=0.35):
+    """a 到 b 這條直線（加上身體寬度）都踩在走道格子上嗎？"""
+    d = b - a
+    d.y = 0
+    n = max(1, int(d.length() / 0.3))
+    side = Vec3(-d.z, 0, d.x).normalized() * half if d.length() > 0.01 else Vec3(0, 0, 0)
+    for i in range(n + 1):
+        p = a + d * (i / n)
+        for q in (p, p + side, p - side):
+            if to_cell(q) not in walkable:
+                return False
+    return True
+
+
+def smooth_path(walkable, start, cells, rng):
+    """使用者：路人走路要斜斜的，不要直角轉彎。
+    BFS 給的是一格一格直角的路 → 能直線走到的就跳過中間點（斜著走），每個轉折點再隨機偏一點，每次走的線都不一樣。"""
+    if not cells:
+        return cells
+    out, cur, i = [], Vec3(start.x, 0, start.z), 0
+    while i < len(cells):
+        j = len(cells) - 1
+        while j > i and not clear_line(walkable, cur, cells[j]):
+            j -= 1
+        nxt = cells[j]
+        if j < len(cells) - 1:          # 中途的轉折點：隨機偏一點（偏了走不過去就不偏）
+            for _ in range(3):
+                cand = nxt + Vec3(rng.uniform(-0.6, 0.6), 0, rng.uniform(-0.6, 0.6))
+                if clear_line(walkable, cur, cand) and clear_line(walkable, cand, cells[min(j + 1, len(cells) - 1)]):
+                    nxt = cand
+                    break
+        out.append(nxt)
+        cur, i = nxt, j + 1
+    return out
+
+
 def random_outfit(rng, avoid=None):
     """隨機一套「外套／帽子／書包」，不會跟 avoid（室友今天的穿著）一模一樣。"""
     while True:
@@ -116,6 +152,16 @@ class NPC(Person):
         self.look_yaw = 0.0                          # 現在頭／身體偏了幾度
         self.look_goal = 0.0
         self.look_hold = 0.0
+        # 使用者（12/6）：轉頭角度、速度都要隨機，角速度不能是定值 → 每次轉身／張望都重抽最高速度，先加速再減速
+        self.turn_v = 0.0                            # 身體現在每秒轉幾度
+        self.turn_goal = None
+        self.turn_peak, self.turn_acc = self.turn_rate, 400.0
+        self.look_v = 0.0
+        self.look_peak, self.look_acc = 60.0, 150.0
+        self.exit = None                             # 要去樓梯／電梯換樓層：出口位置
+        self.at_exit = False
+        self.away = False                            # 正在樓梯間／電梯裡（看不到）
+        self.twin = False                            # 躲貓貓：跟室友穿一樣（只跟一樣的人換樓層，每層人數才不會變）
 
     @property
     def position(self):
@@ -151,6 +197,10 @@ class NPC(Person):
                 self.stand()
             else:
                 if self.goal is None or not self.path:
+                    if self.exit is not None:                # 走到樓梯口／電梯門口：等換樓層
+                        self.at_exit = True
+                        self.stand()
+                        return
                     if self.mode == "to_seat" and self.goal is not None:     # 走到位子旁邊：坐下來讀一陣子
                         self.sit_at(self.seat)
                         self.timer = self.rng.uniform(25, 70)
@@ -160,19 +210,21 @@ class NPC(Person):
                         self.seat = crowd.claim(self.root.position)
                         if self.seat:
                             self.mode, self.goal = "to_seat", cell_pos(*self.seat[1])
-                            self.path = path_to(walkable, self.root.position, self.goal)
+                            self.path = self.route(walkable, self.goal)
                             if not self.path:      # 走不到那個位子：直接放回去
                                 crowd.release(self.seat)
                                 self.seat, self.mode, self.goal = None, "walk", None
                             return
                     near = [c for c in crowd.cells if 4 < abs(c[0] - to_cell(self.root.position)[0]) + abs(c[1] - to_cell(self.root.position)[1]) < 18]
                     self.goal = cell_pos(*self.rng.choice(near or crowd.cells))
-                    self.path = path_to(walkable, self.root.position, self.goal)
+                    self.path = self.route(walkable, self.goal)
                     self.pause = self.rng.uniform(1.0, 4.0)
                     return
                 if self.walk_to(self.path[0]):
                     self.path.pop(0)
                 self.walk_anim(6 * self.speed / 1.3)
+                self.update_glance(lo=10, hi=45, every=(3, 12))       # 走路時偶爾轉頭看旁邊
+                self.head.rotation_y = self.look_yaw
         elif self.mode == "read" and self.timer is not None:
             self.timer -= time.dt
             if self.timer <= 0:      # 讀累了：起來走一走、去找書、去廁所……
@@ -199,12 +251,28 @@ class NPC(Person):
             self.head.rotation_y = math.sin(self.t) * 8
 
 
+    def route(self, walkable, goal):
+        return smooth_path(walkable, self.root.position, path_to(walkable, self.root.position, goal), self.rng)
+
+    @staticmethod
+    def ease(cur, d, v, peak, acc, dt):
+        """角速度不是定值：從 v 加速到 peak，快到時再減速（像真人轉頭）。回傳 (新角度, 新角速度)。"""
+        want = min(peak, math.sqrt(2 * acc * abs(d)))          # 剩下的角度夠減速才維持快
+        v = min(want, v + acc * dt) if v < want else max(want, v - acc * 2 * dt)
+        step = min(abs(d), v * dt)
+        return cur + math.copysign(step, d), v
+
     def turn_to(self, yaw):
-        """身體慢慢轉向 yaw（每個人轉的速度不一樣）。"""
+        """身體慢慢轉向 yaw：每換一個方向就重抽這次轉多快、加速多猛。"""
         d = (yaw - self.root.rotation_y + 180) % 360 - 180
-        step = self.turn_rate * time.dt
-        self.root.rotation_y += max(-step, min(step, d))
-        return abs(d) <= step
+        if self.turn_goal is None or abs(((yaw - self.turn_goal) + 180) % 360 - 180) > 15:
+            self.turn_goal = yaw
+            self.turn_peak = self.rng.uniform(70, 260)
+            self.turn_acc = self.rng.uniform(180, 700)
+            self.turn_v = min(self.turn_v, 30.0)
+        self.root.rotation_y, self.turn_v = self.ease(self.root.rotation_y, d, self.turn_v, self.turn_peak,
+                                                      self.turn_acc, time.dt)
+        return abs(d) <= 2
 
     def walk_to(self, target):
         """往 target 走，轉彎時先放慢、邊走邊轉，不會原地瞬間轉 90 度。到了回傳 True。"""
@@ -225,22 +293,30 @@ class NPC(Person):
         self.root.position += move.normalized() * step
         return False
 
-    def update_glance(self):
-        """看書的人：偶爾慢慢抬頭往旁邊看幾秒，再慢慢低頭回去。時間、角度、快慢每次都不一樣。"""
+    def update_glance(self, lo=20, hi=70, every=(5, 18)):
+        """偶爾轉頭往旁邊看幾秒，再轉回來。角度、停多久、轉多快、加速多猛每次都重抽。"""
         dt = time.dt
         if self.look_hold > 0:
             self.look_hold -= dt
             if self.look_hold <= 0:
                 self.look_goal = 0.0
+                self.new_look_speed()
         else:
             self.look_cd -= dt
             if self.look_cd <= 0 and self.look_goal == 0.0:
-                self.look_goal = self.rng.choice([-1, 1]) * self.rng.uniform(20, 70)
-                self.look_hold = self.rng.uniform(1.0, 3.5)
-                self.look_cd = self.rng.uniform(5, 18)
-        rate = self.turn_rate * 0.35
+                if self.rng.random() < 0.3 and abs(self.look_yaw) < 1:   # 有時候連看兩邊
+                    self.look_goal = self.rng.choice([-1, 1]) * self.rng.uniform(lo, hi) * 0.6
+                else:
+                    self.look_goal = self.rng.choice([-1, 1]) * self.rng.uniform(lo, hi)
+                self.look_hold = self.rng.uniform(0.6, 3.5)
+                self.look_cd = self.rng.uniform(*every)
+                self.new_look_speed()
         d = self.look_goal - self.look_yaw
-        self.look_yaw += max(-rate * dt, min(rate * dt, d))
+        self.look_yaw, self.look_v = self.ease(self.look_yaw, d, self.look_v, self.look_peak, self.look_acc, dt)
+
+    def new_look_speed(self):
+        self.look_peak = self.rng.uniform(25, 140)
+        self.look_acc = self.rng.uniform(60, 400)
 
 
 class Crowd:
