@@ -29,6 +29,7 @@ from minimap import Minimap, bang_texture, triangle
 from npc import Hunter, Librarian, Roommate, to_cell
 from player import Player
 from versus import DuoPanel
+from hud import Hud
 import fastops
 from shading import light_scene, set_fog, update_camera
 from ursina.shaders import unlit_shader
@@ -156,6 +157,7 @@ class Game:
         self.in_safe_zone = False
         self.hidden = False
         self.minimap = Minimap()     # 右上角的小地圖，每換一層重畫
+        self.hud = Hud(self)         # 躲貓貓（雙人）的新介面
         self.load_floor("1F")
         self.player = Player(position=self.world.start, speed=4)
         self.player.cursor.visible = False
@@ -933,7 +935,10 @@ class Game:
         self.later(self.flash_fade, 1.8)
         self.later(lambda: self.new_day(why=why), 1.8)
 
-    def show_hint(self, msg, seconds=3):
+    def show_hint(self, msg, seconds=3, level=None):
+        if self.hud.on:              # 躲貓貓的新介面：訊息疊起來、分顏色（level：danger/report/info/good/minor）
+            self.hud.push(msg, level, seconds)
+            return
         self.hint.text = msg
         self.hint_bg.enabled = bool(msg)
         lines = msg.count("\n") + 1

@@ -275,6 +275,8 @@ class Versus:
             t = Text(parent=camera.ui, position=(-0.12 + i * 0.24, -0.43), origin=(0, 0), scale=0.95,
                      color=color.white, enabled=False)
             self.slots.append((bg, t))
+        self.hud = game.hud
+        self.hud.show(mode == "hide")
 
     # ---------- 小工具 ----------
     @property
@@ -480,14 +482,14 @@ class Versus:
 
     def open_car(self):
         if self.car_busy > 0:
-            self.g.show_hint("電梯使用中，等一下再按。", 2)
+            self.g.show_hint("電梯使用中，等一下再按。", 2, level="info")
             return
         if self.locks.get(self.floor, 0) > 0:
-            self.g.show_hint("這層被糾察隊長封鎖了，電梯也停了。警鈴響了……", 2)
+            self.g.show_hint("這層被糾察隊長封鎖了，電梯也停了。警鈴響了……", 2, level="danger")
             self.lock_alarm()
             return
         self.picking_floor = True
-        self.g.show_hint(f"電梯停在 {self.car}。按 1–6 選要去幾樓（Esc 不搭）。每層 1 秒，加開關門 2 秒。", 4)
+        self.g.show_hint(f"電梯停在 {self.car}。按 1–6 選要去幾樓（Esc 不搭）。每層 1 秒，加開關門 2 秒。", 4, level="info")
 
     def add_trap(self, tid, f, x, z):
         """兩台都放一個感應器：前 2 秒看得到（紅燈閃），之後隱形；抓人的自己一直看得到淡淡的圈。"""
@@ -560,7 +562,7 @@ class Versus:
                 if kind == "me":
                     self.trap_slow = TRAP_SLOW_TIME
                     self.g.play("shh")
-                    self.g.show_hint("嗶——踩到感應器了！腳步一軟（變慢 2.5 秒），抓人的看得到你的輪廓！", 3)
+                    self.g.show_hint("嗶——踩到感應器了！腳步一軟（變慢 2.5 秒），抓人的看得到你的輪廓！", 3, level="danger")
 
     def lock_alarm(self):
         """室友在被封鎖的樓層去按樓梯或電梯：抓人的收到警鈴（只說哪層，不標位置）。"""
@@ -587,15 +589,15 @@ class Versus:
     def call_car(self, to):
         self.picking_floor = False
         if self.car_busy > 0:
-            self.g.show_hint("電梯被別人搭走了，等一下再按。", 2)
+            self.g.show_hint("電梯被別人搭走了，等一下再按。", 2, level="info")
             return
         if not self.near_car():
             return
         if to == self.floor:
-            self.g.show_hint("你已經在這層了。", 1.5)
+            self.g.show_hint("你已經在這層了。", 1.5, level="minor")
             return
         if self.locks.get(to, 0) > 0:
-            self.g.show_hint(f"{to} 被糾察隊長封鎖了，電梯不停那層。", 2)
+            self.g.show_hint(f"{to} 被糾察隊長封鎖了，電梯不停那層。", 2, level="info")
             return
         secs = self.car_time(self.floor, to)
         # 使用者（12/3）：等電梯來的時候還站在門口（看得到、抓得到），開門進去之後才消失
@@ -632,7 +634,7 @@ class Versus:
             g.player.rotation_y = 180
         g.flash_fade()
         g.play("chime", volume=0.5)
-        g.show_hint(f"叮！電梯到 {self.floor} 了。", 2)
+        g.show_hint(f"叮！電梯到 {self.floor} 了。", 2, level="minor")
 
     def make_tasks(self):
         """每層挑一排書櫃（1F 沒有書櫃就挑幾張閱覽桌），考古題藏在其中一格。兩台用同一個種子，挑出來一樣。"""
@@ -669,7 +671,7 @@ class Versus:
 
     def start_task(self, k, j):
         if self.locks.get(self.floor, 0) > 0:      # 使用者：封鎖期間不能開始翻（已經在翻的不中斷）
-            self.g.show_hint(f"糾察隊長在這層巡邏，現在翻考古題太明顯了。（還有 {int(self.locks[self.floor]) + 1} 秒）", 2)
+            self.g.show_hint(f"糾察隊長在這層巡邏，現在翻考古題太明顯了。（還有 {int(self.locks[self.floor]) + 1} 秒）", 2, level="danger")
             return
         stand, look = self.tasks[k]["spots"][j]
         self.doing, self.do_t = (k, j), 0.0
@@ -689,7 +691,7 @@ class Versus:
         t["searched"].add(j)
         if j != t["hidden"]:
             left = len(t["spots"]) - len(t["searched"])
-            self.g.show_hint(f"這格沒有……（還有 {left} 格沒翻）", 2)
+            self.g.show_hint(f"這格沒有……（還有 {left} 格沒翻）", 2, level="info")
             return
         # 使用者：A+C → 找到考古題之後還要答對上面的一題；答錯就看不懂，塞回去後換到別格
         self.g.play("page")
@@ -711,7 +713,7 @@ class Versus:
         self.n_quiz_wrong += 1
         self.tasks[k]["searched"].discard(j)     # 站點版：答錯就要重翻一次（再花 4 秒）
         self.g.play("shh")
-        self.g.show_hint("答錯了……這份看不懂，被你塞回書櫃了。再按 E 翻一次（4 秒），換一題。", 3)
+        self.g.show_hint("答錯了……這份看不懂，被你塞回書櫃了。再按 E 翻一次（4 秒），換一題。", 3, level="info")
 
     def complete_task(self, k):
         if self.over:
@@ -730,13 +732,13 @@ class Versus:
                 msg["as"] = random.choice(others)
         self.net.send(msg)
         if n >= NEED:
-            self.g.show_hint(f"答對了！考古題都到手了，快去 1F 閘門溜出去！抓人的也知道了……", 4)
+            self.g.show_hint(f"答對了！考古題都到手了，快去 1F 閘門溜出去！抓人的也知道了……", 4, level="good")
         else:
             if "as" in msg:
                 self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）栽贓成功：抓人的會以為是在 "
-                                 f"{self.tasks[msg['as']]['floor']}。", 4)
+                                 f"{self.tasks[msg['as']]['floor']}。", 4, level="good")
             else:
-                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）抓人的會知道這層有人在偷卷，快離開。", 3)
+                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）抓人的會知道這層有人在偷卷，快離開。", 3, level="good")
 
     def escape(self):
         self.finish("roommate", "室友抱著考古題從 1F 閘門溜出去了，偷卷成功！")
@@ -794,7 +796,7 @@ class Versus:
             foe = next((CHARS[r][other] for r in CHARS if r != self.role and other in CHARS[r]), None)
             if foe:
                 msg += f"\n對手是{foe[0]}（{foe[1]}）！"
-        self.g.show_hint("開始！" + msg, 5)
+        self.g.show_hint("開始！" + msg, 5, level="info")
 
     # ---------- 換樓層 ----------
     def set_view(self, f):
@@ -824,18 +826,18 @@ class Versus:
         g = self.g
         stair = g.world.stairs[direction]
         if self.locks.get(self.floor, 0) > 0:
-            g.show_hint(f"樓梯門被糾察隊長鎖住了！警鈴響了……（還有 {int(self.locks[self.floor]) + 1} 秒）", 2)
+            g.show_hint(f"樓梯門被糾察隊長鎖住了！警鈴響了……（還有 {int(self.locks[self.floor]) + 1} 秒）", 2, level="danger")
             self.lock_alarm()
             return
         blocked = BLOCKED.get((self.floor, direction))
         if blocked or not stair.get("target"):
-            g.show_hint(blocked or "這裡沒有路了。", 2)
+            g.show_hint(blocked or "這裡沒有路了。", 2, level="minor")
             return
         g.play("step")
         g.flash.color = color.rgba32(0, 0, 0, 255)
         self.go_to(stair["target"], direction)
         g.flash_fade()
-        g.show_hint(f"{self.floor}", 1.5)
+        g.show_hint(f"{self.floor}", 1.5, level="minor")
 
     # ---------- 座位 ----------
     def free_seats(self):
@@ -975,7 +977,7 @@ class Versus:
         if self.warnings >= self.warn_limit:
             self.finish(self.other_role(), f"抓錯 {self.warn_limit} 次，被請出圖書館了。")
             return
-        g.show_hint(f"抓錯人了！同學拉著你理論了 5 秒……（抓錯 {self.warnings}/{self.warn_limit}）", 3)
+        g.show_hint(f"抓錯人了！同學拉著你理論了 5 秒……（抓錯 {self.warnings}/{self.warn_limit}）", 3, level="danger")
 
     def grab_clone(self):
         """抓到影分身：不算抓錯，愣住一下，分身全部散掉（兩台一起）。"""
@@ -989,7 +991,7 @@ class Versus:
         self.clear_clones()
         self.net.send({"t": "clones_gone"})
         g.play("shh")
-        g.show_hint("抓到的是一團煙！是分身……你愣住了一下。（不算抓錯）", 2.5)
+        g.show_hint("抓到的是一團煙！是分身……你愣住了一下。（不算抓錯）", 2.5, level="info")
 
     # ---------- 影分身 ----------
     def run_length(self, f, start, yaw, limit):
@@ -1107,7 +1109,7 @@ class Versus:
         if self.warnings >= self.warn_limit:
             self.finish("catcher", f"館員盤查錯 {self.warn_limit} 次，被投訴了。抓人的贏！")
             return
-        g.show_hint(f"這位只是普通同學……（盤查錯 {self.warnings}/{self.warn_limit}）", 3)
+        g.show_hint(f"這位只是普通同學……（盤查錯 {self.warnings}/{self.warn_limit}）", 3, level="danger")
 
     # ---------- 道具 ----------
     def pick(self, k):
@@ -1123,7 +1125,7 @@ class Versus:
             pk["cd"] = 3
         else:
             pk["cd"] = 1
-        self.g.show_hint(f"拿到{ITEM_NAME[pk['kind']]}（按 {self.inv.index(pk['kind']) + 1} 使用）", 2)
+        self.g.show_hint(f"拿到{ITEM_NAME[pk['kind']]}（按 {self.inv.index(pk['kind']) + 1} 使用）", 2, level="minor")
 
     def take_pickup(self, f, k):
         pk = self.pickups[f][k]
@@ -1138,7 +1140,7 @@ class Versus:
         if self.seat is not None and kind != "cover":     # 同學罩我坐著也能用（傳訊息而已）
             return
         if kind == "ask" and self.round - self.time_left < ASK_UNLOCK:
-            self.g.show_hint(f"館員還在忙，開局 {ASK_UNLOCK} 秒後才能問（再 {int(ASK_UNLOCK - (self.round - self.time_left)) + 1} 秒）。", 2)
+            self.g.show_hint(f"館員還在忙，開局 {ASK_UNLOCK} 秒後才能問（再 {int(ASK_UNLOCK - (self.round - self.time_left)) + 1} 秒）。", 2, level="info")
             return
         g, p = self.g, self.g.player
         if self.role == "catcher" and self.mode == "hide" and self.time_left > self.round - HEADSTART:
@@ -1152,11 +1154,11 @@ class Versus:
             self.add_puddle(pid, self.floor, pos.x, pos.z, mine=True)
             self.net.send({"t": "fx", "k": "puddle", "id": pid, "f": self.floor,
                            "x": round(pos.x, 2), "z": round(pos.z, 2)})
-            g.show_hint("你把水倒在地上。（自己踩到不會滑）", 2)
+            g.show_hint("你把水倒在地上。（自己踩到不會滑）", 2, level="minor")
         elif kind == "boost":
             self.boost = 5.0
             g.play("sting", volume=0.3)
-            g.show_hint("腎上腺素！5 秒內跑超快。", 2)
+            g.show_hint("腎上腺素！5 秒內跑超快。", 2, level="good")
         elif kind == "book":
             eye = camera.world_position
             d = camera.forward
@@ -1166,11 +1168,11 @@ class Versus:
                            "dx": round(d.x, 3), "dy": round(d.y, 3), "dz": round(d.z, 3)})
         elif kind == "ask":
             self.net.send({"t": "ask"})
-            g.show_hint("你去問櫃臺的館員……", 2)
+            g.show_hint("你去問櫃臺的館員……", 2, level="minor")
         elif kind == "cover":
             self.net.send({"t": "cover"})
             self.sprint = COVER_SPRINT
-            g.show_hint(f"同學：「我幫你擋一下，快走！」（{int(COVER_SPRINT)} 秒內跑很快、腳步沒聲音）", 2.5)
+            g.show_hint(f"同學：「我幫你擋一下，快走！」（{int(COVER_SPRINT)} 秒內跑很快、腳步沒聲音）", 2.5, level="good")
 
     def add_puddle(self, pid, f, x, z, mine):
         e = Entity(model="circle", position=(x, 0.03, z), rotation_x=90, scale=1.6,
@@ -1202,7 +1204,7 @@ class Versus:
                     self.slip = 1.6
                     self.doing = None
                     g.play("thud")
-                    g.show_hint("腳一滑，摔了一跤！", 2)
+                    g.show_hint("腳一滑，摔了一跤！", 2, level="danger")
                     gone = True
                     self.net.send({"t": "fx", "k": "dry", "id": pid})
             if gone:
@@ -1222,11 +1224,11 @@ class Versus:
                     break
             if hit:
                 self.net.send({"t": "hit"})
-                g.show_hint("丟中了！", 1.5)
+                g.show_hint("丟中了！", 1.5, level="good")
             # 使用者：書會穿過路人 → 撞到路人或牆就掉下來（兩台各自算，結果一樣）
             if b.mine and npc is not None and npc is not True:
                 g.play("thud")
-                g.show_hint("砸到路人了！同學瞪了你一眼……", 2)
+                g.show_hint("砸到路人了！同學瞪了你一眼……", 2, level="info")
             if hit or npc is not None or b.life <= 0 or b.y < 0.05:
                 fastops.bulk_destroy([b])
                 self.books.remove(b)
@@ -1236,7 +1238,7 @@ class Versus:
             self.boost -= dt
             if self.boost <= 0:
                 self.boost = -2.0
-                g.show_hint("呼……呼……喘不過氣，腳變慢了。", 2)
+                g.show_hint("呼……呼……喘不過氣，腳變慢了。", 2, level="info")
         elif self.boost < 0:
             self.boost = min(0.0, self.boost + dt)
         if self.blind > 0:
@@ -1247,7 +1249,7 @@ class Versus:
             on = self.ping_t > 0 and self.ping_at[0] == self.view
             g.minimap.mark(self.ping_at[1] if on else None)
         for i, (bg, t) in enumerate(self.slots):
-            on = self.mode == "hide"
+            on = self.mode == "hide" and not self.hud.on
             bg.enabled = t.enabled = on
             wait = ASK_UNLOCK - (self.round - self.time_left) if self.inv[i] == "ask" and self.started else 0
             t.text = (f"[{i + 1}] {ITEM_NAME[self.inv[i]]}" + (f"（{int(wait) + 1} 秒）" if wait > 0 else "")) \
@@ -1294,7 +1296,7 @@ class Versus:
             return
         self.cctv = next((i for i, c in enumerate(self.cams) if c[0] == self.floor), 0)
         self.show_cam()
-        self.g.show_hint("A／D 切換監視器（每層兩支），E 離開", 3)
+        self.g.show_hint("A／D 切換監視器（每層兩支），E 離開", 3, level="info")
 
     def show_cam(self):
         f, pos, (pitch, yaw) = self.cams[self.cctv]
@@ -1331,7 +1333,7 @@ class Versus:
         rng = random.Random()
         o = random_outfit(rng, avoid=None)
         self.net.send({"t": "outfit", "o": list(o)})
-        self.g.show_hint(f"換好了：現在穿{wear(o)}。", 3)
+        self.g.show_hint(f"換好了：現在穿{wear(o)}。", 3, level="good")
 
     # ---------- 角色技能（Q） ----------
     def use_skill(self):
@@ -1343,40 +1345,40 @@ class Versus:
         name, skill, _, cd = CHARS[self.role][self.char]
         if self.char == "senior":
             self.net.send({"t": "probe"})
-            g.show_hint("探查中……", 1.5)
+            g.show_hint("探查中……", 1.5, level="minor")
         elif self.char == "athlete":
             self.dash = DASH
             g.play("sting", volume=0.3)
-            g.show_hint(f"暴衝！{int(DASH)} 秒內跑超快。", 2)
+            g.show_hint(f"暴衝！{int(DASH)} 秒內跑超快。", 2, level="good")
         elif self.char == "dresser":       # 使用者：坐在位子上不能開技能 → 換裝坐著也能用
             if self.doing is not None:
-                g.show_hint("正在翻書，先按 E 停下來才能換裝。", 2)
+                g.show_hint("正在翻書，先按 E 停下來才能換裝。", 2, level="info")
                 return
             o = random_outfit(random.Random(), avoid=self.outfit)
             self.disguise = DISGUISE
             self.cur_outfit = o
             self.net.send({"t": "outfit", "o": list(o)})
             g.play("page")
-            g.show_hint(f"快速換裝：{int(DISGUISE)} 秒內你穿{wear(o)}。", 3)
+            g.show_hint(f"快速換裝：{int(DISGUISE)} 秒內你穿{wear(o)}。", 3, level="good")
         elif self.char == "worker":
             if self.seat is not None or self.doing is not None or g.dialog.active:
-                g.show_hint("運書電梯要站著才能搭（坐著、翻書、答題時不行）。", 2)
+                g.show_hint("運書電梯要站著才能搭（坐著、翻書、答題時不行）。", 2, level="info")
                 return
             locked = self.locks.get(self.floor, 0) > 0
             self.lift = {"t": LIFT_LOCKED if locked else LIFT_TIME, "dir": None}
             self.lift["full"] = self.lift["t"]
             g.play("page")
             g.show_hint("你偷偷鑽進運書電梯……按 W 上樓、S 下樓，站著別動。" +
-                        ("（樓梯被封鎖了，要等比較久）" if locked else ""), 3)
+                        ("（樓梯被封鎖了，要等比較久）" if locked else ""), 3, level="info")
             return                     # 冷卻等真的搭成功才算
         elif self.char == "guard":
             self.net.send({"t": "lock", "f": self.floor, "s": LOCK_TIME})
             self.my_lock = [self.floor, float(LOCK_TIME)]
             g.play("shh")
-            g.show_hint(f"{self.floor} 的樓梯、電梯鎖住 {LOCK_TIME} 秒！查看這層有沒有人……", 3)
+            g.show_hint(f"{self.floor} 的樓梯、電梯鎖住 {LOCK_TIME} 秒！查看這層有沒有人……", 3, level="good")
         elif self.char == "stalker":
             if self.charges <= 0:
-                g.show_hint(f"感應器用完了，{int(TRAP_RECHARGE - self.charge_t) + 1} 秒後回 1 顆。", 2)
+                g.show_hint(f"感應器用完了，{int(TRAP_RECHARGE - self.charge_t) + 1} 秒後回 1 顆。", 2, level="info")
                 return
             self.charges -= 1
             p = g.player.position
@@ -1384,30 +1386,30 @@ class Versus:
             self.add_trap(self.trap_id, self.floor, p.x, p.z)
             self.net.send({"t": "trap", "id": self.trap_id, "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
             g.play("page")
-            g.show_hint(f"在腳下藏了一個感應器（{int(TRAP_TIME)} 秒，場上最多 {TRAP_MAX_ON} 顆，多的會收回最舊的）。", 3)
+            g.show_hint(f"在腳下藏了一個感應器（{int(TRAP_TIME)} 秒，場上最多 {TRAP_MAX_ON} 顆，多的會收回最舊的）。", 3, level="good")
             self.skill_cd = 1.0
             self.n_skill += 1
             return
         elif self.char == "nerd":
             # 使用者：速讀太弱 → 換成刪去法（下一題 2 選 1）。題目已經跳出來就不能按，也不能累積
             if g.dialog.active:
-                g.show_hint("題目已經出來了，要在翻書櫃之前先按 Q。", 2)
+                g.show_hint("題目已經出來了，要在翻書櫃之前先按 Q。", 2, level="info")
                 return
             if self.elim:
-                g.show_hint("刪去法已經準備好了，下一題會刪掉兩個錯的選項。", 2)
+                g.show_hint("刪去法已經準備好了，下一題會刪掉兩個錯的選項。", 2, level="info")
                 return
             self.elim = True
             g.play("page")
-            g.show_hint("刪去法準備好了！下一次翻考古題只要 2 秒，題目還會刪掉兩個錯的選項。", 2.5)
+            g.show_hint("刪去法準備好了！下一次翻考古題只要 2 秒，題目還會刪掉兩個錯的選項。", 2.5, level="good")
         elif self.char == "shy":
             if self.seat is not None or self.doing is not None:
-                g.show_hint("隱身要站著才能用（坐著、翻書時不行）。先按 E 站起來。", 2.5)
+                g.show_hint("隱身要站著才能用（坐著、翻書時不行）。先按 E 站起來。", 2.5, level="info")
                 return
             self.cloak = CLOAK
-            g.show_hint(f"社恐發作，存在感歸零……（{int(CLOAK)} 秒內抓人的看不到你）", 3)
+            g.show_hint(f"社恐發作，存在感歸零……（{int(CLOAK)} 秒內抓人的看不到你）", 3, level="good")
         elif self.char == "twin":
             if self.seat is not None or self.doing is not None or g.dialog.active or self.ride is not None:
-                g.show_hint("分身要站著才能用（坐著、翻書、答題時不行）。", 2.5)
+                g.show_hint("分身要站著才能用（坐著、翻書、答題時不行）。", 2.5, level="info")
                 return
             p = g.player.position
             dirs = self.clone_dirs()
@@ -1415,17 +1417,17 @@ class Versus:
             self.spawn_clones(self.floor, p.x, p.z, dirs, o)
             self.net.send({"t": "clones", "f": self.floor, "x": round(p.x, 2), "z": round(p.z, 2), "d": dirs, "o": o})
             g.play("sting", volume=0.3)
-            g.show_hint("分頭逃竄！兩個分身往兩邊衝了，你也快跑。", 2.5)
+            g.show_hint("分頭逃竄！兩個分身往兩邊衝了，你也快跑。", 2.5, level="good")
         elif self.char == "faker":
             # 使用者：假警報新手不懂時機 → 改成「栽贓」：先按好，下一次拿到考古題時通報報成別層
             if g.dialog.active:
-                g.show_hint("題目已經出來了，要在翻書櫃之前先按 Q。", 2)
+                g.show_hint("題目已經出來了，要在翻書櫃之前先按 Q。", 2, level="info")
                 return
             if self.frame:
-                g.show_hint("栽贓已經準備好了，下一次拿到考古題就會生效。", 2)
+                g.show_hint("栽贓已經準備好了，下一次拿到考古題就會生效。", 2, level="info")
                 return
             self.frame = True
-            g.show_hint("栽贓準備好了！下一次拿到考古題，抓人的會以為是在別層。", 2.5)
+            g.show_hint("栽贓準備好了！下一次拿到考古題，抓人的會以為是在別層。", 2.5, level="good")
         self.skill_cd = cd
         self.n_skill += 1
 
@@ -1436,18 +1438,18 @@ class Versus:
             self.dash -= dt
             if self.dash <= 0 and self.boost <= 0:     # 正在喝腎上腺素就不要蓋掉
                 self.boost = -DASH_TIRED
-                self.g.show_hint("呼……呼……衝太快，喘不過氣。", 2)
+                self.g.show_hint("呼……呼……衝太快，喘不過氣。", 2, level="info")
         if self.disguise > 0:
             self.disguise -= dt
             if self.disguise <= 0:
                 self.cur_outfit = self.outfit
                 self.net.send({"t": "outfit", "o": list(self.outfit)})
-                self.g.show_hint("外套脫掉了，換回原本的穿著。", 2)
+                self.g.show_hint("外套脫掉了，換回原本的穿著。", 2, level="info")
         self.speedread = max(0.0, self.speedread - dt)
         if self.cloak > 0:
             self.cloak -= dt
             if self.cloak <= 0:
-                self.g.show_hint("存在感回來了。", 1.5)
+                self.g.show_hint("存在感回來了。", 1.5, level="info")
         self.alarm_cd -= dt
         if self.my_lock:
             self.my_lock[1] -= dt
@@ -1459,7 +1461,7 @@ class Versus:
                 del self.locks[f]
         self.update_traps(dt)
         on = self.char is not None and self.started and not self.over
-        self.skill_text.enabled = self.skill_bg.enabled = on
+        self.skill_text.enabled = self.skill_bg.enabled = on and not self.hud.on
         if on:
             name, skill, _, _ = CHARS[self.role][self.char]
             wait = f"（{int(self.skill_cd) + 1} 秒）" if self.skill_cd > 0 else "（可用）"
@@ -1474,6 +1476,9 @@ class Versus:
 
     def input(self, key):
         """雙人模式自己處理的按鍵；回傳 True 表示吃掉了。"""
+        if key in ("tab", "tab up") and self.hud.on:      # 按住 Tab 看事件紀錄
+            self.hud.show_log(key == "tab")
+            return True
         if self.cctv is not None:
             if key in ("a", "left arrow"):
                 self.cctv = (self.cctv - 1) % len(self.cams)
@@ -1504,14 +1509,14 @@ class Versus:
                 d = "up" if key in ("w", "up arrow") else "down"
                 blocked = BLOCKED.get((self.floor, d))
                 if blocked:
-                    self.g.show_hint(blocked, 2)
+                    self.g.show_hint(blocked, 2, level="info")
                 else:
                     self.lift["dir"] = d
                 return True
             if key in ("e", "q"):
                 self.lift = None
                 self.skill_cd = 10
-                self.g.show_hint("不搭了，從運書電梯爬出來。（10 秒後才能再用）", 2)
+                self.g.show_hint("不搭了，從運書電梯爬出來。（10 秒後才能再用）", 2, level="info")
                 return True
         if key == "q":
             self.use_skill()
@@ -1532,7 +1537,7 @@ class Versus:
             if (Vec3(s["x"] - p.x, 0, s["z"] - p.z)).length() < 3:
                 self.lift = None
                 self.skill_cd = 10
-                self.g.show_hint("抓人的走過來了，電梯門關不起來！（10 秒後才能再用）", 2.5)
+                self.g.show_hint("抓人的走過來了，電梯門關不起來！（10 秒後才能再用）", 2.5, level="danger")
                 return
         lf["t"] -= dt
         if lf["t"] > 0:
@@ -1540,7 +1545,7 @@ class Versus:
         self.lift = None
         if not lf["dir"]:
             self.skill_cd = 10
-            self.g.show_hint("你沒選要上樓還是下樓，電梯沒動。（按 W 上樓、S 下樓）", 2.5)
+            self.g.show_hint("你沒選要上樓還是下樓，電梯沒動。（按 W 上樓、S 下樓）", 2.5, level="info")
             return
         i = FLOORS.index(self.floor) + (1 if lf["dir"] == "up" else -1)
         if not 0 <= i < len(FLOORS):
@@ -1553,7 +1558,7 @@ class Versus:
         cell = min(g.world.reach(), key=lambda c: (cell_pos(*c) - Vec3(old.x, 0, old.z)).length())
         g.player.position = cell_pos(*cell) + Vec3(0, 0.1, 0)
         g.flash_fade()
-        g.show_hint(f"叮！運書電梯到 {self.floor} 了。", 2)
+        g.show_hint(f"叮！運書電梯到 {self.floor} 了。", 2, level="minor")
         self.skill_cd = CHARS[self.role][self.char][3]
         self.n_skill += 1
 
@@ -1576,7 +1581,7 @@ class Versus:
             if a[0] <= 0:
                 self.alerts.remove(a)
                 if not self.over:
-                    g.show_hint(a[1], 4)
+                    g.show_hint(a[1], 4, level="report")
         if self.over:
             return
         dt = time.dt
@@ -1773,6 +1778,9 @@ class Versus:
 
     def update_hud(self):
         g = self.g
+        if self.hud.on:
+            self.update_new_hud()
+            return
         used = self.round - max(0.0, self.time_left)
         minutes = 18 * 60 + int(used / self.round * 240)
         left = max(0, int(self.time_left))
@@ -1803,6 +1811,72 @@ class Versus:
             g.goal_text.text = "目標：找出混在人群裡的抓人的，靠近按 E 盤查"
             g.look_text.text = "1F 監控室可以看全館；有人抓錯人會告訴你在哪層"
 
+    SKILL_ICON = {"senior": "scan", "athlete": "dash", "guard": "lock", "stalker": "trap", "dresser": "dress",
+                  "faker": "frame", "nerd": "elim", "shy": "cloak", "twin": "twin", "worker": "lift"}
+
+    def update_new_hud(self):
+        """躲貓貓的新介面（hud.py）：把這局的狀態整理好交給它畫。"""
+        g = self.g
+        for e in (g.hud_bg, g.clock_text, g.goal_text, g.look_text):
+            e.enabled = False
+        left = max(0, int(self.time_left))
+        n = len(self.done)
+        if self.role == "roommate":
+            note = "去 1F 閘門溜出去！" if n >= NEED else "驚嘆號那格書櫃按 E"
+            rows = [("考古題", n, NEED, "circle", note), ("對手抓錯", self.their, self.warn_limit, "cross", "")]
+            look = (f"你穿：{wear(self.outfit)}" if self.disguise <= 0 else "變裝中：抓人的認不出你") + "　E 坐下假裝讀書"
+            marks = {t["floor"]: ("done" if k in self.done else "todo") for k, t in enumerate(self.tasks)}
+            if n >= NEED:
+                marks = {f: v for f, v in marks.items() if v == "done"}
+        else:
+            k = self.warn_limit - self.warnings
+            rows = [("室友進度", n, NEED, "circle", "他要從 1F 溜走，快堵！" if n >= NEED else ""),
+                    ("抓錯", self.warnings, self.warn_limit, "cross", f"再錯 {k} 次就輸" if k == 1 else "")]
+            look = f"室友穿：{wear(self.outfit)}"
+            marks = {}
+        role = ROLE_NAME[self.role] + (f"　{CHARS[self.role][self.char][0]}" if self.char else "")
+        panel = dict(floor=self.floor, time=f"{left // 60}:{left % 60:02d}", secs_left=self.time_left, role=role,
+                     rows=rows, look=look)
+        slots = []
+        for i in range(2):
+            kind = self.inv[i] if i < len(self.inv) else None
+            if not kind:
+                slots.append((None, "", 0, "", False))
+                continue
+            wait = ASK_UNLOCK - (self.round - self.time_left) if kind == "ask" and self.started else 0
+            slots.append((kind, ITEM_NAME[kind], wait / ASK_UNLOCK if wait > 0 else 0,
+                          str(int(wait) + 1) if wait > 0 else "", wait <= 0 and self.started))
+        if self.char:
+            name, skill, _, cd = CHARS[self.role][self.char]
+            icon = self.SKILL_ICON.get(self.char, "scan")
+            if self.char == "stalker":
+                empty = self.charges <= 0
+                rest = TRAP_RECHARGE - self.charge_t
+                slots.append((icon, f"{skill} {self.charges}/{TRAP_MAX_CHARGE}", rest / TRAP_RECHARGE if empty else 0,
+                              str(int(rest) + 1) if empty else "", not empty and self.started))
+            else:
+                busy = self.skill_cd > 0
+                label = skill + ("（備好）" if self.elim or self.frame else "")
+                slots.append((icon, label, self.skill_cd / cd if busy and cd else 0,
+                              str(int(self.skill_cd) + 1) if busy else "", not busy and self.started))
+        else:
+            slots.append((None, "", 0, "", False))
+        status = None
+        for val, full, text, level in (
+                (self.stun, CLONE_STUN, "愣住了", "danger"),
+                (self.slip, 1.6, "摔倒了", "danger"),
+                (self.trap_slow, TRAP_SLOW_TIME, "踩到感應器：變慢", "danger"),
+                (self.blind, 1.3, "被書砸到", "danger"),
+                (-self.boost, DASH_TIRED, "喘氣：變慢", "report"),
+                (self.boost, DASH, "加速中", "good"),
+                (self.sprint, COVER_SPRINT, "衝刺中（沒聲音）", "good"),
+                (self.cloak, CLOAK, "隱身中", "good"),
+                (self.disguise, DISGUISE, "變裝中", "good")):
+            if val > 0:
+                status = (f"{text} {val:.1f} 秒", level, val / full)
+                break
+        self.hud.update(time.dt, panel, slots, self.floor, marks, status)
+
     # ---------- 收訊息 ----------
     def handle(self, m):
         t = m.get("t")
@@ -1827,12 +1901,12 @@ class Versus:
             self.their = m["n"]
             f = m.get("f")
             if self.role == "roommate":
-                g.show_hint(f"抓人的在 {f} 抓錯人了！（{self.their}/{self.warn_limit}）", 2.5)
+                g.show_hint(f"抓人的在 {f} 抓錯人了！（{self.their}/{self.warn_limit}）", 2.5, level="report")
             elif self.role == "librarian":
-                g.show_hint(f"{f} 有同學被騷擾！（抓人的抓錯 {self.their}/{self.warn_limit}）", 3)
+                g.show_hint(f"{f} 有同學被騷擾！（抓人的抓錯 {self.their}/{self.warn_limit}）", 3, level="report")
                 self.ping(f, Vec3(m.get("x", 0), 0, m.get("z", 0)))
             else:
-                g.show_hint(f"館員盤查錯人了。（{self.their}/{self.warn_limit}）", 2.5)
+                g.show_hint(f"館員盤查錯人了。（{self.their}/{self.warn_limit}）", 2.5, level="report")
         elif t == "fx":
             if m["k"] == "puddle":
                 self.add_puddle(m["id"], m.get("f", "1F"), m["x"], m["z"], mine=False)
@@ -1847,18 +1921,18 @@ class Versus:
                 self.cancel_ride("電梯被糾察隊長封鎖了，不來了！")
             self.net.send({"t": "lock_ans", "f": m["f"], "here": here})     # 關門警報：只回答在不在這層
             if here:
-                g.show_hint(f"喀嚓——{m['f']} 的樓梯、電梯被鎖住了（{m['s']} 秒）！糾察隊長知道你在這層，現在也不能翻考古題。", 4)
+                g.show_hint(f"喀嚓——{m['f']} 的樓梯、電梯被鎖住了（{m['s']} 秒）！糾察隊長知道你在這層，現在也不能翻考古題。", 4, level="danger")
         elif t == "lock_ans":
             if m.get("here"):
                 g.play("sting", volume=0.4)
-                g.show_hint(f"！{m['f']} 有人！室友就在這層，{LOCK_TIME} 秒內他跑不掉、也不能翻考古題。", 4)
+                g.show_hint(f"！{m['f']} 有人！室友就在這層，{LOCK_TIME} 秒內他跑不掉、也不能翻考古題。", 4, level="report")
             else:
                 full = CHARS["catcher"]["guard"][3]
                 self.skill_cd = min(self.skill_cd, full - full / 3)     # 使用者：退一半太多 → 退 1/3
-                g.show_hint(f"{m['f']} 沒人。封鎖空樓層，冷卻退 1/3。", 3)
+                g.show_hint(f"{m['f']} 沒人。封鎖空樓層，冷卻退 1/3。", 3, level="info")
         elif t == "lock_alarm":
             g.play("sting", volume=0.5)
-            g.show_hint(f"警鈴！有人想從 {m['f']} 的樓梯或電梯溜走！", 4)
+            g.show_hint(f"警鈴！有人想從 {m['f']} 的樓梯或電梯溜走！", 4, level="report")
         elif t == "trap":
             self.add_trap(m.get("id", 0), m["f"], m["x"], m["z"])
         elif t == "tripped":
@@ -1866,9 +1940,9 @@ class Versus:
             g.play("sting", volume=0.5)
             if m.get("full"):
                 self.outline = TRAP_OUTLINE
-                g.show_hint(f"感應器響了！室友在 {m['f']} 的埋伏點，輪廓亮 {int(TRAP_OUTLINE)} 秒，他也變慢了！", 4)
+                g.show_hint(f"感應器響了！室友在 {m['f']} 的埋伏點，輪廓亮 {int(TRAP_OUTLINE)} 秒，他也變慢了！", 4, level="report")
             else:
-                g.show_hint(f"感應器響了！有人經過 {m['f']} 的埋伏點……", 4)
+                g.show_hint(f"感應器響了！有人經過 {m['f']} 的埋伏點……", 4, level="report")
             self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 6)
         elif t == "probe":           # 抓人的（學長）探查：回傳自己在哪層、大概哪裡
             p = g.player.position
@@ -1876,9 +1950,9 @@ class Versus:
             self.net.send({"t": "probed", "f": self.floor,
                            "x": round(p.x + r.uniform(-PROBE_FUZZ, PROBE_FUZZ), 1),
                            "z": round(p.z + r.uniform(-PROBE_FUZZ, PROBE_FUZZ), 1)})
-            g.show_hint("你覺得背後有人在打量你……", 2)
+            g.show_hint("你覺得背後有人在打量你……", 2, level="danger")
         elif t == "probed":
-            g.show_hint(f"探查：室友現在在 {m['f']}！（到那層看小地圖的驚嘆號）", 3)
+            g.show_hint(f"探查：室友現在在 {m['f']}！（到那層看小地圖的驚嘆號）", 3, level="report")
             self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 3)
         elif t == "task":
             k = m["i"]
@@ -1887,7 +1961,7 @@ class Versus:
             if 0 <= k < len(self.tasks):
                 tk = self.tasks[m.get("as", k)]          # 栽贓：通報報成別層
                 if m.get("n", 0) >= NEED:
-                    g.show_hint("室友的偷卷任務全做完了！他要從 1F 閘門溜出去，快去堵他！", 5)
+                    g.show_hint("室友的偷卷任務全做完了！他要從 1F 閘門溜出去，快去堵他！", 5, level="danger")
                     self.ping("1F", cell_pos(*self.exit_spot()), 10)     # 平衡：原本 30 秒，抓人的守門就贏
                 else:     # 不說進度：栽贓才騙得到人；晚幾秒、只說哪一層，不在小地圖標位置
                     self.alerts.append([ALERT_DELAY, f"有人在 {tk['floor']} 翻到了{tk['label']}！"])
@@ -1895,7 +1969,7 @@ class Versus:
             self.blind = 1.3
             self.doing = None
             g.play("thud")
-            g.show_hint("一本書砸在你臉上！", 1.5)
+            g.show_hint("一本書砸在你臉上！", 1.5, level="danger")
         elif t == "pick":
             f = m.get("f", "1F")
             if 0 <= m["i"] < len(self.pickups.get(f, [])):
@@ -1914,16 +1988,16 @@ class Versus:
             self.net.send({"t": "seen", "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
         elif t == "seen":
             f = m.get("f", "1F")
-            g.show_hint(f"同學：「抓人的現在就在 {f} 這裡！」（小地圖驚嘆號，{int(COVER_SEEN)} 秒）", COVER_SEEN)
+            g.show_hint(f"同學：「抓人的現在就在 {f} 這裡！」（小地圖驚嘆號，{int(COVER_SEEN)} 秒）", COVER_SEEN, level="report")
             self.ping(f, Vec3(m["x"], 0, m["z"]), COVER_SEEN)
         elif t == "near":
             f = m.get("f", "1F")
-            g.show_hint(f"館員：「穿這樣的同學？好像在 {f} 那一帶。」（到 {f} 看小地圖上的驚嘆號）", 5)
+            g.show_hint(f"館員：「穿這樣的同學？好像在 {f} 那一帶。」（到 {f} 看小地圖上的驚嘆號）", 5, level="report")
             self.ping(f, Vec3(m["x"], 0, m["z"]), 20)
         elif t == "toilet":
             if self.cctv is not None:
                 f = m.get("f", "1F")
-                g.show_hint(f"（監視器）有人走進 {f} 的廁所了……", 3)
+                g.show_hint(f"（監視器）有人走進 {f} 的廁所了……", 3, level="report")
                 if f in self.toilets:
                     self.ping(f, cell_pos(*self.toilets[f]["cell"]), 6)
         elif t == "clones":         # 對方（影分身）開技：這台也變出兩個分身，照同樣的方向跑
@@ -1932,7 +2006,7 @@ class Versus:
             for c in self.clones:
                 self.puff(c["f"], c["n"].root.position)
             self.clear_clones()
-            self.g.show_hint("抓人的撲向分身，愣住了！快走。", 2)
+            self.g.show_hint("抓人的撲向分身，愣住了！快走。", 2, level="good")
         elif t == "outfit":
             if self.avatar is not None and self.avatar is not g.librarian:
                 dress_outfit(self.avatar, tuple(m["o"]))
@@ -1970,6 +2044,7 @@ class Versus:
         self.task_bg.enabled = self.task_bar.enabled = self.task_text.enabled = False
         g.bang.enabled = False
         self.skill_text.enabled = self.skill_bg.enabled = False
+        self.hud.show(False)
         g.cleared = True
         g.player.speed = 0
         g.player.camera_pivot.rotation_z = 0
@@ -2117,6 +2192,9 @@ class Versus:
             e.enabled = False
         for bg, t in self.slots:
             bg.enabled = t.enabled = False
+        self.hud.show(False)
+        for e in (g.clock_text, g.goal_text, g.look_text):
+            e.enabled = True
         g.player.camera_pivot.rotation_z = 0
         g.minimap.mark(None)
         g.librarian.root.enabled = True
