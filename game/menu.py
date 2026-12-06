@@ -1,6 +1,7 @@
-"""開始大廳：標題、難度選擇、故事介紹、操作說明。
+"""開始畫面：標題 → 主選單 → 選難度／雙人連線／說明（分頁）／設定，還有載入畫面。
 
 背景是真的遊戲場景：鏡頭在 1F 大廳裡慢慢晃，遠處站著巡館的館員。
+介面用 PIL 畫成整張圖疊上去（字清楚、樣式跟示意圖一樣）。
 """
 import math
 
@@ -8,11 +9,14 @@ from ursina import Button, Entity, Slider, Text, camera, color, time, window
 
 DIFFICULTIES = {
     "簡單": dict(help_after=60, speed=1.6, seconds=300, sight=9, flee=4.6, hits=18, fight_time=7.0,
-               desc="館員走得慢、看不遠，一天有 5 分鐘。\n室友逃得慢，一下就打趴。"),
+               desc="館員走得慢、看不遠，一天有 5 分鐘。\n室友逃得慢，一下就打趴。",
+               points=["館員走得慢、看不遠", "一天有 5 分鐘", "卡住 60 秒就給提示", "室友一下就打趴"]),
     "普通": dict(help_after=90, speed=2.0, seconds=240, sight=12, flee=5.2, hits=25, fight_time=7.0,
-               desc="原本設計的體驗。\n一天 4 分鐘（18:00–22:00）。"),
+               desc="原本設計的體驗。\n一天 4 分鐘（18:00–22:00）。",
+               points=["推薦第一次玩", "一天 4 分鐘", "卡住 90 秒給提示", "館員正常巡邏"]),
     "困難": dict(help_after=120, speed=2.6, seconds=180, sight=15, flee=5.8, hits=32, fight_time=6.5,
-               desc="館員眼睛很利，室友跑很快。\n手要按得夠快。"),
+               desc="館員眼睛很利，室友跑很快。\n手要按得夠快。",
+               points=["館員眼睛很利", "一天只有 3 分鐘", "卡住 120 秒才給提示", "室友跑很快"]),
 }
 
 STORY = """期中考週。你和室友立下「擺爛聯盟」：這次期中考，誰都不准讀書。
@@ -50,7 +54,7 @@ C　　　　躲到旁邊的桌子底下／出來
 E　　　　互動、上下樓、抓室友、痛扁（狂按）
 M　　　　小地圖：小 → 放大 → 關
 Enter／X　關掉中間的紙條、筆記
-- / =　　 背景音樂音量（大廳左下也能調）
+- / =　　 背景音樂音量（主選單「設定」也能調）
 ESC　　　暫停（繼續／音樂音量／走路鏡頭晃動開關／回大廳）
 
 小提示
@@ -75,108 +79,785 @@ def _button(parent, text, y, on_click, x=0.34, width=0.36):
     return b
 
 
+# ---------- 全畫面 PIL 介面 ----------
+YEL = (255, 206, 64)
+RED = (232, 70, 60)
+BLU = (90, 160, 255)
+GRY = (165, 170, 185)
+WHITE = (238, 238, 242)
+INK = (14, 16, 24)
+
+
+class Painter:
+    """在一張透明圖上畫介面。座標一律用「高 720」的基準，實際依視窗大小放大，字才不會糊。"""
+
+    def __init__(self, font_path, aspect, k):
+        from PIL import Image, ImageDraw
+        self.font_path, self.k = font_path, k
+        self.H = 720
+        self.W = int(round(720 * aspect))
+        self.img = Image.new("RGBA", (int(self.W * k), int(self.H * k)), (0, 0, 0, 0))
+        self.d = ImageDraw.Draw(self.img)
+        self.fonts = {}
+
+    def f(self, n):
+        from textures import _font
+        key = int(n * self.k)
+        if key not in self.fonts:
+            self.fonts[key] = _font(self.font_path, key)
+        return self.fonts[key]
+
+    def _b(self, box):
+        return [v * self.k for v in box]
+
+    def layer(self, fn):
+        """半透明的東西畫在另一層再疊上去（直接畫會蓋掉底下的透明度）。"""
+        from PIL import Image, ImageDraw
+        lay = Image.new("RGBA", self.img.size, (0, 0, 0, 0))
+        fn(ImageDraw.Draw(lay))
+        self.img.alpha_composite(lay)
+        self.d = ImageDraw.Draw(self.img)
+
+    def panel(self, box, a=200, r=16, col=INK, outline=None, width=2):
+        def go(d):
+            d.rounded_rectangle(self._b(box), r * self.k, fill=col + (a,),
+                                outline=(outline or (255, 255, 255, 40)), width=max(1, int(width * self.k)))
+        self.layer(go)
+
+    def rrect(self, box, r, fill=None, outline=None, width=1):
+        self.d.rounded_rectangle(self._b(box), r * self.k, fill=fill, outline=outline,
+                                 width=max(1, int(width * self.k)))
+
+    def ellipse(self, box, fill):
+        self.d.ellipse(self._b(box), fill=fill)
+
+    def poly(self, pts, fill):
+        self.d.polygon([(x * self.k, y * self.k) for x, y in pts], fill=fill)
+
+    def text(self, xy, s, n, fill=WHITE, anchor="la", stroke=0, sc=(0, 0, 0)):
+        self.d.text((xy[0] * self.k, xy[1] * self.k), s, font=self.f(n), fill=fill, anchor=anchor,
+                    stroke_width=int(stroke * self.k), stroke_fill=sc)
+
+    def tw(self, s, n):
+        return self.d.textlength(s, font=self.f(n)) / self.k
+
+    def wrap(self, s, n, width):
+        out, cur = [], ""
+        for ch in s:
+            if self.tw(cur + ch, n) > width and cur and ch not in "，。、！？）」…；：":
+                out.append(cur)
+                cur = "　" + ch if cur.startswith("　") else ch
+            else:
+                cur += ch
+        out.append(cur)
+        return out
+
+    def title(self, xy, n, anchor="la"):
+        x, y = xy
+        self.text((x + n * 0.05, y + n * 0.07), "痛扁偷卷室友", n, fill=(0, 0, 0, 200), anchor=anchor, stroke=4)
+        self.text((x, y), "痛扁偷卷室友", n, fill=(255, 236, 200), anchor=anchor, stroke=max(2, n // 28),
+                  sc=(150, 30, 30))
+
+    def chip(self, box, s, n, col, fg=INK):
+        self.rrect(box, (box[3] - box[1]) / 2, fill=col)
+        self.text(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), s, n, fill=fg, anchor="mm")
+
+    def shade(self, left=0, dim=110, vignette=True, bottom=0):
+        """壓暗背景：整體一層暖暗色、四周暗角，left>0 時左邊再加一段漸層。"""
+        from PIL import Image, ImageDraw, ImageFilter
+        w, h = self.img.size
+        lay = Image.new("RGBA", (w, h), (24, 14, 30, dim))
+        if vignette:
+            m = Image.new("L", (w // 8, h // 8), 0)
+            md = ImageDraw.Draw(m)
+            md.ellipse([-w // 40, -h // 30, w // 8 + w // 40, h // 8 + h // 30], fill=255)
+            m = m.filter(ImageFilter.GaussianBlur(w // 70)).resize((w, h))
+            dark = Image.new("RGBA", (w, h), (0, 0, 0, 200))
+            dark.putalpha(m.point(lambda v: int((255 - v) * 0.8)))
+            lay.alpha_composite(dark)
+        if left:
+            g = Image.new("L", (256, 1))
+            g.putdata([int(225 * max(0.0, 1 - x / 255) ** 0.8) for x in range(256)])
+            g = g.resize((int(left * self.k), h))
+            band = Image.new("RGBA", g.size, (8, 8, 14, 0))
+            band.putalpha(g)
+            lay.alpha_composite(band, (0, 0))
+        if bottom:
+            g = Image.new("L", (1, 256))
+            g.putdata([int(240 * min(1.0, y / 200)) for y in range(256)])
+            g = g.resize((w, int(bottom * self.k)))
+            band = Image.new("RGBA", g.size, (5, 5, 10, 0))
+            band.putalpha(g)
+            lay.alpha_composite(band, (0, h - g.size[1]))
+        self.img.alpha_composite(lay)
+        self.d = ImageDraw.Draw(self.img)
+
+
+def loading_image(font_path, aspect, photo, head, tip, frac, note=""):
+    """載入畫面：一張遊戲裡的截圖當背景，下面是樓層名稱、小提示、進度條。"""
+    from PIL import Image
+    p = Painter(font_path, aspect, 1.0)
+    try:
+        bg = Image.open(photo).convert("RGBA")
+        bw, bh = bg.size
+        s = max(p.W / bw, p.H / bh)
+        bg = bg.resize((int(bw * s) + 1, int(bh * s) + 1))
+        bg = bg.crop(((bg.width - p.W) // 2, (bg.height - p.H) // 2, (bg.width - p.W) // 2 + p.W,
+                      (bg.height - p.H) // 2 + p.H))
+        p.img.paste(bg, (0, 0))
+    except Exception:
+        p.img.paste((20, 18, 28, 255), (0, 0, p.W, p.H))
+    p.shade(dim=70, bottom=300)
+    p.title((60, 46), 40)
+    p.text((80, 540), head, 34, fill=(255, 236, 200), stroke=1)
+    p.text((80, 592), "小提示：" + tip, 22)
+    p.rrect((80, 640, p.W - 80, 650), 5, fill=(70, 70, 80))
+    if frac > 0:
+        p.rrect((80, 640, 80 + (p.W - 160) * min(1.0, frac), 650), 5, fill=YEL)
+    p.text((p.W - 80, 630), note or f"載入中 {int(frac * 100)}%", 20, fill=GRY, anchor="rd")
+    return p.img
+
+
+TIPS = [
+    "坐著看書的人不會注意你，但館員會。",
+    "跑步會讓左下角的聲音條變滿，館員就會走過來。",
+    "按 Ctrl 躡手躡腳地走，一點聲音都沒有。",
+    "卡住太久，畫面上方的黃色箭頭會指出下一步。",
+    "頭上有「？」的同學可以問話。",
+    "室友抬頭張望時會看到你，低頭讀書時只聽得到跑步聲。",
+    "按 C 可以躲到旁邊的桌子底下。",
+    "M 可以放大小地圖，看清楚每一區的名字。",
+    "線索和讀過的書隔天都還記得。",
+]
+
+MAIN_ITEMS = [
+    ("單人模式", "找出偷卷的室友，在 22:00 閉館前抓到他。"),
+    ("雙人連線", "兩台電腦連同一個網路：躲貓貓或巡館。"),
+    ("說明", "怎麼過關、故事、操作。"),
+    ("設定", "音量、滑鼠靈敏度、鏡頭晃動、全螢幕。"),
+    ("離開", "下次見。記得還書。"),
+]
+HELP_TABS = ["怎麼過關", "故事", "操作"]
+
+
 class Lobby:
-    def __init__(self, on_start, on_quit, aim_camera, music=0.5, on_music=None):
-        self.on_start = on_start
+    """開始畫面：標題 → 主選單 → 選難度／雙人連線／說明／設定。
+
+    每個畫面都用 PIL 畫成一整張透明圖疊在 3D 背景上（1F 大廳慢慢晃的鏡頭）；
+    滑鼠用圖上的矩形判斷點到哪裡，鍵盤用方向鍵＋Enter。"""
+
+    def __init__(self, on_start, on_quit, aim_camera, music=0.5, on_music=None, font_path=None):
+        from ursina import Texture
+        self.on_start, self.on_quit = on_start, on_quit
         self.aim_camera = aim_camera      # 背景鏡頭由遊戲決定要擺在哪
+        self.on_music = on_music
+        self.font_path = font_path
+        self.game = None                  # main 建好之後掛上來（設定頁要改遊戲裡的東西）
+        self.duo = None                   # 雙人連線（versus.DuoPanel）
         self.difficulty = "普通"
         self.t = 0.0
+        self.screen = "title"
+        self.sel = {"main": 0, "diff": 1, "settings": 0, "duo_mode": 0, "duo_room": 0}
+        self.tab = 0
+        self.hits = []
+        self.dirty = True
+        self.last_mouse = None
+        self.drag = None
+        self.fade_t = 0.0
         self.root = Entity(parent=camera.ui, z=-0.5)
-        # 左邊一欄貼著畫面左緣排，右邊說明面板貼著右緣：Mac 的 16:10 螢幕比較窄也不會被切掉
-        self.col = Entity(parent=self.root)
-        # 左半邊壓暗，字比較清楚
-        Entity(parent=self.col, model="quad", position=(0.34, 0), scale=(0.9, 1.2),
-               color=color.rgba32(0, 0, 0, 170), z=0.1)
-        Text(parent=self.col, text="痛扁偷卷室友", position=(0.34, 0.36), origin=(0, 0), scale=2.3,
-             color=color.rgb32(225, 218, 200))
-        Text(parent=self.col, text="NTHU Library · Catch the Secret Studier", position=(0.34, 0.285), origin=(0, 0),
-             scale=1.0, color=color.rgb32(150, 145, 135))
-        Text(parent=self.col, text="說好一起擺爛，結果你偷卷？", position=(0.34, 0.235), origin=(0, 0),
-             scale=0.9, color=ACCENT)
-
-        self.duo = None      # 雙人連線面板（versus.DuoPanel），main 建好遊戲之後才掛上來
-        _button(self.col, "單人模式", 0.165, self.start)
-        _button(self.col, "雙人連線", 0.09, lambda: self.duo and self.duo.open())
-        Text(parent=self.col, text="難度（單人）", position=(0.16, 0.035), scale=0.9, color=color.light_gray)
-        self.diff_buttons = {}
-        for i, name in enumerate(DIFFICULTIES):
-            self.diff_buttons[name] = _button(self.col, name, -0.02, lambda n=name: self.pick(n),
-                                              x=0.22 + i * 0.12, width=0.11)
-        self.diff_desc = Text(parent=self.col, position=(0.16, -0.07), scale=0.75,
-                              color=color.rgb32(180, 175, 165))
-        _button(self.col, "怎麼過關", -0.155, lambda: self.show_panel("怎麼過關", GOAL))
-        _button(self.col, "故事介紹", -0.225, lambda: self.show_panel("故事", STORY))
-        _button(self.col, "操作說明", -0.295, lambda: self.show_panel("操作", CONTROLS))
-        _button(self.col, "離開", -0.365, on_quit)
-        # 背景音樂音量（使用者要求）：0–100，拖了馬上生效，下次開遊戲會記得
-        Text(parent=self.col, text="音樂", position=(0.16, -0.41), scale=0.9, color=color.light_gray)
-        self.music = Slider(min=0, max=100, default=int(round(music * 100)), step=5, dynamic=True,
-                            parent=self.col, position=(0.235, -0.42), scale=0.5)
-        self.music.knob.color = ACCENT
-        self.music.on_value_changed = lambda: on_music and on_music(self.music.value / 100)
-        Text(parent=self.col, text="清大程設 Final Project 原型", position=(0.34, -0.47), origin=(0, 0),
-             scale=0.7, color=color.rgb32(90, 88, 84))
-
-        self.panel = Entity(parent=camera.ui, z=-0.6, enabled=False)
-        Entity(parent=self.panel, model="quad", scale=(0.95, 0.82), position=(0, 0),
-               color=color.rgba32(12, 12, 14, 220))
-        self.panel_title = Text(parent=self.panel, position=(-0.42, 0.35), scale=1.6, color=ACCENT)
-        self.panel_text = Text(parent=self.panel, position=(-0.42, 0.27), scale=0.85,
-                               color=color.rgb32(220, 214, 200), line_height=1.3)
-        _button(self.panel, "返回", -0.34, self.hide_panel, x=0, width=0.2)
-        self.pick(self.difficulty)
+        self.canvas = Entity(parent=self.root, model="quad", z=0)
+        self.fader = Entity(parent=self.root, model="quad", z=-0.05, scale=(4, 2), color=color.rgba32(0, 0, 0, 0))
+        # 閃爍的「按任意鍵開始」、等待房間的轉圈：自己一個小貼圖，不用整張重畫
+        self.blink = Entity(parent=self.root, model="quad", z=-0.02, enabled=False)
+        self.spinner = Entity(parent=self.root, model="quad", z=-0.02, enabled=False)
+        self.blink.texture = Texture(self._chip_img("按任意鍵開始", 30), filtering="bilinear")
+        self.spinner.texture = Texture(self._spinner_img(), filtering="bilinear")
+        self.Texture = Texture
         self.driver = Entity(update=self.update)
 
-    def layout(self):
-        """依螢幕寬高比擺放左欄和說明面板。"""
-        half = window.aspect_ratio / 2
-        self.col.x = -half
-        left, right = -half + 0.57, half - 0.03     # 面板可以用的範圍：按鈕右邊到畫面右緣
-        s = min(1.0, (right - left) / 0.95)
-        self.panel.scale = s
-        self.panel.x = right - 0.475 * s
+    # ---------- 小貼圖 ----------
+    def _chip_img(self, s, n):
+        p = Painter(self.font_path, 340 / 720, 2.0)
+        p.panel((4, 4, 336, 56), a=130, r=26)
+        p.text((170, 30), s, n, fill=YEL, anchor="mm")
+        return p.img.crop((0, 0, int(340 * 2), int(60 * 2)))
 
+    def _spinner_img(self):
+        from PIL import Image, ImageDraw
+        img = Image.new("RGBA", (160, 160), (0, 0, 0, 0))
+        d = ImageDraw.Draw(img)
+        for k in range(12):
+            a = k / 12 * 2 * math.pi
+            cx, cy = 80 + math.cos(a) * 56, 80 + math.sin(a) * 56
+            v = 60 + 195 * k / 11
+            d.ellipse((cx - 10, cy - 10, cx + 10, cy + 10), fill=(255, 206, 64, int(v)))
+        return img
+
+    # ---------- 設定 ----------
     @property
     def settings(self):
         return DIFFICULTIES[self.difficulty]
 
-    def pick(self, name):
-        self.difficulty = name
-        for n, b in self.diff_buttons.items():
-            b.color = ACCENT if n == name else IDLE
-        self.diff_desc.text = DIFFICULTIES[name]["desc"]
+    def setting_rows(self):
+        g = self.game
+        rows = [("音樂音量", "slider", (g.bgm_volume if g else 0.5)),
+                ("音效音量", "slider", (g.sfx_volume if g else 1.0)),
+                ("滑鼠靈敏度", "slider", (g.mouse_sens if g else 0.5)),
+                ("走路鏡頭晃動", "toggle", bool(g and g.head_bob)),
+                ("全螢幕", "toggle", bool(window.fullscreen)),
+                ("顯示提示箭頭", "toggle", bool(g is None or g.show_guide))]
+        return rows
 
-    def show_panel(self, title, text):
-        self.panel_title.text = title
-        self.panel_text.text = text
-        self.panel.enabled = True
-        if self.duo:
-            self.duo.cancel()
+    def set_row(self, i, value):
+        g = self.game
+        name = self.setting_rows()[i][0]
+        if name == "音樂音量":
+            if self.on_music:
+                self.on_music(value)
+        elif g and name == "音效音量":
+            g.set_sfx_volume(value)
+        elif g and name == "滑鼠靈敏度":
+            g.set_mouse_sens(value)
+        elif g and name == "走路鏡頭晃動":
+            g.set_head_bob(value)
+        elif name == "全螢幕":
+            if g:
+                g.set_fullscreen(value)
+            else:
+                window.fullscreen = value
+        elif g and name == "顯示提示箭頭":
+            g.set_show_guide(value)
+        self.dirty = True
 
-    def hide_panel(self):
-        self.panel.enabled = False
-        if self.duo:
-            self.duo.cancel()
+    def nudge(self, i, step):
+        kind, v = self.setting_rows()[i][1:]
+        if kind == "slider":
+            self.set_row(i, max(0.0, min(1.0, round(v + 0.05 * step, 2))))
+        else:
+            self.set_row(i, not v)
+
+    # ---------- 換畫面 ----------
+    def go(self, screen, sound=True):
+        if screen != self.screen:
+            self.fade_t = 0.22
+        self.screen = screen
+        self.dirty = True
+        self.drag = None
+        if sound:
+            self.sound("click")
+
+    def sound(self, name):
+        if self.game:
+            self.game.play(name)
 
     def start(self):
         self.hide()
         self.on_start(self.settings, self.difficulty)
 
-    def show(self):
+    def show(self, screen=None):
         self.root.enabled = True
         self.driver.enabled = True
         self.t = 0.0
-        self.show_panel("怎麼過關", GOAL)   # 一進大廳就先看到目標
+        if screen:
+            self.screen = screen
+        elif self.screen not in ("title",):
+            self.screen = "main"
+        self.dirty = True
 
     def hide(self):
         self.root.enabled = False
-        self.panel.enabled = False
-        if self.duo:
-            self.duo.root.enabled = False
         self.driver.enabled = False
 
+    # 舊的介面（面板）已經拿掉；留著名字，別的地方呼叫也不會出錯
+    def hide_panel(self):
+        pass
+
+    # ---------- 畫 ----------
+    def render(self):
+        self.hits = []
+        aspect = window.aspect_ratio
+        k = max(1.0, min(2.0, (window.size[1] if window.size else 720) / 720))
+        p = Painter(self.font_path, aspect, k)
+        self.W = p.W
+        getattr(self, "draw_" + self.screen)(p)
+        self.canvas.texture = self.Texture(p.img, filtering="bilinear")
+        self.canvas.scale = (aspect, 1)
+        self.dirty = False
+
+    def hit(self, box, fn, key=None):
+        self.hits.append((box, fn, key))
+
+    def to_ui(self, x, y):
+        return ((x - self.W / 2) / 720, (360 - y) / 720)
+
+    def draw_title(self, p):
+        p.shade(dim=150)
+        p.text((p.W / 2, 170), "清大總圖・閉館前", 30, fill=(255, 220, 170), anchor="mm", stroke=2)
+        p.title((p.W / 2, 290), 120, "mm")
+        p.text((p.W / 2, 405), "說好一起擺爛，結果你偷卷？", 34, anchor="mm", stroke=2)
+        p.text((p.W - 30, 700), "清大程設 Final Project・第 17 組", 18, fill=GRY, anchor="rd")
+        self.hit((0, 0, p.W, p.H), lambda: self.go("main"))
+        bx, by = self.to_ui(p.W / 2, 586)
+        self.blink.position = (bx, by)
+        self.blink.scale = (340 / 720, 60 / 720)
+
+    def draw_main(self, p):
+        p.shade(left=620, dim=105)
+        p.title((70, 70), 70)
+        p.text((76, 168), "說好一起擺爛，結果你偷卷？", 22, fill=(230, 210, 190))
+        sel = self.sel["main"]
+        for i, (name, _) in enumerate(MAIN_ITEMS):
+            y = 250 + i * 62
+            if i == sel:
+                p.rrect((76, y + 6, 84, y + 42), 2, fill=YEL)
+                p.text((110, y), name, 38, fill=YEL, stroke=1, sc=(60, 40, 0))
+            else:
+                p.text((100, y + 2), name, 34, fill=(225, 225, 230))
+            self.hit((70, y - 6, 420, y + 52), lambda i=i: self.activate_main(i), ("main", i))
+        p.text((100, 640), "↑↓ 選擇　Enter 確定　滑鼠也可以", 18, fill=GRY)
+        name, desc = MAIN_ITEMS[sel]
+        x0 = p.W - 450
+        p.panel((x0, 540, p.W - 50, 660), a=160)
+        p.text((x0 + 22, 556), name, 26, fill=YEL)
+        for j, ln in enumerate(p.wrap(desc, 20, 360)[:2]):
+            p.text((x0 + 22, 598 + j * 28), ln, 20)
+
+    def draw_diff(self, p):
+        p.shade(dim=150)
+        p.title((48, 30), 34)
+        p.text((p.W / 2, 120), "選擇難度", 44, anchor="mm", stroke=1)
+        names = list(DIFFICULTIES)
+        cols = [(90, 190, 120), YEL, RED]
+        gap, cw = 30, 320
+        x0 = (p.W - (3 * cw + 2 * gap)) / 2
+        for i, n in enumerate(names):
+            x = x0 + i * (cw + gap)
+            sel = i == self.sel["diff"]
+            p.panel((x, 200, x + cw, 560), a=210 if sel else 150, r=18,
+                    outline=cols[i] + (255,) if sel else None, width=4 if sel else 1)
+            p.rrect((x + 30, 240, x + 90, 246), 2, fill=cols[i])
+            p.text((x + 30, 262), n, 48, fill=cols[i] if sel else WHITE)
+            for k, s in enumerate(DIFFICULTIES[n]["points"]):
+                p.text((x + 30, 360 + k * 44), "・" + s, 22)
+            self.hit((x, 200, x + cw, 560), lambda i=i: self.pick_diff(i), ("diff", i))
+        p.text((p.W / 2, 630), "← → 選擇　　Enter 開始　　Esc 返回", 22, fill=GRY, anchor="mm")
+
+    def draw_help(self, p):
+        p.shade(dim=150)
+        p.title((48, 30), 34)
+        x0, x1 = 80, p.W - 80
+        p.panel((x0, 90, x1, 670), a=220)
+        for i, t in enumerate(HELP_TABS):
+            x = x0 + 40 + i * 190
+            if i == self.tab:
+                p.rrect((x - 14, 108, x + 150, 156), 10, fill=YEL)
+                p.text((x + 68, 132), t, 26, fill=INK, anchor="mm")
+            else:
+                p.text((x + 68, 132), t, 26, fill=(200, 200, 210), anchor="mm")
+            self.hit((x - 14, 108, x + 150, 156), lambda i=i: self.set_tab(i), ("tab", i))
+        p.rrect((x0 + 30, 170, x1 - 30, 171), 0, fill=(255, 255, 255, 60))
+        if self.tab == 2:
+            self.draw_controls(p, x0, x1)
+            p.text((x1 - 30, 650), "← → 切換分頁　Esc 返回", 18, fill=GRY, anchor="rm")
+            return
+        text = [GOAL, STORY, CONTROLS][self.tab]
+        n, lh = (20, 30) if self.tab != 1 else (23, 36)
+        lines = []
+        for ln in text.split("\n"):
+            lines += p.wrap(ln, n, (x1 - x0 - 120) if self.tab == 1 else (x1 - x0) / 2 - 60) \
+                if self.tab != 0 else p.wrap(ln, n, x1 - x0 - 100)
+        top, bottom = 190, 625
+        per = int((bottom - top) // lh)
+        two = len(lines) > per
+        colw = (x1 - x0 - 80) / 2
+        for j, ln in enumerate(lines):
+            c, r = (j // per, j % per) if two else (0, j)
+            head = ln and not ln.startswith(("　", "·", " ")) and (len(ln) < 14 or ln.startswith(("第", "隱藏")))
+            col = YEL if head and self.tab != 1 else WHITE
+            p.text((x0 + 50 + c * colw, top + r * lh), ln, n, fill=col)
+        p.text((x1 - 30, 650), "← → 切換分頁　Esc 返回", 18, fill=GRY, anchor="rm")
+
+    def draw_controls(self, p, x0, x1):
+        """操作頁：左邊按鍵表（按鍵黃色、說明白色），右邊小提示。"""
+        keys, tips = CONTROLS.split("\n\n小提示\n")
+        mid = x0 + (x1 - x0) * 0.52
+        y = 192
+        for ln in keys.split("\n"):
+            k, _, desc = ln.strip().partition("　")
+            desc = desc.strip("　 ")
+            p.text((x0 + 50, y), k.strip(), 20, fill=YEL)
+            for j, part in enumerate(p.wrap(desc, 20, mid - x0 - 230)):
+                p.text((x0 + 190, y), part, 20)
+                y += 29
+            y += 3
+        p.text((mid, 192), "小提示", 22, fill=YEL)
+        y = 232
+        for ln in tips.split("\n"):
+            for j, part in enumerate(p.wrap(ln.lstrip("· "), 19, x1 - mid - 70)):
+                p.text((mid + (0 if j == 0 else 18), y), ("・" if j == 0 else "") + part, 19)
+                y += 28
+            y += 6
+
+    def draw_settings(self, p):
+        p.shade(dim=150)
+        p.title((48, 30), 34)
+        x0, x1 = p.W / 2 - 400, p.W / 2 + 400
+        p.panel((x0, 100, x1, 640), a=220)
+        p.text((p.W / 2, 145), "設定", 40, anchor="mm")
+        for i, (name, kind, v) in enumerate(self.setting_rows()):
+            y = 215 + i * 66
+            sel = i == self.sel["settings"]
+            if sel:
+                p.panel((x0 + 30, y - 14, x1 - 30, y + 40), a=40, r=10, col=(255, 255, 255), outline=(0, 0, 0, 0))
+            p.text((x0 + 60, y), name, 26, fill=YEL if sel else WHITE)
+            if kind == "slider":
+                sx0, sx1 = x0 + 380, x0 + 680
+                p.rrect((sx0, y + 10, sx1, y + 18), 4, fill=(90, 90, 100))
+                p.rrect((sx0, y + 10, sx0 + (sx1 - sx0) * v, y + 18), 4, fill=YEL)
+                cx = sx0 + (sx1 - sx0) * v
+                p.ellipse((cx - 11, y + 3, cx + 11, y + 25), fill=(255, 255, 255))
+                p.text((x1 - 60, y + 14), f"{int(round(v * 100))}", 22, anchor="rm")
+                self.hit((sx0 - 14, y - 10, sx1 + 14, y + 38), lambda i=i, a=sx0, b=sx1: self.start_drag(i, a, b),
+                         ("settings", i))
+                self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))
+            else:
+                bx = x1 - 140
+                p.rrect((bx, y + 1, bx + 80, y + 29), 14, fill=(80, 190, 110) if v else (90, 90, 100))
+                cx = bx + 66 if v else bx + 14
+                p.ellipse((cx - 11, y + 4, cx + 11, y + 26), fill=(255, 255, 255))
+                p.text((bx - 14, y + 14), "開" if v else "關", 22, fill=GRY, anchor="rm")
+                self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda i=i: self.nudge(i, 1), ("settings", i))
+        p.text((p.W / 2, 608), "↑↓ 選擇　← → 調整　Esc 返回（自動儲存）", 20, fill=GRY, anchor="mm")
+
+    # ---------- 雙人連線 ----------
+    def draw_duo_mode(self, p):
+        from versus import MODES, ROLE_NAME, ROUND
+        p.shade(dim=150)
+        p.title((48, 30), 34)
+        p.text((p.W / 2, 120), "雙人連線・選模式", 44, anchor="mm", stroke=1)
+        p.text((p.W / 2, 170), "兩台電腦連同一個 Wi-Fi 或手機熱點", 22, fill=GRY, anchor="mm")
+        info = {"hide": ("躲貓貓", ["室友混在穿得一樣的同學裡，", "翻 3 份考古題再從 1F 溜出去。",
+                                    "抓人的要認出他，抓錯 2 次就輸。"]),
+                "patrol": ("巡館", ["抓人的要裝成普通路人去抓室友，", "館員從人群裡找出真人玩家，",
+                                    "指認錯 3 次就輸。"])}
+        cw, gap = 470, 40
+        x0 = (p.W - (2 * cw + gap)) / 2
+        for i, mode in enumerate(("hide", "patrol")):
+            x = x0 + i * (cw + gap)
+            sel = i == self.sel["duo_mode"]
+            name, lines = info[mode]
+            a, b = MODES[mode]
+            p.panel((x, 220, x + cw, 600), a=210 if sel else 150, r=18,
+                    outline=YEL + (255,) if sel else None, width=4 if sel else 1)
+            p.text((x + 34, 250), name, 52, fill=YEL if sel else WHITE)
+            p.text((x + cw - 34, 272), f"一局 {ROUND[mode] // 60} 分鐘", 20, fill=GRY, anchor="rm")
+            p.chip((x + 34, 330, x + 174, 370), ROLE_NAME[a], 22, RED if a == "roommate" else BLU, fg=WHITE)
+            p.text((x + 202, 350), "vs", 24, anchor="mm")
+            p.chip((x + 230, 330, x + 370, 370), ROLE_NAME[b], 22, BLU if b == "catcher" else (150, 110, 220), fg=WHITE)
+            for k, s in enumerate(lines):
+                p.text((x + 34, 410 + k * 40), s, 22)
+            self.hit((x, 220, x + cw, 600), lambda i=i: self.pick_duo_mode(i), ("duo_mode", i))
+        p.text((p.W / 2, 650), "← → 選擇　　Enter 下一步　　Esc 返回", 20, fill=GRY, anchor="mm")
+
+    def room_items(self):
+        """開房／加入畫面能選的東西（鍵盤上下移動的順序）。"""
+        rooms = self.duo.room_list() if self.duo else []
+        return ["role0", "role1", "host"] + [("room", ip) for ip, _ in rooms] + ["ip", "join"]
+
+    def draw_duo_room(self, p):
+        from versus import MODE_NAME, MODES, ROLE_NAME
+        duo = self.duo
+        mode = duo.mode
+        p.shade(dim=150)
+        p.title((48, 30), 34)
+        p.text((p.W / 2, 115), MODE_NAME[mode].split("：")[0] + "・開房間或加入", 40, anchor="mm", stroke=1)
+        items = self.room_items()
+        cur = items[min(self.sel["duo_room"], len(items) - 1)]
+        cw, gap = 510, 40
+        lx = (p.W - (2 * cw + gap)) / 2
+        rx = lx + cw + gap
+        # 左：開房間
+        p.panel((lx, 170, lx + cw, 600), a=210, r=18)
+        p.text((lx + 35, 195), "開房間", 36, fill=YEL)
+        p.text((lx + 35, 252), "你想當哪一邊？", 22, fill=GRY)
+        for k, role in enumerate(MODES[mode]):
+            y = 295 + k * 70
+            on = duo.host_pick == k
+            colr = RED if role == "roommate" else (BLU if role == "catcher" else (150, 110, 220))
+            p.panel((lx + 35, y, lx + cw - 35, y + 56), a=60 if on else 25, r=12, col=(255, 255, 255),
+                    outline=colr + (255,) if on else (YEL + (255,) if cur == f"role{k}" else (0, 0, 0, 0)),
+                    width=3)
+            p.ellipse((lx + 58, y + 18, lx + 78, y + 38), fill=colr)
+            p.text((lx + 96, y + 28), "我當" + ROLE_NAME[role], 26, anchor="lm")
+            self.hit((lx + 35, y, lx + cw - 35, y + 56), lambda k=k: self.room_pick_role(k), ("duo_room", f"role{k}"))
+        hb = (lx + 35, 470, lx + cw - 35, 525)
+        p.chip(hb, "開房間", 28, YEL if cur == "host" else (235, 190, 60))
+        if cur == "host":
+            p.rrect((hb[0] - 4, hb[1] - 4, hb[2] + 4, hb[3] + 4), 30, outline=WHITE, width=2)
+        self.hit(hb, self.room_host, ("duo_room", "host"))
+        p.text((lx + cw / 2, 565), f"這台電腦的 IP：{duo.my_ip()}", 20, fill=GRY, anchor="mm")
+        # 右：加入
+        p.panel((rx, 170, rx + cw, 600), a=210, r=18)
+        p.text((rx + 35, 195), "加入", 36, fill=YEL)
+        rooms = duo.room_list()
+        p.text((rx + 35, 252), "找到的房間" if rooms else "找房間中……（對方要先按「開房間」）", 22, fill=GRY)
+        for k, (ip, info) in enumerate(rooms[:3]):
+            y = 290 + k * 74
+            on = cur == ("room", ip)
+            p.panel((rx + 35, y, rx + cw - 35, y + 62), a=55 if on else 22, r=12, col=(255, 255, 255),
+                    outline=YEL + (255,) if on else (0, 0, 0, 0), width=2)
+            p.text((rx + 55, y + 7), info.get("name", "房間"), 24)
+            mn = MODE_NAME.get(info.get("mode"), "").split("：")[0]
+            sub = f"{mn}・他當{ROLE_NAME.get(info.get('role'), '?')}" if mn else ""
+            p.text((rx + 55, y + 37), sub, 18, fill=GRY)
+            p.text((rx + cw - 55, y + 31), ip, 18, fill=GRY, anchor="rm")
+            self.hit((rx + 35, y, rx + cw - 35, y + 62), lambda ip=ip: self.room_join(ip), ("duo_room", ("room", ip)))
+        p.text((rx + 35, 470), "找不到？直接輸入對方的 IP", 20, fill=GRY)
+        fb = (rx + 35, 500, rx + cw - 160, 545)
+        p.rrect(fb, 8, fill=(35, 38, 48, 255), outline=YEL if cur == "ip" else (90, 90, 100), width=2)
+        caret = "｜" if cur == "ip" and int(self.t * 2) % 2 == 0 else ""
+        p.text((fb[0] + 16, 522), duo.ip_text + caret, 22, anchor="lm")
+        self.hit(fb, lambda: self.room_focus("ip"), ("duo_room", "ip"))
+        jb = (rx + cw - 145, 500, rx + cw - 35, 545)
+        p.chip(jb, "加入", 22, YEL if cur == "join" else (235, 190, 60))
+        self.hit(jb, lambda: self.room_join(None), ("duo_room", "join"))
+        if duo.status:
+            p.text((p.W / 2, 630), duo.status, 20, fill=(255, 170, 90), anchor="mm")
+        p.text((p.W / 2, 670), "↑↓ 選擇　Enter 確定　直接打數字輸入 IP　Esc 回上一步", 18, fill=GRY, anchor="mm")
+
+    def draw_duo_wait(self, p):
+        from versus import MODE_NAME, ROLE_NAME
+        duo = self.duo
+        p.shade(dim=160)
+        p.title((48, 30), 34)
+        x0, x1 = p.W / 2 - 330, p.W / 2 + 330
+        p.panel((x0, 160, x1, 580), a=215, r=20)
+        mode = MODE_NAME[duo.mode].split("：")[0]
+        if duo.waiting == "host":
+            p.text((p.W / 2, 215), "房間開好了，等對方加入……", 34, anchor="mm")
+            p.text((p.W / 2, 400), "對方在「加入」會看到這個房間，或輸入", 22, fill=GRY, anchor="mm")
+            p.text((p.W / 2, 452), duo.my_ip(), 48, fill=YEL, anchor="mm")
+            p.text((p.W / 2, 510), f"{mode}・你當{ROLE_NAME[duo.my_role]}", 22, fill=GRY, anchor="mm")
+            p.text((p.W / 2, 548), "Mac 問「允許傳入連線」、Windows 跳防火牆，請按允許", 17, fill=GRY, anchor="mm")
+        else:
+            p.text((p.W / 2, 215), "連線中……", 34, anchor="mm")
+            p.text((p.W / 2, 452), duo.join_ip or "", 40, fill=YEL, anchor="mm")
+            p.text((p.W / 2, 510), duo.status or "", 22, fill=GRY, anchor="mm")
+        p.text((p.W / 2, 620), "Esc 取消", 20, fill=GRY, anchor="mm")
+        bx, by = self.to_ui(p.W / 2, 315)
+        self.spinner.position = (bx, by)
+        self.spinner.scale = 80 / 720
+
+    # ---------- 動作 ----------
+    def activate_main(self, i):
+        self.sel["main"] = i
+        name = MAIN_ITEMS[i][0]
+        if name == "單人模式":
+            self.go("diff")
+        elif name == "雙人連線":
+            if self.duo:
+                self.duo.open()
+        elif name == "說明":
+            self.go("help")
+        elif name == "設定":
+            self.go("settings")
+        else:
+            self.on_quit()
+
+    def pick_diff(self, i):
+        self.sel["diff"] = i
+        self.difficulty = list(DIFFICULTIES)[i]
+        self.sound("click")
+        self.start()
+
+    def set_tab(self, i):
+        self.tab = i % len(HELP_TABS)
+        self.sound("tick")
+        self.dirty = True
+
+    def start_drag(self, i, a, b):
+        self.drag = (i, a, b)
+        self.sel["settings"] = i
+        self.dirty = True
+
+    def pick_duo_mode(self, i):
+        self.sel["duo_mode"] = i
+        self.duo.pick(("hide", "patrol")[i])
+        self.go("duo_room")
+
+    def room_pick_role(self, k):
+        self.duo.host_pick = k
+        self.room_focus(f"role{k}")
+
+    def room_focus(self, item):
+        items = self.room_items()
+        if item in items:
+            self.sel["duo_room"] = items.index(item)
+        self.dirty = True
+
+    def room_host(self):
+        self.duo.host(self.duo.host_pick)
+
+    def room_join(self, ip):
+        self.duo.join(ip)
+
+    # ---------- 輸入 ----------
+    def input(self, key):
+        if not self.root.enabled:
+            return
+        sc = self.screen
+        if key == "left mouse down":
+            pos = self.mouse_base()
+            for box, fn, _ in reversed(self.hits):
+                if box[0] <= pos[0] <= box[2] and box[1] <= pos[1] <= box[3]:
+                    fn()
+                    return
+            return
+        if key == "left mouse up":
+            self.drag = None
+            return
+        if key.endswith(" up") or key.startswith(("mouse", "scroll")) or key.endswith("hold"):
+            return
+        up = key in ("up arrow", "w")
+        down = key in ("down arrow", "s")
+        left = key in ("left arrow", "a")
+        right = key in ("right arrow", "d")
+        ok = key in ("enter", "space", "e")
+        esc = key in ("escape", "backspace") and not (sc == "duo_room" and key == "backspace")
+        if sc == "title":
+            self.go("main")
+        elif sc == "main":
+            if up or down:
+                self.move("main", -1 if up else 1, len(MAIN_ITEMS))
+            elif ok:
+                self.activate_main(self.sel["main"])
+            elif esc:
+                self.go("title")
+        elif sc == "diff":
+            if left or right:
+                self.move("diff", -1 if left else 1, 3)
+            elif ok:
+                self.pick_diff(self.sel["diff"])
+            elif esc:
+                self.go("main")
+        elif sc == "help":
+            if left or right:
+                self.set_tab(self.tab + (-1 if left else 1))
+            elif esc or ok:
+                self.go("main")
+        elif sc == "settings":
+            n = len(self.setting_rows())
+            if up or down:
+                self.move("settings", -1 if up else 1, n)
+            elif left or right:
+                self.nudge(self.sel["settings"], -1 if left else 1)
+            elif ok:
+                i = self.sel["settings"]
+                if self.setting_rows()[i][1] == "toggle":
+                    self.nudge(i, 1)
+            elif esc:
+                self.go("main")
+        elif sc == "duo_mode":
+            if left or right:
+                self.move("duo_mode", -1 if left else 1, 2)
+            elif ok:
+                self.pick_duo_mode(self.sel["duo_mode"])
+            elif esc:
+                self.go("main")
+        elif sc == "duo_room":
+            items = self.room_items()
+            cur = items[min(self.sel["duo_room"], len(items) - 1)]
+            if key in "0123456789." and len(key) == 1:
+                self.duo.type_ip(key)
+                self.room_focus("ip")
+            elif key == "backspace":
+                self.duo.type_ip(None)
+                self.room_focus("ip")
+            elif up or down or key == "tab":
+                self.move("duo_room", -1 if up else 1, len(items))
+            elif (left or right) and cur in ("role0", "role1"):
+                self.room_pick_role(1 if right else 0)
+            elif ok:
+                if cur in ("role0", "role1"):
+                    self.room_pick_role(int(cur[-1]))
+                    self.room_focus("host")
+                elif cur == "host":
+                    self.room_host()
+                elif cur in ("ip", "join"):
+                    self.room_join(None)
+                else:
+                    self.room_join(cur[1])
+            elif key == "escape":
+                self.duo.cancel()
+                self.go("duo_mode")
+        elif sc == "duo_wait":
+            if key == "escape":
+                self.duo.cancel()
+                self.go("duo_room")
+
+    def move(self, which, step, n):
+        self.sel[which] = (self.sel[which] + step) % n
+        self.sound("tick")
+        self.dirty = True
+
+    def mouse_base(self):
+        from ursina import mouse
+        mx, my = mouse.x, mouse.y
+        return ((mx + window.aspect_ratio / 2) * 720, (0.5 - my) * 720)
+
+    # ---------- 每幀 ----------
     def update(self):
-        """背景鏡頭：在走道裡極慢地往前飄，左右輕輕晃。"""
+        """背景鏡頭：在走道裡極慢地往前飄，左右輕輕晃。介面有變才重畫。"""
+        from ursina import mouse
         self.t += time.dt
-        self.layout()
         self.aim_camera(forward=min(self.t * 0.08, 3.0), sway=math.sin(self.t * 0.25) * 6)
+        if self.fade_t > 0:
+            self.fade_t = max(0.0, self.fade_t - time.dt)
+            self.fader.color = color.rgba32(0, 0, 0, int(200 * self.fade_t / 0.22))
+        pos = self.mouse_base()
+        if self.drag:
+            i, a, b = self.drag
+            if mouse.left:
+                v = round(max(0.0, min(1.0, (pos[0] - a) / (b - a))) * 20) / 20
+                if abs(v - self.setting_rows()[i][2]) > 1e-3:
+                    self.set_row(i, v)
+            else:
+                self.drag = None
+        prev, self.last_mouse = self.last_mouse, pos
+        if prev is not None and abs(pos[0] - prev[0]) + abs(pos[1] - prev[1]) > 1:   # 滑鼠真的動了才換選取
+            for box, _, key in reversed(self.hits):
+                if key and box[0] <= pos[0] <= box[2] and box[1] <= pos[1] <= box[3]:
+                    self.hover(key)
+                    break
+        if self.screen == "duo_room" and self.duo:
+            sig = (tuple(ip for ip, _ in self.duo.room_list()), self.duo.status, int(self.t * 2) % 2)
+            if sig != getattr(self, "_room_sig", None):
+                self._room_sig = sig
+                self.dirty = True
+        if self.screen == "duo_wait" and self.duo:
+            sig = self.duo.status
+            if sig != getattr(self, "_wait_sig", None):
+                self._wait_sig = sig
+                self.dirty = True
+        if self.dirty:
+            self.render()
+        self.blink.enabled = self.screen == "title"
+        if self.blink.enabled:
+            self.blink.color = color.rgba(1, 1, 1, 0.45 + 0.55 * abs(math.sin(self.t * 2.2)))
+        self.spinner.enabled = self.screen == "duo_wait"
+        if self.spinner.enabled:
+            self.spinner.rotation_z = (self.t * 300) // 30 * 30
+
+    def hover(self, key):
+        which, i = key
+        if which == "tab":
+            return
+        if which == "duo_room":
+            items = self.room_items()
+            if i not in items:
+                return
+            i = items.index(i)
+        if self.sel.get(which) != i:
+            self.sel[which] = i
+            self.sound("tick")
+            self.dirty = True

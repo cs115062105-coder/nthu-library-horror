@@ -38,8 +38,9 @@ class Net:
         self.lock = threading.Lock()
 
     # ---------- 開房間 ----------
-    def host(self):
+    def host(self, info=None):
         self.is_host = True
+        self.info = info or {}
         self.server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.server.bind(("", PORT))
@@ -63,10 +64,11 @@ class Net:
     def _beacon(self):
         b = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         b.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        data = MAGIC + json.dumps(getattr(self, "info", {}), ensure_ascii=False).encode()[:400]
         while not self.closed and not self.connected:
             for addr in ("<broadcast>", "255.255.255.255"):
                 try:
-                    b.sendto(MAGIC, (addr, BEACON))
+                    b.sendto(data, (addr, BEACON))
                     break
                 except OSError:
                     continue
@@ -105,12 +107,12 @@ class Net:
             end = time.time() + seconds
             while time.time() < end and not self.closed:
                 try:
-                    data, addr = u.recvfrom(64)
+                    data, addr = u.recvfrom(512)
                 except socket.timeout:
                     continue
                 except OSError:
                     break
-                if data == MAGIC:
+                if data.startswith(MAGIC):
                     u.close()
                     self.inbox.put({"t": "found", "ip": addr[0]})
                     self.join(addr[0])
@@ -178,3 +180,62 @@ class Net:
                     s.close()
                 except OSError:
                     pass
+
+
+def host_name():
+    """給房間列表看的名字（電腦名稱，去掉 .local）。"""
+    try:
+        n = socket.gethostname().split(".")[0]
+    except OSError:
+        n = ""
+    return (n or "房間")[:18]
+
+
+class Scanner:
+    """一直聽「這裡有房間」的廣播，把找到的房間列出來（加入畫面用）。超過 3 秒沒聽到就從列表拿掉。"""
+
+    def __init__(self):
+        self.rooms = {}
+        self.closed = False
+        self.error = None
+        self.lock = threading.Lock()
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        u.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        if hasattr(socket, "SO_REUSEPORT"):
+            try:
+                u.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+            except OSError:
+                pass
+        try:
+            u.bind(("", BEACON))
+        except OSError as e:
+            self.error = f"沒辦法自動找房間（{e.strerror or e}），請輸入 IP"
+            return
+        u.settimeout(0.5)
+        while not self.closed:
+            try:
+                data, addr = u.recvfrom(512)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            if not data.startswith(MAGIC):
+                continue
+            try:
+                info = json.loads(data[len(MAGIC):].decode() or "{}")
+            except ValueError:
+                info = {}
+            with self.lock:
+                self.rooms[addr[0]] = (info, time.time())
+        u.close()
+
+    def list(self):
+        now = time.time()
+        with self.lock:
+            return sorted((ip, info) for ip, (info, t) in self.rooms.items() if now - t < 3.0)
+
+    def close(self):
+        self.closed = True

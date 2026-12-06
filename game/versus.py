@@ -25,7 +25,7 @@ from ursina import Entity, Text, Vec3, camera, color, held_keys, scene, time
 
 import fastops
 from crowd import BAGS, HATS, JACKETS, NPC, Crowd, dress_outfit, path_to, random_outfit
-from net import Net, local_ip
+from net import Net, Scanner, host_name, local_ip
 from quiz import pick as pick_quiz
 from npc import to_cell
 from world import BUMP, CELL, cell_pos
@@ -1186,7 +1186,7 @@ class Versus:
                 dist = to.length()
                 if dist < 22:
                     a = self.clone_ears[self.clones.index(c) % len(self.clone_ears)]
-                    a.volume = 0.9 * (1 - dist / 22) ** 1.5 + 0.04
+                    a.volume = (0.9 * (1 - dist / 22) ** 1.5 + 0.04) * self.g.sfx_volume
                     a.balance = max(-0.5, min(0.5, (to.normalized().dot(p.right) if dist > 0.1 else 0) * 0.5))
                     a.play()
 
@@ -1877,7 +1877,7 @@ class Versus:
         if dist > reach:
             return
         a = self.ears[kind]
-        a.volume = loud * (1 - dist / reach) ** 1.5 + 0.04
+        a.volume = (loud * (1 - dist / reach) ** 1.5 + 0.04) * self.g.sfx_volume
         a.balance = max(-0.5, min(0.5, (to.normalized().dot(p.right) if dist > 0.1 else 0) * 0.5))
         a.play()
 
@@ -2312,113 +2312,104 @@ class Versus:
 
 
 class DuoPanel:
-    """大廳右邊的「雙人連線」面板：選模式、開房間／找房間／輸入 IP，連上之後兩台一起開始。"""
+    """雙人連線的流程：選模式 → 開房間／加入（自動找到的房間或輸入 IP）→ 等待 → 選角大廳 → 開始。
+    畫面由 menu.Lobby 畫（duo_mode／duo_room／duo_wait），這裡只管連線和狀態。"""
 
     def __init__(self, lobby, game):
-        from menu import ACCENT, IDLE, _button
-        from ursina.prefabs.input_field import InputField
         self.lobby, self.game = lobby, game
-        self.accent, self.idle = ACCENT, IDLE
         self.net = None
+        self.scanner = None
         self.mode = "hide"
         self.my_role = "catcher"
-        self.root = Entity(parent=lobby.panel, enabled=False)
-        self.mode_buttons = {
-            "hide": _button(self.root, "躲貓貓：室友 vs 抓人的", 0.0, lambda: self.pick("hide"), x=-0.22, width=0.42),
-            "patrol": _button(self.root, "巡館：抓人的 vs 館員", 0.0, lambda: self.pick("patrol"), x=0.22, width=0.42)}
-        self.host_buttons = [_button(self.root, "開房間", -0.08, lambda: self.host(0), x=-0.22, width=0.42),
-                             _button(self.root, "開房間", -0.08, lambda: self.host(1), x=0.22, width=0.42)]
-        _button(self.root, "自動找房間加入", -0.16, self.search, x=-0.22, width=0.42)
-        self.field = InputField(parent=self.root, default_value="192.168.", character_limit=15,
-                                position=(0.12, -0.16), scale=(0.24, 0.065))
-        self.field.limit_content_to = "0123456789."
-        _button(self.root, "用 IP 加入", -0.16, self.join, x=0.35, width=0.18)
-        self.status = Text(parent=self.root, position=(-0.42, -0.21), scale=0.75, color=ACCENT, line_height=1.2)
-        # 選角大廳（躲貓貓）：連上之後兩邊各自選角色、按準備，兩邊都準備好才開始
+        self.host_pick = 0           # 開房間時要當哪一邊（MODES[mode] 的第幾個）
+        self.ip_text = "192.168."
+        self.status = ""
+        self.waiting = None          # "host"：開好房間等人；"join"：連線中
+        self.join_ip = None
+        self._ip = None
         self.picking = False
-        self.pick_root = Entity(parent=lobby.panel, enabled=False)
-        self.char_buttons = [_button(self.pick_root, "角色", 0.02 - (i // 2) * 0.075, lambda i=i: self.choose(i),
-                                     x=-0.22 + (i % 2) * 0.44, width=0.42) for i in range(4)]
-        self.ready_button = _button(self.pick_root, "準備好了", -0.15, self.toggle_ready, x=0, width=0.42)
-        self.pick_status = Text(parent=self.pick_root, position=(-0.42, -0.2), scale=0.8, color=ACCENT,
-                                line_height=1.2)
+        self.root = Entity(enabled=False)       # 舊程式（測試腳本）會碰到：留一個空的
         from pickroom import PickRoom
         self.room = PickRoom(game)      # 3D 選角大廳（使用者：做成真的大廳，走到角色前按 E）
         self.driver = Entity(update=self.update)
-        self.pick("hide")
+
+    def my_ip(self):
+        if self._ip is None:
+            self._ip = local_ip()
+        return self._ip
+
+    def room_list(self):
+        if not self.scanner:
+            return []
+        return [r for r in self.scanner.list() if r[0] != self.my_ip()] or \
+            [r for r in self.scanner.list()]
+
+    def type_ip(self, ch):
+        if ch is None:
+            self.ip_text = self.ip_text[:-1]
+        elif len(self.ip_text) < 15:
+            self.ip_text += ch
+        self.lobby.dirty = True
 
     def pick(self, mode):
         if self.net and mode != self.mode:      # 換模式：已經開好的房間關掉，重新開
             self.net.close()
             self.net = None
-            self.status.text = "換了模式，請重新開房間。"
+            self.waiting = None
         self.mode = mode
-        for m, b in self.mode_buttons.items():
-            b.color = self.accent if m == mode else self.idle
-        for b, role in zip(self.host_buttons, MODES[mode]):
-            b.text = f"開房間（我當{ROLE_NAME[role]}）"
-        if self.root.enabled:
-            self.lobby.panel_text.text = HELP[mode]
+        self.status = ""
 
-    def open(self):
-        self.lobby.show_panel("雙人連線", HELP[self.mode])
-        self.root.enabled = True
-        self.status.text = ""
+    def open(self, status=""):
+        """從主選單進來：先選模式。"""
+        self.status = status
+        self.lobby.sel["duo_mode"] = 0 if self.mode == "hide" else 1
+        self.lobby.go("duo_mode")
 
     def cancel(self):
         if self.net:
             self.net.close()
             self.net = None
-        self.root.enabled = False
+        self.waiting = None
         self.picking = False
-        self.pick_root.enabled = False
+        self.status = ""
+
+    def stop_scan(self):
+        if self.scanner:
+            self.scanner.close()
+            self.scanner = None
 
     # ---------- 選角大廳 ----------
     def enter_pick(self, role, seed, mode):
         self.picking = True
+        self.waiting = None
+        self.stop_scan()
         self.pick_role, self.pick_seed, self.pick_mode = role, seed, mode
         self.keys = list(CHARS[role])
         self.char = self.keys[0]
         self.ready_me = self.ready_them = False
         self.their_char = None
         self.their_chosen = False
-        self.root.enabled = False
-        self.pick_root.enabled = True
-        self.lobby.panel_title.text = "選角大廳"
-        for i, b in enumerate(self.char_buttons):
-            b.enabled = i < len(self.keys)
-            if b.enabled:
-                b.text = CHARS[role][self.keys[i]][0]
         self.lobby.hide()
         self.room.enter(self)
         self.refresh_pick()
 
+    def back_to_room(self, status):
+        self.game.to_lobby()
+        self.lobby.show("duo_room")
+        self.status = status
+        self.lobby.dirty = True
+
     def leave_room(self):
-        """在 3D 選角大廳按 Esc：斷線、回到主選單的雙人連線面板。"""
+        """在 3D 選角大廳按 Esc：斷線、回到雙人連線的開房／加入畫面。"""
         self.room.exit()
         if self.net:
             self.net.close()
             self.net = None
         self.picking = False
-        self.pick_root.enabled = False
-        self.game.to_lobby()
-        self.open()
-        self.status.text = "你離開了選角大廳。"
+        self.back_to_room("你離開了選角大廳。")
 
     def refresh_pick(self):
-        role = self.pick_role
-        name, skill, desc, cd = CHARS[role][self.char]
-        lines = [f"你是{ROLE_NAME[role]}。選一個角色，遊戲中按 Q 用技能。", "",
-                 f"{name}｜{skill}（{'充能制' if not cd else f'冷卻 {cd} 秒'}）", desc]
-        self.lobby.panel_text.text = "\n".join(lines)
-        for b, k in zip(self.char_buttons, self.keys):
-            b.color = self.accent if k == self.char else self.idle
-        self.ready_button.text = "取消準備" if self.ready_me else "準備好了"
-        other = MODES[self.pick_mode][0] if MODES[self.pick_mode][1] == role else MODES[self.pick_mode][1]
-        them = "已選好" if self.their_chosen else "選擇中"     # 對方選誰保密到開局
         self.room.refresh()
-        self.pick_status.text = (f"你：{CHARS[role][self.char][0]}{'（已準備）' if self.ready_me else ''}\n"
-                                 f"對方（{ROLE_NAME[other]}）：{them}{'（已準備）' if self.ready_them else ''}")
 
     def choose(self, i):
         if self.ready_me:
@@ -2452,29 +2443,47 @@ class DuoPanel:
     def host(self, k):
         role = MODES[self.mode][k]
         self.my_role = role
+        self.stop_scan()
         try:
-            self.fresh().host()
+            self.fresh().host({"name": host_name(), "mode": self.mode, "role": role})
         except OSError as e:
             self.net = None
-            self.status.text = f"開不了房間：{e.strerror or e}"
+            self.status = f"開不了房間：{e.strerror or e}"
+            self.lobby.dirty = True
             return
-        self.status.text = (f"房間開好了（{MODE_NAME[self.mode]}），你當{ROLE_NAME[role]}。等對方加入……\n"
-                            f"對方按「自動找房間」，或輸入這台的 IP：{local_ip()}\n"
-                            "（Mac 跳出「允許傳入連線」、Windows 跳出防火牆，請按允許）")
+        self.waiting = "host"
+        self.status = ""
+        if self.lobby.root.enabled:
+            self.lobby.go("duo_wait")
 
     def search(self):
+        """自動找第一個房間直接加入（測試腳本用；畫面上是列出房間讓人點）。"""
         self.fresh().search()
-        self.status.text = "找房間中……（最多 6 秒）"
+        self.status = "找房間中……（最多 6 秒）"
 
-    def join(self):
-        ip = self.field.text_field.text.strip()
-        if ip.count(".") != 3:
-            self.status.text = "IP 格式不對，例如 192.168.0.12"
+    def join(self, ip=None):
+        ip = (ip or self.ip_text).strip()
+        if ip.count(".") != 3 or not all(p.isdigit() for p in ip.split(".")):
+            self.status = "IP 格式不對，例如 192.168.0.12"
+            self.lobby.dirty = True
             return
+        self.stop_scan()
         self.fresh().join(ip)
-        self.status.text = f"連線到 {ip} 中……"
+        self.waiting = "join"
+        self.join_ip = ip
+        self.status = f"連線到 {ip} 中……"
+        if self.lobby.root.enabled:
+            self.lobby.go("duo_wait")
 
     def update(self):
+        # 停在「開房間／加入」畫面時一直找房間
+        on_room = self.lobby.root.enabled and self.lobby.screen == "duo_room"
+        if on_room and not self.scanner and not self.net:
+            self.scanner = Scanner()
+        elif not on_room and self.scanner:
+            self.stop_scan()
+        if self.scanner and self.scanner.error and not self.status:
+            self.status = self.scanner.error
         while self.net:
             try:
                 m = self.net.inbox.get_nowait()
@@ -2502,37 +2511,41 @@ class DuoPanel:
             elif t == "lp":
                 self.room.remote(m)
             elif t == "found":
-                self.status.text = f"找到房間 {m['ip']}，連線中……"
+                self.waiting, self.join_ip = "join", m["ip"]
+                self.status = f"找到房間 {m['ip']}，連線中……"
             elif t == "connected":
-                self.status.text = "連上了！等房主開始……"
+                self.status = "連上了！等房主開始……"
             elif t == "start":
                 self.begin(m["role"], m["seed"], m.get("mode", "hide"))
             elif t == "fail":
-                self.status.text = m["why"]
                 self.net.close()
                 self.net = None
+                self.waiting = None
+                if self.lobby.root.enabled and self.lobby.screen == "duo_wait":
+                    self.lobby.go("duo_room", sound=False)
+                self.status = m["why"]
+                self.lobby.dirty = True
             elif t in ("lost", "bye"):
-                self.status.text = "對方斷線了。"
                 self.net.close()
                 self.net = None
+                self.waiting = None
                 if self.picking:
                     self.picking = False
                     self.room.exit()
-                    self.game.to_lobby()
-                    self.open()
-                    self.status.text = "對方斷線了。"
-                    self.pick_root.enabled = False
-                    self.root.enabled = True
-                    self.lobby.panel_title.text = "雙人連線"
-                    self.lobby.panel_text.text = HELP[self.mode]
+                    self.back_to_room("對方斷線了。")
+                else:
+                    if self.lobby.root.enabled and self.lobby.screen == "duo_wait":
+                        self.lobby.go("duo_room", sound=False)
+                    self.status = "對方斷線了。"
+                    self.lobby.dirty = True
 
     def begin(self, role, seed, mode):
         net, self.net = self.net, None       # 連線交給遊戲，大廳不再收訊息
         char = self.char if self.picking else None
         self.picking = False
         self.room.exit()
-        self.root.enabled = False
-        self.pick_root.enabled = False
+        self.waiting = None
+        self.stop_scan()
         self.lobby.hide()
         self.game.start_versus(net, role, seed, mode, char)
         if self.game.versus and char:

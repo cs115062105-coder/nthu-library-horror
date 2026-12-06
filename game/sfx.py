@@ -96,6 +96,22 @@ def beep():
     return [0.5 * math.sin(2 * math.pi * 880 * i / RATE) * min(1, i / 200, (n - i) / 400) for i in range(n)]
 
 
+def tick():
+    """選單移動游標：很短很輕的「嗒」。"""
+    n = int(RATE * 0.04)
+    return [0.35 * math.sin(2 * math.pi * 1500 * i / RATE) * math.exp(-i / (RATE * 0.008)) for i in range(n)]
+
+
+def click():
+    """選單按確定：兩個音往上的「叮」。"""
+    n = int(RATE * 0.16)
+    out = []
+    for i in range(n):
+        f = 660 if i < n // 2 else 990
+        out.append(0.4 * math.sin(2 * math.pi * f * i / RATE) * min(1, i / 60) * math.exp(-(i % (n // 2)) / (RATE * 0.05)))
+    return out
+
+
 def chime():
     """閉館廣播前的叮咚。"""
     out = []
@@ -161,7 +177,7 @@ def punch():
 def generate():
     """只在第一次執行時產生，之後直接用存好的檔案。"""
     paths = {}
-    for name, fn in (("hum", hum), ("heartbeat", heartbeat), ("step", step), ("sting", sting), ("page", page), ("rumble", rumble), ("beep", beep), ("chime", chime), ("ring", ring), ("thud", thud), ("shh", shh), ("punch", punch)):
+    for name, fn in (("hum", hum), ("heartbeat", heartbeat), ("step", step), ("sting", sting), ("page", page), ("rumble", rumble), ("beep", beep), ("chime", chime), ("ring", ring), ("thud", thud), ("shh", shh), ("punch", punch), ("tick", tick), ("click", click)):
         p = OUT / f"{name}.wav"
         paths[name] = p if p.exists() else _write(name, fn())
     return paths
