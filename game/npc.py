@@ -9,7 +9,7 @@ import math
 import random
 from collections import deque
 
-from ursina import Entity, Texture, Vec3, color, raycast, scene, time
+from ursina import Entity, Texture, Vec3, color, destroy, raycast, scene, time
 
 import body
 from shading import person_shader
@@ -124,6 +124,21 @@ class Person:
         e.shader = person_shader          # 霧和相機位置從場景根節點繼承（shading.set_fog）
         self.parts.append(e)
         return e
+
+    def add_bruise(self):
+        """痛扁時臉上多一塊傷（瘀青、黑眼圈、腫包、流鼻血……）。"""
+        if not hasattr(self, "bruises"):
+            self.bruises = []
+        i = len(self.bruises)
+        if i < len(body.BRUISES):
+            self.bruises.append(self._part(self.head, body.bruise_shape(i)))
+
+    def clear_bruises(self):
+        for e in getattr(self, "bruises", []):
+            if e in self.parts:
+                self.parts.remove(e)
+            destroy(e)
+        self.bruises = []
 
     def set_glasses(self, on):
         self.glasses.enabled = on

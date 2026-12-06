@@ -156,6 +156,11 @@ class Game:
         self.hidden = False
         self.minimap = Minimap()     # 右上角的小地圖，每換一層重畫
         self.hud = Hud(self)         # 躲貓貓（雙人）的新介面
+        from feel import FightFX, Results, Tension, Tutorial
+        self.tension = Tension(self)     # 被館員盯上：泛紅、心跳
+        self.tutorial = Tutorial(self)   # 開局 5 步新手教學
+        self.fx = FightFX(self)          # 痛扁的打擊感
+        self.results = Results(self, Path.home() / ".tou_juan_board.json")
         self.load_floor("1F")
         self.player = Player(position=self.world.start, speed=4)
         self.player.cursor.visible = False
@@ -199,14 +204,17 @@ class Game:
                                scale=(0.8, 0.45), z=0.4, enabled=False)
         self.entry_title = Text(position=(0, 0.16), origin=(0, 0), scale=1.2, color=color.rgb32(150, 200, 240))
         self.entry_text = Text(position=(0, -0.03), origin=(0, 0), scale=2.0, color=color.white)
-        self.fight_title = Text(position=(0, 0.38), origin=(0, 0), scale=1.8, color=color.rgb32(220, 40, 30))
+        self.fight_title = Text(position=(0, 0.4, -0.05), origin=(0, 0), scale=1.8, color=color.rgb32(255, 206, 64))
         self.fight_line = Text(position=(0, 0.25), origin=(0, 0), scale=1.4, color=color.white)
-        self.hp_bg = Entity(parent=camera.ui, model="quad", position=(0, 0.31), scale=(0.6, 0.03),
+        self.hp_bg = Entity(parent=camera.ui, model="quad", position=(0, 0.31, -0.03), scale=(0.6, 0.03),
                             color=color.rgba32(0, 0, 0, 160), enabled=False)
-        self.hp_bar = Entity(parent=camera.ui, model="quad", origin=(-0.5, 0), position=(-0.3, 0.31), z=-0.01,
+        self.hp_bar = Entity(parent=camera.ui, model="quad", origin=(-0.5, 0), position=(-0.3, 0.31), z=-0.04,
                              scale=(0.6, 0.026), color=color.rgb32(230, 60, 40), enabled=False)
         self.dead = False
         self.cleared = False
+        self.won = False
+        self.play_time = 0.0         # 這一局真的在玩的秒數（結算排行榜用）
+        self.best_combo = 0
         self.tape_playing = False
         self.noise = 0.0             # 聲音條：跑步會累積，滿了館員會聽到
         self.warnings = 0            # 今天被館員警告幾次，三次就被請出去
@@ -714,6 +722,10 @@ class Game:
         self.day = 1
         self.total_warnings = self.spotted = 0
         self.cleared = False
+        self.won = False
+        self.play_time = 0.0
+        self.best_combo = 0
+        self.roommate.clear_bruises()
         self.tape_playing = False
         self.load_floor("1F", came="start", fresh=True)   # 重蓋一次，東西都回到原狀
         # 使用者：第一次上樓也不要等 → 開局先把 2F–6F 都蓋好藏起來，畫面上顯示進度
@@ -798,6 +810,14 @@ class Game:
         self.minimap.show(True)
         self.player.enabled = True
         self.new_day(first=True)
+        if self.tutorial_on:
+            self.tutorial.start()
+
+    def open_results(self):
+        self.hide_note()
+        self.results.open(dict(difficulty=self.difficulty, seconds=self.play_time, day=self.day,
+                               warnings=self.total_warnings, combo=self.best_combo,
+                               ending="true" if "notes" in self.items else "", day_len=self.cfg["seconds"]))
 
     def to_lobby(self, keep_net=False):
         if self.versus:
@@ -809,6 +829,10 @@ class Game:
         self.session += 1
         self.state = "menu"
         self.prebuild = []
+        self.tension.reset()
+        self.tutorial.stop()
+        self.fx.clear()
+        self.results.close()
         self.loading.enabled = False
         self.dead = False
         for t in (self.clock_text, self.goal_text, self.hint, self.note_text):
@@ -863,6 +887,7 @@ class Game:
         self.sfx_volume = load_setting("sfx_volume", 1.0)
         self.mouse_sens = load_setting("mouse_sens", 0.5)     # 0.5 = 原本的靈敏度
         self.show_guide = load_setting("show_guide", True)
+        self.tutorial_on = load_setting("tutorial", True)
         import player as _pl
         _pl.SENS = 0.25 + 1.5 * self.mouse_sens
         try:
@@ -933,6 +958,10 @@ class Game:
         self.mouse_sens = max(0.0, min(1.0, round(v, 2)))
         _pl.SENS = 0.25 + 1.5 * self.mouse_sens
         save_setting("mouse_sens", self.mouse_sens)
+
+    def set_tutorial(self, on):
+        self.tutorial_on = bool(on)
+        save_setting("tutorial", self.tutorial_on)
 
     def set_show_guide(self, on):
         self.show_guide = bool(on)
@@ -1073,6 +1102,7 @@ class Game:
         self.warnings += 1
         self.total_warnings += 1
         self.play("shh")
+        self.tension.warned()
         if self.warnings >= 3:      # 動畫：館員在大門口指著外面，你垂頭喪氣走出去
             self.dead = True
 
@@ -1134,6 +1164,7 @@ class Game:
         self.hp_bg.enabled = self.hp_bar.enabled = True
         self.hp_bar.scale_x = 0.6
         self.play("sting", volume=0.4)
+        self.fx.begin()
 
     def hit(self):
         f = self.fight
@@ -1141,6 +1172,10 @@ class Game:
         f["hits"] += 1
         f["shake"] = 0.15
         self.play("punch")
+        self.fx.hit(f["hits"], final=f["hp"] <= 0)
+        self.best_combo = max(self.best_combo, f["hits"])
+        if f["hits"] % max(1, self.cfg["hits"] // 8) == 0:     # 越打臉上越多傷（瘀青、黑眼圈、腫包）
+            self.roommate.add_bruise()
         self.hp_bar.scale_x = 0.6 * max(0, f["hp"]) / self.cfg["hits"]
         if f["hits"] % 4 == 1:
             self.fight_line.text = "室友：「" + random.choice(FIGHT_LINES) + "」"
@@ -1168,6 +1203,7 @@ class Game:
             self.roommate.flee()
 
     def end_fight_ui(self):
+        self.fx.end()
         self.fight = None
         self.fight_title.text = self.fight_line.text = ""
         self.hp_bg.enabled = self.hp_bar.enabled = False
@@ -1438,6 +1474,9 @@ class Game:
         self.update_prompt(off=True)
         self.hide_help()
         self.cleared = True
+        self.won = True
+        self.tension.reset()
+        self.tutorial.stop()
         self.goal_text.text = ""
         self.roommate.hide()
         self.player.enabled = False
@@ -1451,7 +1490,7 @@ class Game:
             story = ("成績公布：你 85，他 100。\n兩個人在宿舍對看三秒，同時大喊：「你偷卷！」\n"
                      "擺爛聯盟，正式解散。\n\n—— 結局：大家都在偷卷 ——")
         self.note_text.text = (f"{story}\n{self.difficulty}·第 {self.day} 天·被室友發現 {self.spotted} 次·"
-                               f"館員警告 {self.total_warnings} 次\n按 Enter 回到大廳")
+                               f"館員警告 {self.total_warnings} 次\n按 Enter 看評分")
 
     def hide_note(self):
         self.note_text.text = ""
@@ -1476,6 +1515,13 @@ class Game:
     def update(self):
         update_camera()
         self.update_card()
+        self.fx.update()
+        self.results.update()
+        self.tutorial.update()
+        playing = self.state == "play" and not self.versus and not self.cleared and not self.dead and not self.fight
+        self.tension.update(playing)
+        if playing:
+            self.play_time += time.dt
         self.ui_left.x = -window.aspect_ratio / 2
         if self.state == "loading":
             self.step_prebuild()
@@ -1592,54 +1638,49 @@ game.duo = lobby.duo
 
 
 class PauseMenu:
-    """使用者：Esc 不要直接回大廳 → 暫停選單（繼續／音樂音量／回大廳）。暫停時整個遊戲（館員、時鐘、計時）都停住。"""
+    """暫停選單（feel.PauseScreen 畫）：繼續／設定（開主選單的設定頁）／回主選單；右邊看目前線索和下一步。
+    單人模式暫停時整個遊戲（館員、時鐘、計時）都停住；雙人模式不能真的暫停。"""
 
     def __init__(self):
-        from menu import _button
-        from ursina import Slider
-        self.root = Entity(parent=camera.ui, z=-0.8, enabled=False, ignore_paused=True)
-        Entity(parent=self.root, model="quad", scale=(4, 2), color=color.rgba32(0, 0, 0, 150), ignore_paused=True)
-        Entity(parent=self.root, model="quad", scale=(0.62, 0.64), position=(0, -0.03), color=color.rgba32(18, 18, 22, 235),
-               ignore_paused=True)
-        Text(parent=self.root, text="暫停", position=(0, 0.2), origin=(0, 0), scale=2.2, color=color.rgb32(225, 218, 200))
-        self.bob = _button(self.root, "走路鏡頭晃動", -0.12, self.toggle_bob, x=0, width=0.4)     # 回饋：走路太抖會暈
-        self.bob_scale = self.bob.text_entity.scale
-        self.buttons = [_button(self.root, "繼續遊戲", 0.07, self.resume, x=0, width=0.4), self.bob,
-                        _button(self.root, "回到大廳（這局會結束）", -0.21, self.quit, x=0, width=0.4)]
-        self.bob_label()
-        Text(parent=self.root, text="音樂", position=(-0.19, -0.035), scale=0.9, color=color.light_gray)
-        self.music = Slider(min=0, max=100, default=int(game.bgm_volume * 100), step=5, dynamic=True,
-                            parent=self.root, position=(-0.1, -0.045), scale=0.5, ignore_paused=True)
-        self.music.on_value_changed = lambda: game.set_bgm_volume(self.music.value / 100)
-        for e in [self.music, *self.buttons] + list(self.music.children) + [c for b in self.buttons for c in b.children]:
-            e.ignore_paused = True
+        from feel import PauseScreen
+        self.screen = PauseScreen(game)
 
     @property
     def active(self):
-        return self.root.enabled
-
-    def bob_label(self):
-        self.bob.text = f"走路鏡頭晃動：{'開' if game.head_bob else '關（防暈）'}"
-        if getattr(self, "bob_scale", None) is not None:
-            self.bob.text_entity.scale = self.bob_scale
-
-    def toggle_bob(self):
-        game.set_head_bob(not game.head_bob)
-        self.bob_label()
+        return self.screen.active or (lobby.root.enabled and lobby.overlay_back is not None)
 
     def open(self):
         game.state = "pause"
         game.update_prompt(off=True)
-        self.music.value = int(round(game.bgm_volume * 100))
-        self.root.enabled = True
+        self.screen.sel = 0
+        self.screen.show()
         application.paused = not game.versus     # 雙人模式不能真的暫停：只停自己這台會讓兩邊對不上（路人、時間）
         game.player.relative = False
         mouse.enabled = True       # 玩家平常把 Ursina 的 mouse 關掉自己算視角，暫停時要打開，不然按鈕點不到
         mouse.locked = False
         mouse.visible = True
 
+    def input(self, key):
+        if lobby.root.enabled and lobby.overlay_back is not None:
+            lobby.input(key)
+            return
+        act = self.screen.input(key)
+        if act == "resume":
+            self.resume()
+        elif act == "settings":
+            self.screen.hide()
+            lobby.show_overlay("settings", self.back_from_settings)
+        elif act == "quit":
+            self.quit()
+
+    def back_from_settings(self):
+        self.screen.show()
+
     def resume(self):
-        self.root.enabled = False
+        self.screen.hide()
+        if lobby.overlay_back is not None:
+            lobby.overlay_back = None
+            lobby.hide()
         application.paused = False
         game.state = "play"
         mouse.locked = True
@@ -1676,8 +1717,20 @@ def handle_input(key):
         game.entry_key(key)
         return
     if game.state == "pause":
-        if key == "escape":
-            pause_menu.resume()
+        pause_menu.input(key)
+        return
+    if game.results.active:
+        act = game.results.input(key)
+        if act == "menu":
+            game.to_lobby()
+        elif act == "again":
+            game.to_lobby()
+            lobby.start()
+        return
+    if game.state == "play" and not game.versus and game.tutorial.input(key):
+        return
+    if game.won and game.cleared and key == "enter" and not game.results.active:
+        game.open_results()
         return
     if key in ("enter", "x") and game.note_bg.enabled and not game.cleared and game.state == "play":
         game.hide_note()

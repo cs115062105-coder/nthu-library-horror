@@ -276,6 +276,31 @@ def head_shape(skin, hair, style="short"):
     return cached(("head", skin, hair, style), build)
 
 
+# 被痛扁的傷（使用者：扁室友時加細節，例如瘀青）：越打越多，照順序一塊一塊加上去
+BRUISES = [
+    ("eye_l", lambda s: (s.ellipsoid((-0.046, 0.047, 0.121), (0.03, 0.026, 0.012), (88, 52, 110), seg=12, rings=6),
+                         s.ellipsoid((-0.043, 0.05, 0.126), (0.013, 0.017, 0.008), (30, 24, 28), seg=10, rings=6))),
+    ("cheek_r", lambda s: s.ellipsoid((0.07, -0.004, 0.104), (0.026, 0.022, 0.014), (150, 70, 90), seg=12, rings=6)),
+    ("bump", lambda s: s.ellipsoid((0.035, 0.112, 0.104), (0.03, 0.03, 0.024), (235, 140, 125), seg=12, rings=7)),
+    ("nose", lambda s: (s.ellipsoid((0, 0.016, 0.142), (0.012, 0.012, 0.01), (205, 70, 70), seg=8, rings=5),
+                        s.box((0.004, -0.012, 0.134), (0.005, 0.02, 0.004), (170, 20, 25)))),
+    ("eye_r", lambda s: (s.ellipsoid((0.046, 0.047, 0.121), (0.03, 0.026, 0.012), (88, 52, 110), seg=12, rings=6),
+                         s.ellipsoid((0.043, 0.05, 0.126), (0.013, 0.017, 0.008), (30, 24, 28), seg=10, rings=6))),
+    ("lip", lambda s: s.ellipsoid((-0.012, -0.04, 0.13), (0.016, 0.009, 0.008), (175, 50, 60), seg=8, rings=5)),
+    ("cheek_l", lambda s: s.ellipsoid((-0.074, -0.01, 0.1), (0.024, 0.02, 0.014), (120, 70, 120), seg=12, rings=6)),
+    ("plaster", lambda s: (s.box((0.062, 0.088, 0.115), (0.05, 0.016, 0.006), (235, 205, 170), rot=(0, 25, 30)),
+                           s.box((0.062, 0.088, 0.115), (0.016, 0.05, 0.006), (235, 205, 170), rot=(0, 25, 30)))),
+]
+
+
+def bruise_shape(i):
+    def build():
+        s = Shape()
+        BRUISES[i][1](s)
+        return s
+    return cached(("bruise", i), build)
+
+
 def glasses_shape():
     """細框眼鏡（另外一塊，可以每局換戴不戴）。"""
     def build():
