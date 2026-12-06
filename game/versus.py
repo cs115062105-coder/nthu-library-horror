@@ -309,6 +309,7 @@ class Versus:
             if self.mode == "hide":
                 for n in sitting[:LOOK_READERS] + walking[:LOOK_WALKERS]:
                     dress_outfit(n, self.outfit)
+                    n.twin = True
             elif f == mate_floor and sitting:   # 巡館：這層第一個坐著的就是 AI 室友，旁邊幾個穿得很像
                 mate = sitting[0]
                 dress_outfit(mate, self.outfit)
@@ -579,7 +580,7 @@ class Versus:
         """還在門口等電梯時取消（電梯照樣開過來，樓層燈不變）。"""
         if self.ride is not None and not self.in_car():
             self.ride = None
-            self.g.show_hint(why, 2)
+            self.g.show_hint(why, 2, level="info")
 
     def near_car(self):
         door = self.car_door(self.floor)
@@ -772,12 +773,106 @@ class Versus:
             return
         t = self.rng.choice(here)
         crowd = self.crowds[t["floor"]]
-        walkers = [n for n in crowd.npcs if n.mode == "walk" and n.pause <= 0]
+        walkers = [n for n in crowd.npcs if n.mode == "walk" and n.pause <= 0 and n.exit is None]
         if walkers:
             n = min(walkers, key=lambda n: (n.root.position - t["pos"]).length() + self.rng.uniform(0, 12))
             path = path_to(crowd.world.reach(), n.root.position, t["pos"])
             if path:
                 n.goal, n.path = t["pos"], path
+
+    # ---------- 路人換樓層 ----------
+    # 使用者（12/6）：路人要會走樓梯、搭電梯，但每層人數要平均 → 一次配一對：A 層一個人走去樓梯（或電梯），
+    # 同時 B 層一個人也走去，兩個都進去之後交換樓層。每層人數永遠不變，跟室友穿一樣的人只跟一樣的人換。
+    # 電梯門上的樓層燈不跟著路人動（那是給玩家看的線索）。
+    def exit_spot(self, f, via):
+        w = self.world_of(f)
+        if via == "lift":
+            door = self.car_door(f)
+            if door:
+                return door[0]
+        pts = [st["pos"] for st in w.stairs.values()] if w.stairs else []
+        if not pts:
+            return None
+        p = self.rng.choice(pts)
+        return cell_pos(*min(w.reach(), key=lambda k: (cell_pos(*k) - p).length()))
+
+    def npc_trips(self, dt):
+        if not self.started or self.over:
+            return
+        active = {self.view, (self.remote or {}).get("v", self.view)}
+        trip = getattr(self, "trip", None)
+        if trip is None:
+            self.trip_cd = getattr(self, "trip_cd", self.rng.uniform(8, 20)) - dt
+            if self.trip_cd > 0:
+                return
+            self.trip_cd = self.rng.uniform(12, 30)
+            fa, fb = self.rng.sample(FLOORS, 2)
+            via = "lift" if self.car_door(fa) and self.car_door(fb) and self.rng.random() < 0.4 else "stairs"
+            ok = lambda n, f: (n.mode == "walk" and n.seat is None and n.exit is None and not n.away
+                               and (f, self.crowds[f].npcs.index(n)) != self.target)
+            pa = [n for n in self.crowds[fa].npcs if ok(n, fa)]
+            if not pa:
+                return
+            a = self.rng.choice(pa)
+            pb = [n for n in self.crowds[fb].npcs if ok(n, fb) and n.twin == a.twin]
+            if not pb:
+                return
+            b = self.rng.choice(pb)
+            ea, eb = self.exit_spot(fa, via), self.exit_spot(fb, via)
+            if ea is None or eb is None:
+                return
+            for n, f, e in ((a, fa, ea), (b, fb, eb)):
+                n.exit, n.at_exit, n.goal = e, False, e
+                n.path = n.route(self.crowds[f].world.reach(), e) or [e]
+                n.pause = 0
+            self.trip = trip = dict(a=(fa, a, ea), b=(fb, b, eb), via=via, t=60.0, wait={})
+        trip["t"] -= dt
+        done = 0
+        for key in ("a", "b"):
+            f, n, e = trip[key]
+            if n.away:
+                done += 1
+                continue
+            if f not in active:                 # 沒人在看那層：直接當作走到了
+                n.at_exit = True
+            if n.at_exit:
+                if trip["via"] == "lift" and f in active:      # 在電梯門口站著等一下才進去
+                    w = trip["wait"].setdefault(key, self.rng.uniform(1.5, 4.5))
+                    trip["wait"][key] = w - dt
+                    if w > 0:
+                        continue
+                n.away = True
+                n.root.enabled = False
+                done += 1
+        if done == 2:
+            (fa, a, ea), (fb, b, eb) = trip["a"], trip["b"]
+            ia, ib = self.crowds[fa].npcs.index(a), self.crowds[fb].npcs.index(b)
+            self.swap_npcs(fa, ia, fb, ib, ea, eb)
+            self.net.send({"t": "npcswap", "fa": fa, "ia": ia, "fb": fb, "ib": ib,
+                           "ea": [round(ea.x, 2), round(ea.z, 2)], "eb": [round(eb.x, 2), round(eb.z, 2)]})
+            self.trip = None
+        elif trip["t"] <= 0:                    # 卡住走不到：取消，大家照常走
+            for key in ("a", "b"):
+                f, n, e = trip[key]
+                n.exit, n.at_exit, n.goal, n.path = None, False, None, []
+                n.away = False
+                n.root.enabled = f == self.view
+            self.trip = None
+
+    def swap_npcs(self, fa, ia, fb, ib, ea=None, eb=None):
+        """A 層第 ia 個和 B 層第 ib 個交換樓層（兩台做一樣的事，路人編號才對得上）。"""
+        la, lb = self.crowds[fa].npcs, self.crowds[fb].npcs
+        a, b = la[ia], lb[ib]
+        la[ia], lb[ib] = b, a
+        ea = ea or Vec3(a.root.x, 0, a.root.z)
+        eb = eb or Vec3(b.root.x, 0, b.root.z)
+        for n, f, at in ((a, fb, eb), (b, fa, ea)):      # 從另一層的樓梯口／電梯門口走出來
+            n.root.position = Vec3(at.x, 0, at.z)
+            n.exit, n.at_exit, n.away = None, False, False
+            n.goal, n.path, n.trips = None, [], n.rng.randint(1, 3)
+            n.pause = n.rng.uniform(0.3, 1.5)
+            n.root.enabled = f == self.view
+            n.stand()
 
     def check_go(self):
         if self.host and self.ready_me and self.ready_them and not self.started:
@@ -806,7 +901,7 @@ class Versus:
         self.view = f
         for k, crowd in self.crowds.items():
             for n in crowd.npcs:
-                n.root.enabled = k == f
+                n.root.enabled = k == f and not n.away
         for k, root in self.roots.items():
             root.enabled = k == f
         for e in self.puddles.values():
@@ -903,7 +998,8 @@ class Versus:
         npcs = self.crowds[self.floor].npcs
         if self.role == "catcher":
             for i, n in enumerate(npcs):
-                out.append((n.position + Vec3(0, 1.0, 0), n.position, "抓住他！", lambda i=i: self.grab(i)))
+                if n.root.enabled:          # 進樓梯間／電梯的路人抓不到
+                    out.append((n.position + Vec3(0, 1.0, 0), n.position, "抓住他！", lambda i=i: self.grab(i)))
             if a is not None and self.mode == "hide":
                 out.append((a + Vec3(0, 1.0, 0), a, "抓住他！", lambda: self.grab(None)))
             for c in self.clones:
@@ -915,7 +1011,8 @@ class Versus:
                 out.append((t["look"], cell_pos(*t["cell"]), f"進廁所換衣服（剩 {self.toilet_left} 次）", self.enter_toilet))
         elif self.role == "librarian":
             for i, n in enumerate(npcs):
-                out.append((n.position + Vec3(0, 1.2, 0), n.position, "盤查這位同學", lambda i=i: self.check(i)))
+                if n.root.enabled:
+                    out.append((n.position + Vec3(0, 1.2, 0), n.position, "盤查這位同學", lambda i=i: self.check(i)))
             if a is not None:
                 out.append((a + Vec3(0, 1.2, 0), a, "盤查這位同學", lambda: self.check(None)))
             if self.desk and self.floor == "1F":
@@ -1657,6 +1754,7 @@ class Versus:
                     self.crowds[f].update()
             if self.tasks:
                 self.lure_npcs(dt)
+            self.npc_trips(dt)
         if self.role == "roommate" and self.mode == "hide":
             self.mark_task()
         self.apply_npcs()          # 加入的那台（不管哪個角色）都要照房主傳來的位置動路人
@@ -1688,7 +1786,7 @@ class Versus:
                 f = self.remote.get("v", "1F")
                 rows = []
                 for n in self.crowds[f].npcs:
-                    pose = 2 if n.mode == "read" else 0 if n.pause > 0 or n.mode == "talk" else 1
+                    pose = 3 if n.away else 2 if n.mode == "read" else 0 if n.pause > 0 or n.mode == "talk" or n.at_exit else 1
                     rows.append([round(n.root.x, 2), round(n.root.z, 2), round(n.root.rotation_y), pose])
                 self.net.send({"t": "n", "f": f, "a": rows, "time": round(self.time_left, 1)})
 
@@ -1703,6 +1801,10 @@ class Versus:
             n.root.position = target if d.length() > 3 else n.root.position + d * k
             n.root.rotation_y = angle_lerp(n.root.rotation_y, yaw, min(1.0, time.dt * 6))
             last = getattr(n, "net_pose", None)
+            n.root.enabled = pose != 3          # 走進樓梯間／電梯了
+            if pose == 3:
+                n.net_pose = pose
+                continue
             if pose == 2:
                 if last != 2:
                     n.sit()
@@ -1713,6 +1815,9 @@ class Versus:
                 n.head.rotation = (22 - 24 * lift + math.sin(n.t * 1.3) * 1.5, n.look_yaw * 0.65, 0)
             elif pose == 1:
                 n.walk_anim(6 * n.speed / 1.3)
+                n.t += time.dt
+                n.update_glance(lo=10, hi=45, every=(3, 12))       # 走路時轉頭看旁邊（兩台各自算）
+                n.head.rotation_y = n.look_yaw
             elif last != 0:
                 n.stand()
             n.net_pose = pose
@@ -1889,6 +1994,11 @@ class Versus:
                 self.take_seat(seat, True)
             self.remote_seat = seat
             self.remote = m
+        elif t == "npcswap":
+            # 房主那邊兩個路人走進樓梯間／電梯、交換了樓層；ia／ib 是交換「前」的編號
+            ia = m["ia"]
+            ib = m["ib"]
+            self.swap_npcs(m["fa"], ia, m["fb"], ib, Vec3(m["ea"][0], 0, m["ea"][1]), Vec3(m["eb"][0], 0, m["eb"][1]))
         elif t == "n":
             self.npc_rows = (m.get("f", "1F"), m["a"])
             self.time_left = m["time"]
