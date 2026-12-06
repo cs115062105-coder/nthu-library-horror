@@ -55,7 +55,8 @@ E　　　　互動、上下樓、抓室友、痛扁（狂按）
 M　　　　小地圖：小 → 放大 → 關
 Enter／X　關掉中間的紙條、筆記
 - / =　　 背景音樂音量（主選單「設定」也能調）
-ESC　　　暫停（繼續／音樂音量／走路鏡頭晃動開關／回大廳）
+ESC　　　暫停（看目前線索、下一步，也能開設定）
+Tab　　　跳過開局的新手教學
 
 小提示
 · 館員頭上冒「噓！」就是被警告了，一天三次就出局
@@ -273,7 +274,16 @@ class Lobby:
         self.blink.texture = Texture(self._chip_img("按任意鍵開始", 30), filtering="bilinear")
         self.spinner.texture = Texture(self._spinner_img(), filtering="bilinear")
         self.Texture = Texture
-        self.driver = Entity(update=self.update)
+        self.overlay_back = None          # 遊戲中暫停時開「設定」：關掉後回暫停選單
+        self.driver = Entity(update=self.update, ignore_paused=True)
+
+    def show_overlay(self, screen, back):
+        self.overlay_back = back
+        self.root.enabled = True
+        self.driver.enabled = True
+        self.screen = screen
+        self.sel[screen] = 0
+        self.dirty = True
 
     # ---------- 小貼圖 ----------
     def _chip_img(self, s, n):
@@ -305,7 +315,8 @@ class Lobby:
                 ("滑鼠靈敏度", "slider", (g.mouse_sens if g else 0.5)),
                 ("走路鏡頭晃動", "toggle", bool(g and g.head_bob)),
                 ("全螢幕", "toggle", bool(window.fullscreen)),
-                ("顯示提示箭頭", "toggle", bool(g is None or g.show_guide))]
+                ("顯示提示箭頭", "toggle", bool(g is None or g.show_guide)),
+                ("開局新手教學", "toggle", bool(g is None or g.tutorial_on))]
         return rows
 
     def set_row(self, i, value):
@@ -327,6 +338,8 @@ class Lobby:
                 window.fullscreen = value
         elif g and name == "顯示提示箭頭":
             g.set_show_guide(value)
+        elif g and name == "開局新手教學":
+            g.set_tutorial(value)
         self.dirty = True
 
     def nudge(self, i, step):
@@ -502,10 +515,10 @@ class Lobby:
         p.shade(dim=150)
         p.title((48, 30), 34)
         x0, x1 = p.W / 2 - 400, p.W / 2 + 400
-        p.panel((x0, 100, x1, 640), a=220)
+        p.panel((x0, 100, x1, 660), a=220)
         p.text((p.W / 2, 145), "設定", 40, anchor="mm")
         for i, (name, kind, v) in enumerate(self.setting_rows()):
-            y = 215 + i * 66
+            y = 205 + i * 58
             sel = i == self.sel["settings"]
             if sel:
                 p.panel((x0 + 30, y - 14, x1 - 30, y + 40), a=40, r=10, col=(255, 255, 255), outline=(0, 0, 0, 0))
@@ -527,7 +540,7 @@ class Lobby:
                 p.ellipse((cx - 11, y + 4, cx + 11, y + 26), fill=(255, 255, 255))
                 p.text((bx - 14, y + 14), "開" if v else "關", 22, fill=GRY, anchor="rm")
                 self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda i=i: self.nudge(i, 1), ("settings", i))
-        p.text((p.W / 2, 608), "↑↓ 選擇　← → 調整　Esc 返回（自動儲存）", 20, fill=GRY, anchor="mm")
+        p.text((p.W / 2, 630), "↑↓ 選擇　← → 調整　Esc 返回（自動儲存）", 20, fill=GRY, anchor="mm")
 
     # ---------- 雙人連線 ----------
     def draw_duo_mode(self, p):
@@ -756,7 +769,13 @@ class Lobby:
                 if self.setting_rows()[i][1] == "toggle":
                     self.nudge(i, 1)
             elif esc:
-                self.go("main")
+                if self.overlay_back:
+                    back, self.overlay_back = self.overlay_back, None
+                    self.hide()
+                    self.screen = "main"
+                    back()
+                else:
+                    self.go("main")
         elif sc == "duo_mode":
             if left or right:
                 self.move("duo_mode", -1 if left else 1, 2)
@@ -810,7 +829,8 @@ class Lobby:
         """背景鏡頭：在走道裡極慢地往前飄，左右輕輕晃。介面有變才重畫。"""
         from ursina import mouse
         self.t += time.dt
-        self.aim_camera(forward=min(self.t * 0.08, 3.0), sway=math.sin(self.t * 0.25) * 6)
+        if self.overlay_back is None:
+            self.aim_camera(forward=min(self.t * 0.08, 3.0), sway=math.sin(self.t * 0.25) * 6)
         if self.fade_t > 0:
             self.fade_t = max(0.0, self.fade_t - time.dt)
             self.fader.color = color.rgba32(0, 0, 0, int(200 * self.fade_t / 0.22))

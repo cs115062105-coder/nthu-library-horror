@@ -84,6 +84,7 @@ python game/main.py
 - `game/world.py`：`LEVEL` 格子地圖與 3D 場景生成
 - `game/textures.py`：材質產生
 - `game/sfx.py`：音效合成
+- `game/feel.py`：手感回饋（新手教學、被館員盯上的泛紅＋心跳、痛扁的爆炸星／震動／慢動作／連擊、結算評分＋本機排行榜、暫停選單）
 - `game/menu.py`：開始畫面（標題、主選單、選難度、說明分頁、設定、雙人連線畫面、載入畫面），用 PIL 畫成整張圖疊在 3D 背景上；難度設定在 `DIFFICULTIES`
 
 `FLOORS`（在 `world.py`）每層一張格子圖，圖例：`#` 牆、`W` 窗、`B` 書架、`K` 密集書庫、`T` 閱覽桌、`C` 自習座位、`S` 服務台、
