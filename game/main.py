@@ -57,8 +57,9 @@ def save_setting(key, value):
 
 FLOOR_LABEL = {"1F": "借還書·知識集", "2F": "期刊·學位論文·校史展示", "3F": "視聽媒體·語言學習",
                "4F": "中文圖書 000–499", "5F": "中文圖書 500–999", "6F": "西文圖書·安靜閱讀區"}
-MENU_SPOT = (7, 13)     # 大廳背景：1F 入口旁，望向圓形的知識集展區
-MENU_LIBRARIAN = (9, 13)
+MENU_SPOT = (20, 12)    # 大廳背景：1F 東側窗邊閱覽區（黃昏），館員在鏡頭後面看不到
+MENU_LIBRARIAN = (10, 13)
+MENU_YAW = 100
 SKY = color.rgb32(226, 226, 218)   # 白天的霧：遠處淡淡的米白色
 
 NOTES = {
@@ -115,6 +116,20 @@ FONT_CANDIDATES = [
 def wrap(s, width=20):
     """中文沒有空白可以斷行，固定每幾個字換一行（原本的換行保留）。"""
     return "\n".join(line[i:i + width] for line in s.split("\n") for i in range(0, max(len(line), 1), width))
+
+
+def menu_bubble(text, font_path):
+    """大廳背景的對話泡泡：白底圓角＋小尾巴。"""
+    from PIL import Image, ImageDraw, ImageFont
+    f = ImageFont.truetype(font_path, 56)
+    w = int(f.getlength(text)) + 64
+    img = Image.new("RGBA", (w, 130), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle((4, 4, w - 4, 100), 30, fill=(255, 255, 255, 245), outline=(40, 40, 40), width=4)
+    d.polygon([(w // 2 - 16, 98), (w // 2 + 16, 98), (w // 2, 126)], fill=(255, 255, 255, 245), outline=(40, 40, 40))
+    d.rectangle((w // 2 - 14, 94, w // 2 + 14, 99), fill=(255, 255, 255, 245))
+    d.text((32, 22), text, font=f, fill=(40, 40, 40))
+    return img
 
 
 def find_font():
@@ -213,6 +228,8 @@ class Game:
         self.dead = False
         self.cleared = False
         self.won = False
+        self.menu_people = []        # 大廳背景的路人
+        self.menu_bubble = None
         self.play_time = 0.0         # 這一局真的在玩的秒數（結算排行榜用）
         self.best_combo = 0
         self.tape_playing = False
@@ -702,6 +719,7 @@ class Game:
             self.state = "intro"
             self.intro.play(on_done=lambda: self.start(cfg, name, after_intro=True))
             return
+        self.clear_menu_people()
         self.session += 1
         self.cfg, self.difficulty = cfg, name
         self.read_notes.clear()
@@ -738,6 +756,7 @@ class Game:
     def start_versus(self, net, role, seed, mode="hide", char=None):
         """雙人模式：整棟 1F–6F 都蓋好（跟單人一樣先蓋完藏起來），路人和對方的身體由 versus.py 處理。"""
         from versus import Versus
+        self.clear_menu_people()
         self.session += 1
         self.items.clear()
         self.cleared = self.dead = False
@@ -861,11 +880,79 @@ class Game:
         self.player.enabled = False      # 停用時 Ursina 會把鏡頭交還給場景，滑鼠也會解鎖
         self.librarian.reset(cell_pos(*MENU_LIBRARIAN))
         self.librarian.root.look_at_2d(self.player.position, "y")
+        self.spawn_menu_people()
         lobby.show()
 
     def aim_menu_camera(self, forward, sway):
-        camera.position = cell_pos(*MENU_SPOT) + Vec3(forward, 1.6, 0)
-        camera.rotation = (4, 90 + sway, 0)
+        yaw = math.radians(MENU_YAW)
+        camera.position = cell_pos(*MENU_SPOT) + Vec3(math.sin(yaw), 0, math.cos(yaw)) * forward * 0.4 + Vec3(0, 1.6, 0)
+        camera.rotation = (6, MENU_YAW + sway, 0)
+        self.animate_menu_people()
+
+    # ---------- 大廳背景的人：窗邊坐著讀書的學生 + 走來走去的路人 ----------
+    def spawn_menu_people(self):
+        from crowd import NPC
+        self.clear_menu_people()
+        rng = random.Random()
+        eye = cell_pos(*MENU_SPOT)
+        yaw = math.radians(MENU_YAW)
+        ahead = Vec3(math.sin(yaw), 0, math.cos(yaw))
+        seats = []
+        for pos, rot in getattr(self.world, "seats", []):
+            d = pos - eye
+            dist = Vec3(d.x, 0, d.z).length()
+            if 2.5 < dist < 9 and Vec3(d.x, 0, d.z).normalized().dot(ahead) > 0.8:
+                seats.append((dist, pos, rot))
+        seats.sort(key=lambda s: s[0])
+        picked = []
+        for dist, pos, rot in seats:
+            if all((pos - q).length() > 1.2 for q in picked):
+                picked.append(pos)
+                n = NPC("學生", rng, self.font_path)
+                n.sit_at((pos, None, rot))
+                self.menu_people.append(n)
+            if len(picked) == 3:
+                break
+        if self.menu_people:      # 最靠近鏡頭的那個嘴硬
+            talker = self.menu_people[0]
+            img = menu_bubble("我真的沒讀啦！", self.font_path)
+            self.menu_bubble = Entity(parent=talker.root, model="quad", y=1.75, billboard=True,
+                                      scale=(0.42 * img.width / img.height, 0.42),
+                                      texture=Texture(img, filtering="bilinear"))
+        for i in range(2):        # 窗邊走道來回走的人
+            n = NPC(rng.choice(["學生", "學生", "市民"]), rng, self.font_path)
+            a = eye + ahead * (5.5 + i * 2.2) + Vec3(0, 0, 5)
+            b = a + Vec3(0, 0, -11)
+            if i:
+                a, b = b, a
+            n.root.position = a + (b - a) * rng.uniform(0, 0.8)
+            n.menu_path = (a, b)
+            n.menu_go = b
+            self.menu_people.append(n)
+
+    def animate_menu_people(self):
+        if self.menu_bubble:       # 泡泡只在主選單出現（標題字、其他面板後面看到會很亂）
+            self.menu_bubble.enabled = lobby.screen == "main"
+        for n in self.menu_people:
+            path = getattr(n, "menu_path", None)
+            if not path:
+                continue
+            to = n.menu_go - n.root.position
+            to.y = 0
+            if to.length() < 0.2:
+                n.menu_go = path[0] if n.menu_go == path[1] else path[1]
+                continue
+            n.root.position += to.normalized() * min(1.1 * time.dt, to.length())
+            n.root.rotation_y = math.degrees(math.atan2(to.x, to.z))
+            n.walk_anim(7)
+
+    def clear_menu_people(self):
+        doomed = []
+        for n in self.menu_people:
+            doomed += fastops._descendants(n.root) + [n.root]
+        fastops.bulk_destroy(doomed)
+        self.menu_people = []
+        self.menu_bubble = None
 
     def later(self, fn, delay):
         """延遲執行，但如果玩家已經回大廳或重開一局就取消。"""
