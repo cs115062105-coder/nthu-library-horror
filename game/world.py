@@ -15,6 +15,7 @@ from ursina.models.procedural.cone import Cone
 from ursina.models.procedural.cylinder import Cylinder
 
 import fastops
+import nav
 import textures as tx
 
 PHOTOS = Path(__file__).parent / "photos"     # 從組員拍的影片截下來的材質
@@ -590,8 +591,16 @@ class World:
             self.place_clues()
         self.build_banks()
         self.owned = [e for e in scene.entities if id(e) not in before]   # 換樓層時要拆掉的東西
+        # NPC 導航：把擋路的碰撞箱畫到 0.5 公尺小格子上（使用者：NPC 可以穿過任何東西）
+        self.nav = nav.Nav([e for e in self.owned if getattr(e, "collider", None) is not None],
+                           self.walkable, CELL, self.rows, self.cols, self.owned)
+        nav.register(self.walkable, self.nav)
+        nav.register(self.reach(), self.nav)
+        self.nav.mask(self.reach())     # 先算好，不要第一次有人找路時才算（會頓一下）
+        self.nav.mask(self.walkable)
 
     def unload(self):
+        nav.unregister(self.nav)
         fastops.bulk_destroy(self.owned)
 
     def reach(self):

@@ -14,6 +14,7 @@ from ursina import Entity, Texture, Vec3, color, destroy, raycast, scene, time
 import body
 from shading import person_shader
 
+import nav
 import textures as tx
 from world import CELL, cell_pos
 
@@ -22,8 +23,28 @@ def to_cell(pos):
     return (round(pos.x / CELL), round(-pos.z / CELL))
 
 
-def next_step(walkable, start, goal):
-    """在走道格子上做 BFS，回傳往目標方向的下一格中心點。"""
+def next_step(walkable, start, goal, owner=None):
+    """回傳往目標方向的下一個轉折點。
+    有細格子導航就整條路算一次記在 owner 身上（繞開桌椅），之後每幀只取下一個點；沒有才退回走道格子 BFS。"""
+    nv = nav.lookup(walkable)
+    if nv is not None and owner is not None:
+        key = (id(walkable), round(goal.x, 1), round(goal.z, 1))
+        route = getattr(owner, "_route", None)
+        if route is not None and route[0] == key:
+            m = nv.mask(walkable)
+            i = nv.index(start.x, start.z)
+            if i >= 0 and m[i] and not nv.clear((start.x, start.z), (route[1][0].x, route[1][0].z), m):
+                route = None        # 被傳送走了／路被擋：重算
+        if route is None or route[0] != key:
+            path = nv.path(start, goal, walkable)
+            if not path:
+                owner._route = None
+                return Vec3(start)
+            route = owner._route = (key, path)
+        path = route[1]
+        while len(path) > 1 and (Vec3(path[0].x, 0, path[0].z) - Vec3(start.x, 0, start.z)).length() < 0.02:
+            path.pop(0)
+        return path[0]
     s, g = to_cell(start), to_cell(goal)
     if s == g or g not in walkable:
         return Vec3(goal.x, 0, goal.z) if s == g else Vec3(start)
@@ -258,7 +279,7 @@ class Librarian(Person):
             if goal is None:
                 cells = [c for c in g.librarian_walkable if (cell_pos(*c) - self.root.position).length() > 8]
                 goal = self.target = cell_pos(*random.choice(cells or sorted(g.librarian_walkable)))
-            nxt = next_step(g.librarian_walkable, self.root.position, goal)
+            nxt = next_step(g.librarian_walkable, self.root.position, goal, self)
             speed = g.cfg["speed"] * (1.5 if self.lookout else 1.0)
             if nxt == self.root.position or (step_toward(self.root, nxt, speed) and to_cell(nxt) == to_cell(goal)):
                 if self.lookout:
@@ -394,7 +415,7 @@ class Roommate(Person):
             if (g.player.position - self.root.position).length() < 1.0:
                 g.catch_roommate()
                 return
-            nxt = next_step(g.world.walkable, self.root.position, self.flee_to)
+            nxt = next_step(g.world.walkable, self.root.position, self.flee_to, self)
             arrived = step_toward(self.root, nxt, g.cfg["flee"]) and to_cell(nxt) == to_cell(self.flee_to)
             self.walk_anim(14)
             if arrived or nxt == self.root.position:
@@ -456,7 +477,7 @@ class Hunter(Person):
             if goal is None:
                 cells = [c for c in g.librarian_walkable if (cell_pos(*c) - self.root.position).length() > 8]
                 goal = self.target = cell_pos(*random.choice(cells or sorted(g.librarian_walkable)))
-            nxt = next_step(g.librarian_walkable, self.root.position, goal)
+            nxt = next_step(g.librarian_walkable, self.root.position, goal, self)
             speed = g.cfg["speed"] * (1.4 if self.lookout else 0.9)
             if nxt == self.root.position or (step_toward(self.root, nxt, speed) and to_cell(nxt) == to_cell(goal)):
                 if self.lookout:

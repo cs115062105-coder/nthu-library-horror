@@ -13,6 +13,7 @@ from ursina import Entity, Vec3, color, destroy, time
 
 import body
 import fastops
+import nav
 from npc import Person, bubble, next_step, step_toward, to_cell
 from world import cell_pos
 
@@ -35,8 +36,12 @@ BARKS = {
 }
 
 
-def path_to(walkable, start, goal):
-    """走道格子上的 BFS，回傳整條路（格子中心點）。路人每換一次目的地才算一次，不用每一幀都算。"""
+def path_to(walkable, start, goal, rng=None):
+    """回傳整條路（轉折點）。路人每換一次目的地才算一次，不用每一幀都算。
+    有細格子導航（nav）就用它繞開桌椅；沒有才退回走道格子的 BFS。"""
+    nv = nav.lookup(walkable)
+    if nv is not None:
+        return nv.path(start, goal, walkable, rng)
     s, g = to_cell(start), to_cell(goal)
     if g not in walkable:
         return []
@@ -197,6 +202,10 @@ class NPC(Person):
                 self.stand()
             else:
                 if self.goal is None or not self.path:
+                    if crowd.routes_left <= 0:               # 這一幀已經有人在找路了：等下一幀，不要一起算（會頓）
+                        self.stand()
+                        return
+                    crowd.routes_left -= 1
                     if self.exit is not None:                # 走到樓梯口／電梯門口：等換樓層
                         self.at_exit = True
                         self.stand()
@@ -220,6 +229,9 @@ class NPC(Person):
                     self.path = self.route(walkable, self.goal)
                     self.pause = self.rng.uniform(1.0, 4.0)
                     return
+                if self.give_way(game, walkable, crowd):
+                    self.stand()
+                    return
                 if self.walk_to(self.path[0]):
                     self.path.pop(0)
                 self.walk_anim(6 * self.speed / 1.3)
@@ -230,8 +242,12 @@ class NPC(Person):
             if self.timer <= 0:      # 讀累了：起來走一走、去找書、去廁所……
                 crowd.release(self.seat)
                 self.seat = None
-                self.root.position = cell_pos(*to_cell(self.root.position)) if to_cell(self.root.position) in walkable \
-                    else crowd.near_walk(self.root.position)
+                nv = nav.lookup(walkable)
+                if nv is not None:          # 從椅子上站起來：站到旁邊的空地，不要站在桌子裡
+                    self.root.position = nv.snap(self.root.position, walkable)
+                else:
+                    self.root.position = cell_pos(*to_cell(self.root.position)) if to_cell(self.root.position) in walkable \
+                        else crowd.near_walk(self.root.position)
                 self.mode, self.goal, self.trips, self.path = "walk", None, self.rng.randint(1, 3), []
                 self.stand()
                 return
@@ -251,7 +267,53 @@ class NPC(Person):
             self.head.rotation_y = math.sin(self.t) * 8
 
 
+    def give_way(self, game, walkable, crowd):
+        """使用者（12/8）：NPC 可以穿過任何東西（也會穿過玩家和其他路人）。
+        前方 1 公尺內有人：先往右邊閃（靠右走，兩個人迎面走來會各自往右錯開）；閃不了就停下來等，
+        等太久就換一條路。回傳 True = 這一幀停著不動。"""
+        self.dodge_cd = getattr(self, "dodge_cd", 0.0) - time.dt
+        pos = Vec3(self.root.x, 0, self.root.z)
+        fwd = self.path[0] - pos
+        fwd.y = 0
+        if fwd.length() < 0.05:
+            return False
+        fwd = fwd.normalized()
+        others = [n.root.position for n in crowd.npcs
+                  if n is not self and not n.away and n.mode in ("walk", "to_seat", "talk")]
+        if crowd.world is None or crowd.world is game.world:
+            others.append(game.player.position)
+        ahead = None
+        for q in others:
+            d = Vec3(q.x - pos.x, 0, q.z - pos.z)
+            dist = d.length()
+            if 0.01 < dist < 1.0 and (d / dist).dot(fwd) > 0.55:
+                ahead = q
+                break
+        if ahead is None:
+            self.wait = 0.0
+            return False
+        nv = nav.lookup(walkable)
+        if self.dodge_cd <= 0 and nv is not None:
+            right = Vec3(fwd.z, 0, -fwd.x)
+            m = nv.mask(walkable)
+            for side in (right, -right):
+                cand = pos + side * 0.7 + fwd * 0.5
+                if nv.clear((pos.x, pos.z), (cand.x, cand.z), m) and \
+                        nv.clear((cand.x, cand.z), (self.path[0].x, self.path[0].z), m):
+                    self.path.insert(0, cand)
+                    self.dodge_cd = 1.2
+                    return False
+        self.wait = getattr(self, "wait", 0.0) + time.dt
+        if self.wait > 2.5 and self.goal is not None:     # 一直被擋：換一條路（或放棄這個目的地）
+            self.wait = 0.0
+            self.path = self.route(walkable, self.goal)
+            if not self.path:
+                self.goal = None
+        return True
+
     def route(self, walkable, goal):
+        if nav.lookup(walkable) is not None:     # 細格子導航已經拉直、隨機偏過了
+            return path_to(walkable, self.root.position, goal, self.rng)
         return smooth_path(walkable, self.root.position, path_to(walkable, self.root.position, goal), self.rng)
 
     @staticmethod
@@ -327,6 +389,7 @@ class Crowd:
         self.cells = []
         self.rng = random.Random()
         self.global_cd = 0.0
+        self.routes_left = 1    # 每一幀最多幾個路人重新找路
         self.world = None       # 雙人模式每層一個 Crowd，記住自己是哪層；單人模式用 game.world
 
     def clear(self):
@@ -347,7 +410,7 @@ class Crowd:
             return
         for _ in range(walkers):
             n = NPC(rng.choice(["學生", "學生", "市民", "教授"]), rng, fp)
-            n.root.position = cell_pos(*rng.choice(walk))
+            n.root.position = world.nav.snap(cell_pos(*rng.choice(walk)), world.reach())
             self.npcs.append(n)
         spots = [s for s in self.game.roommate.find_spots(world) if all((s[0] - t).length() > 0.5 for t in taken)]
         rng.shuffle(spots)
@@ -383,7 +446,7 @@ class Crowd:
     def stand_spot(self, world, anchor, near=3.5):
         """離 anchor 大約 near 公尺、站得到的走道格子。"""
         cells = sorted(world.reach(), key=lambda c: abs((cell_pos(*c) - anchor).length() - near))
-        return cell_pos(*cells[0]) if cells else anchor
+        return world.nav.snap(cell_pos(*cells[0]), world.reach()) if cells else anchor
 
     def seat_decoys(self, world, roommate, outfit, n=7):
         """4F：在室友附近的桌子坐滿學生，穿著跟室友很像但不完全一樣。回傳被坐走的位置。"""
@@ -423,6 +486,7 @@ class Crowd:
     def update(self):
         g = self.game
         walkable = (self.world or g.world).reach()
+        self.routes_left = 1
         self.global_cd -= time.dt
         for n in self.npcs:
             n.update(g, walkable, self)
