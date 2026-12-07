@@ -1841,7 +1841,7 @@ mouse.ignore_paused = True
 
 
 def handle_input(key):
-    if key == "f3":                 # 任何畫面都能開關 FPS
+    if key in ("f3", "`"):          # 任何畫面都能開關 FPS（Mac 的 F3 是「指揮中心」會縮小視窗 → 也可以按 ` 鍵，數字 1 左邊那顆）
         game.toggle_fps()
         return
     if game.state == "pickroom":

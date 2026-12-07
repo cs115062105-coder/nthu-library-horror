@@ -48,6 +48,31 @@ def child_single():
     for scr in ("title", "main", "diff", "help", "settings", "board", "duo_mode", "duo_room"):
         lobby.show(scr) if scr == "title" else lobby.go(scr, sound=False)
         _steps(app, 3)
+    # 設定頁：真的用「滑鼠點」畫質按鈕和拉音量滑桿（之前整列的空白點擊區蓋在按鈕上面，點不動）
+    lobby.go("settings", sound=False)
+    _steps(app, 3)
+    rows = [r[0] for r in lobby.setting_rows()]
+    qi = next(i for i, n in enumerate(rows) if n.startswith("畫質"))
+    btns = sorted([b for b, fn, k in lobby.hits if k == ("settings", qi) and b[2] - b[0] == 80], key=lambda b: b[0])
+    for j in (0, 1, 2):
+        b = btns[j]
+        lobby.mouse_base = lambda b=b: ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+        lobby.input("left mouse down")
+        lobby.input("left mouse up")
+        _steps(app, 2)
+        assert g.quality == j, f"點畫質第 {j} 個按鈕沒反應"
+    si = rows.index("音效音量")
+    bar = [b for b, fn, k in lobby.hits if k == ("settings", si) and b[2] - b[0] < 400][0]
+    lobby.mouse_base = lambda: (bar[0] + 14 + (bar[2] - bar[0] - 28) * 0.3, (bar[1] + bar[3]) / 2)
+    lobby.input("left mouse down")
+    from ursina import mouse
+    mouse.left = True
+    _steps(app, 3)
+    mouse.left = False
+    _steps(app, 2)
+    assert abs(g.sfx_volume - 0.3) < 0.06, f"拉音效滑桿沒反應（{g.sfx_volume}）"
+    del lobby.mouse_base
+    g.set_sfx_volume(1.0)
     lobby.go("main", sound=False)
     for quality in (0, 2):                     # 低畫質、高畫質各開一局
         g.set_quality(quality)

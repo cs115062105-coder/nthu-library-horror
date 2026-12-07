@@ -709,17 +709,18 @@ class Lobby:
                 cx = sx0 + (sx1 - sx0) * v
                 p.ellipse((cx - 11, y + 3, cx + 11, y + 25), fill=(255, 255, 255))
                 p.text((x1 - 60, y + 14), f"{int(round(v * 100))}", 22, anchor="rm")
+                self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))    # 整列先登記，滑桿才點得到
                 self.hit((sx0 - 14, y - 10, sx1 + 14, y + 38), lambda i=i, a=sx0, b=sx1: self.start_drag(i, a, b),
                          ("settings", i))
-                self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))
             elif kind == "choice":
+                # 整列的點擊區要先登記：點擊時是從最後登記的往前找，按鈕登記在後面才點得到（之前反過來，按鈕點不動）
+                self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))
                 for j, qname in enumerate(("低", "中", "高")):
                     bx = x0 + 450 + j * 100
                     on = j == v
                     p.rrect((bx, y + 1, bx + 80, y + 31), 14, fill=YEL if on else (70, 72, 84))
                     p.text((bx + 40, y + 16), qname, 20, fill=INK if on else (200, 200, 210), anchor="mm")
                     self.hit((bx, y - 6, bx + 80, y + 38), lambda i=i, j=j: self.set_row(i, j), ("settings", i))
-                self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))
             else:
                 bx = x1 - 140
                 p.rrect((bx, y + 1, bx + 80, y + 29), 14, fill=(80, 190, 110) if v else (90, 90, 100))
