@@ -109,12 +109,19 @@ class Player(FirstPersonController):
         if not self.relative:
             w, h = win.getXSize(), win.getYSize()
             if abs(x - w / 2) > w / 4 or abs(y - h / 2) > h / 4:
-                win.movePointer(0, w // 2, h // 2)
-                self.last = None      # 拉回去之後實際停在哪裡，下一幀讀了才算數
+                moved = win.movePointer(0, w // 2, h // 2)
+                if moved and sys.platform == "win32":
+                    # Windows 拉回去的位置是準的：直接把中間當參考點。以前這裡也設成 None，
+                    # 拉回後的那一幀轉頭量會變 0，一直轉頭時就規律地頓一下（使用者：Windows 沒 Mac 順）
+                    self.last = (w // 2, h // 2)
+                else:
+                    self.last = None  # Mac：拉回去之後實際停在哪裡不一定，下一幀讀了才算數
         if self.skip > 0:          # 剛鎖定滑鼠的前幾幀位置還不準
             self.skip -= 1
             return 0, 0
-        if abs(dx) > MAX_PIXELS or abs(dy) > MAX_PIXELS:
+        # 高解析度螢幕（Windows 開了 DPI 之後像素變多）快速轉頭一幀可能超過 150 像素 → 門檻跟著視窗大小放大，不然會被當雜訊丟掉、頓一下
+        limit = max(MAX_PIXELS, win.getYSize() * 0.3)
+        if abs(dx) > limit or abs(dy) > limit:
             return 0, 0
         return dx, dy
 
