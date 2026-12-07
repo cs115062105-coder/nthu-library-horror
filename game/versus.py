@@ -2192,7 +2192,7 @@ class Versus:
                 continue
             role = st.get("role")
             ch = CHARS.get(role, {}).get(st.get("char"))
-            title = f"{ROLE_NAME.get(role, role)}" + (f"・{ch[0]}" if ch else "")
+            title = f"{ROLE_NAME.get(role, role)}" + (f"·{ch[0]}" if ch else "")
             rows = []
             if role == "roommate" and self.mode == "hide":
                 rows.append(f"考古題 {st['tasks']}/{NEED}（答錯 {st['quiz_wrong']} 次）")

@@ -405,10 +405,10 @@ class Lobby:
 
     def draw_title(self, p):
         p.shade(dim=150)
-        p.text((p.W / 2, 170), "清大總圖・閉館前", 30, fill=(255, 220, 170), anchor="mm", stroke=2)
+        p.text((p.W / 2, 170), "清大總圖·閉館前", 30, fill=(255, 220, 170), anchor="mm", stroke=2)
         p.title((p.W / 2, 290), 120, "mm")
         p.text((p.W / 2, 405), "說好一起擺爛，結果你偷卷？", 34, anchor="mm", stroke=2)
-        p.text((p.W - 30, 700), "清大程設 Final Project・第 17 組", 18, fill=GRY, anchor="rd")
+        p.text((p.W - 30, 700), "清大程設 Final Project·第 17 組", 18, fill=GRY, anchor="rd")
         self.hit((0, 0, p.W, p.H), lambda: self.go("main"))
         bx, by = self.to_ui(p.W / 2, 586)
         self.blink.position = (bx, by)
@@ -451,7 +451,7 @@ class Lobby:
             p.rrect((x + 30, 240, x + 90, 246), 2, fill=cols[i])
             p.text((x + 30, 262), n, 48, fill=cols[i] if sel else WHITE)
             for k, s in enumerate(DIFFICULTIES[n]["points"]):
-                p.text((x + 30, 360 + k * 44), "・" + s, 22)
+                p.text((x + 30, 360 + k * 44), "·" + s, 22)
             self.hit((x, 200, x + cw, 560), lambda i=i: self.pick_diff(i), ("diff", i))
         p.text((p.W / 2, 630), "← → 選擇　　Enter 開始　　Esc 返回", 22, fill=GRY, anchor="mm")
 
@@ -507,7 +507,7 @@ class Lobby:
         y = 232
         for ln in tips.split("\n"):
             for j, part in enumerate(p.wrap(ln.lstrip("· "), 19, x1 - mid - 70)):
-                p.text((mid + (0 if j == 0 else 18), y), ("・" if j == 0 else "") + part, 19)
+                p.text((mid + (0 if j == 0 else 18), y), ("·" if j == 0 else "") + part, 19)
                 y += 28
             y += 6
 
@@ -547,7 +547,7 @@ class Lobby:
         from versus import MODES, ROLE_NAME, ROUND
         p.shade(dim=150)
         p.title((48, 30), 34)
-        p.text((p.W / 2, 120), "雙人連線・選模式", 44, anchor="mm", stroke=1)
+        p.text((p.W / 2, 120), "雙人連線·選模式", 44, anchor="mm", stroke=1)
         p.text((p.W / 2, 170), "兩台電腦連同一個 Wi-Fi 或手機熱點", 22, fill=GRY, anchor="mm")
         info = {"hide": ("躲貓貓", ["室友混在穿得一樣的同學裡，", "翻 3 份考古題再從 1F 溜出去。",
                                     "抓人的要認出他，抓錯 2 次就輸。"]),
@@ -583,7 +583,7 @@ class Lobby:
         mode = duo.mode
         p.shade(dim=150)
         p.title((48, 30), 34)
-        p.text((p.W / 2, 115), MODE_NAME[mode].split("：")[0] + "・開房間或加入", 40, anchor="mm", stroke=1)
+        p.text((p.W / 2, 115), MODE_NAME[mode].split("：")[0] + "·開房間或加入", 40, anchor="mm", stroke=1)
         items = self.room_items()
         cur = items[min(self.sel["duo_room"], len(items) - 1)]
         cw, gap = 510, 40
@@ -621,7 +621,7 @@ class Lobby:
                     outline=YEL + (255,) if on else (0, 0, 0, 0), width=2)
             p.text((rx + 55, y + 7), info.get("name", "房間"), 24)
             mn = MODE_NAME.get(info.get("mode"), "").split("：")[0]
-            sub = f"{mn}・他當{ROLE_NAME.get(info.get('role'), '?')}" if mn else ""
+            sub = f"{mn}·他當{ROLE_NAME.get(info.get('role'), '?')}" if mn else ""
             p.text((rx + 55, y + 37), sub, 18, fill=GRY)
             p.text((rx + cw - 55, y + 31), ip, 18, fill=GRY, anchor="rm")
             self.hit((rx + 35, y, rx + cw - 35, y + 62), lambda ip=ip: self.room_join(ip), ("duo_room", ("room", ip)))
@@ -650,7 +650,7 @@ class Lobby:
             p.text((p.W / 2, 215), "房間開好了，等對方加入……", 34, anchor="mm")
             p.text((p.W / 2, 400), "對方在「加入」會看到這個房間，或輸入", 22, fill=GRY, anchor="mm")
             p.text((p.W / 2, 452), duo.my_ip(), 48, fill=YEL, anchor="mm")
-            p.text((p.W / 2, 510), f"{mode}・你當{ROLE_NAME[duo.my_role]}", 22, fill=GRY, anchor="mm")
+            p.text((p.W / 2, 510), f"{mode}·你當{ROLE_NAME[duo.my_role]}", 22, fill=GRY, anchor="mm")
             p.text((p.W / 2, 548), "Mac 問「允許傳入連線」、Windows 跳防火牆，請按允許", 17, fill=GRY, anchor="mm")
         else:
             p.text((p.W / 2, 215), "連線中……", 34, anchor="mm")

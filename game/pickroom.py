@@ -589,7 +589,7 @@ class PickRoom:
             foot = "已經選了這個角色。走到門口的地墊上就是準備好了。" if picked else "再按一次 E 選這個角色　　走開就關掉"
         else:
             foot = f"這是{ROLE_NAME[s['role']]}的角色，你不能選。知己知彼！"
-        img = card_image(self.font, name, f"技能：{skill}（Q）・{'充能制' if not cd else f'冷卻 {cd} 秒'}", [desc], foot,
+        img = card_image(self.font, name, f"技能：{skill}（Q）·{'充能制' if not cd else f'冷卻 {cd} 秒'}", [desc], foot,
                          accent=SIDE_COL[s["role"]])
         self.card.texture = tex(img)
         self.card.scale, self.card.y = (0.84, 0.355), -0.24
@@ -677,11 +677,11 @@ class PickRoom:
         role = duo.pick_role
         other = MODES[duo.pick_mode][0] if MODES[duo.pick_mode][1] == role else MODES[duo.pick_mode][1]
         mine = CHARS[role][duo.char][0] if self.chosen else "還沒選"
-        head = f"{ROOM[role]['name']}・你是{ROLE_NAME[role]}"
+        head = f"{ROOM[role]['name']}·你是{ROLE_NAME[role]}"
         sub = "角色前按 E 看介紹，再按 E 選他；選好站上門口地墊就是準備好了。Esc 離開"
-        chips = [(f"你：{mine}{'・準備好了' if duo.ready_me else ''}", duo.ready_me),
+        chips = [(f"你：{mine}{'·準備好了' if duo.ready_me else ''}", duo.ready_me),
                  (f"對方（{ROLE_NAME[other]}）：{'已選好' if duo.their_chosen else '選擇中'}"
-                  f"{'・準備好了' if duo.ready_them else ''}", duo.ready_them)]
+                  f"{'·準備好了' if duo.ready_them else ''}", duo.ready_them)]
         if duo.ready_them and not self.their_ready:
             self.toast(f"對方（{ROLE_NAME[other]}）準備好了！", 3)
             self.game.play("chime")

@@ -561,7 +561,7 @@ class PauseScreen:
         p.img.paste((8, 8, 14, 205), (0, 0) + p.img.size)
         p.shade(left=600, dim=0, vignette=False)
         p.text((70, 60), "暫停", 64, fill=(255, 236, 200), stroke=2, sc=(150, 30, 30))
-        sub = g.clock_text.text.replace("　", "・") if g.clock_text.text else ""
+        sub = g.clock_text.text.replace("　", "·") if g.clock_text.text else ""
         p.text((76, 150), sub[:40], 20, fill=GRY)
         self.hits = []
         for i, name in enumerate(PAUSE_ITEMS):
