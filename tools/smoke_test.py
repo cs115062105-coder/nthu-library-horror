@@ -1,0 +1,199 @@
+"""自動冒煙測試：合併前跑一次，確定「開遊戲 → 單人破關 → 回主選單」和「雙人兩台連線 → 室友拿齊逃出去 → 結算」都不會當掉。
+
+用法（在專案資料夾）：
+    python tools/smoke_test.py            # 全部跑（單人＋雙人），會開幾個遊戲視窗，跑完自己關
+    python tools/smoke_test.py single     # 只跑單人
+    python tools/smoke_test.py duo        # 只跑雙人（同一台電腦開兩個遊戲，自己連自己）
+Linux 雲端沒有螢幕時會自動用 xvfb-run。設定檔和排行榜寫在暫存資料夾，不會動到你自己的紀錄。
+最後一行印「全部通過」才算過；任何一步出錯會印出錯誤並回傳失敗。
+"""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+GAME = ROOT / "game"
+
+
+# ---------------- 在遊戲程序裡面跑的部分 ----------------
+def _boot():
+    sys.path.insert(0, str(GAME))
+    os.chdir(GAME)
+    import main
+    main.game.intro_seen = True
+    return main
+
+
+def _steps(app, n):
+    for _ in range(n):
+        app.step()
+
+
+def _wait(app, cond, secs, what):
+    t = time.time()
+    while not cond():
+        if time.time() - t > secs:
+            raise RuntimeError(f"等太久：{what}")
+        app.step()
+
+
+def child_single():
+    m = _boot()
+    g, app, lobby = m.game, m.app, m.lobby
+    _steps(app, 10)
+    for scr in ("title", "main", "diff", "help", "settings", "board", "duo_mode", "duo_room"):
+        lobby.show(scr) if scr == "title" else lobby.go(scr, sound=False)
+        _steps(app, 3)
+    lobby.go("main", sound=False)
+    for quality in (0, 2):                     # 低畫質、高畫質各開一局
+        g.set_quality(quality)
+        lobby.start()
+        _wait(app, lambda: g.state == "play", 600, "單人開局")
+        _steps(app, 30)
+        for fl in ("2F", "3F", "4F"):
+            g.load_floor(fl, came="up")
+            g.spawn_roommate()
+            _steps(app, 20)
+        g.items.add("phase2")
+        for fl in ("5F", "6F"):
+            g.load_floor(fl, came="up")
+            g.spawn_roommate()
+            _steps(app, 20)
+        g.play_time = 300
+        g.items.add("notes")
+        g.ending()
+        _steps(app, 10)
+        m.handle_input("enter")                 # 看評分
+        _steps(app, 5)
+        assert g.results.active, "結算畫面沒有出現"
+        for ch in "smoke":
+            m.handle_input(ch)
+        m.handle_input("enter")                 # 存名字
+        _steps(app, 5)
+        m.handle_input("escape")                # 回主選單
+        _steps(app, 10)
+        if g.state != "menu":
+            g.to_lobby()
+            _steps(app, 5)
+        assert g.state == "menu", f"沒有回到主選單（{g.state}）"
+    m.handle_input("f3")
+    _steps(app, 5)
+    print("SMOKE-OK single", flush=True)
+
+
+def child_duo(side):
+    m = _boot()
+    g, app, lobby = m.game, m.app, m.lobby
+    import versus
+    from pickroom import BASE
+    from ursina import Vec3
+    _steps(app, 10)
+    lobby.input("space")
+    d = lobby.duo
+    d.open()
+    _steps(app, 3)
+    lobby.input("enter")
+    _steps(app, 5)
+    if side == "host":
+        lobby.input("enter")
+        lobby.input("enter")                     # 我當偷卷室友，開房間
+    else:
+        _steps(app, 20)
+        t = time.time()
+        while not d.room_list() and time.time() - t < 15:
+            app.step()
+        rooms = d.room_list()
+        lobby.room_join(rooms[0][0] if rooms else "127.0.0.1")
+    _wait(app, lambda: d.picking, 90, "進選角大廳")
+    r = d.room
+    _steps(app, 20)
+    st = r.stands[0]                              # 走到第一個角色前面，E 看卡、E 選他，站到門口
+    g.player.position = BASE + st["pos"] + Vec3(-1.4 if st["pos"].x > 0 else 1.4, 0, 0)
+    g.player.rotation_y = 90 if st["pos"].x > 0 else -90
+    _steps(app, 10)
+    r.input("e")
+    _steps(app, 5)
+    r.input("e")
+    _steps(app, 5)
+    g.player.position = BASE + r.mat_pos
+    _wait(app, lambda: g.versus and g.versus.started, 600, "雙人開局")
+    v = g.versus
+    _steps(app, 60)
+    if v.role == "roommate":
+        v.done = set(range(versus.NEED))        # 假裝考古題都拿齊了：1F 要出現「從閘門溜出去」
+        for _ in range(30):
+            g.targets()
+            g.update_prompt()
+            app.step()
+        v.exit_spot()                          # 這個以前被同名函式蓋掉過（#128）
+        v.escape()
+    _wait(app, lambda: v.over, 60, "這局結束")
+    _steps(app, 60)
+    assert v.winner == "roommate", f"室友逃出去應該是室友贏（{v.winner}）"
+    print(f"SMOKE-OK duo {side}", flush=True)
+
+
+# ---------------- 外面負責開程序、看結果 ----------------
+def _cmd(args):
+    base = [sys.executable, str(Path(__file__).resolve())] + args
+    if sys.platform.startswith("linux") and not os.environ.get("DISPLAY") and shutil.which("xvfb-run"):
+        return ["xvfb-run", "-a", "-s", "-screen 0 1280x720x24"] + base
+    return base
+
+
+def _run(name, procs):
+    ok = True
+    for tag, p, log in procs:
+        try:
+            p.wait(timeout=1500)
+        except subprocess.TimeoutExpired:
+            p.kill()
+        out = Path(log).read_text(errors="replace")
+        good = f"SMOKE-OK {tag}" in out
+        ok &= good
+        print(f"{'通過' if good else '失敗'}：{tag}")
+        if not good:
+            tail = [ln for ln in out.splitlines() if "ALSA" not in ln and "AL lib" not in ln][-25:]
+            print("\n".join("    " + ln for ln in tail))
+    return ok
+
+
+def main():
+    what = sys.argv[1] if len(sys.argv) > 1 else "all"
+    if what.startswith("child-"):
+        os.environ["HOME"] = os.environ.get("SMOKE_HOME", os.environ.get("HOME", ""))
+        os.environ["USERPROFILE"] = os.environ["HOME"]
+        kind = what[len("child-"):]
+        if kind == "single":
+            child_single()
+        else:
+            child_duo(kind)
+        sys.exit(0)
+    tmp = tempfile.mkdtemp(prefix="toujuan_smoke_")
+    ok = True
+    if what in ("all", "single"):
+        env = dict(os.environ, SMOKE_HOME=os.path.join(tmp, "s"))
+        os.makedirs(env["SMOKE_HOME"], exist_ok=True)
+        log = os.path.join(tmp, "single.log")
+        p = subprocess.Popen(_cmd(["child-single"]), stdout=open(log, "w"), stderr=subprocess.STDOUT, env=env)
+        ok &= _run("single", [("single", p, log)])
+    if what in ("all", "duo"):
+        procs = []
+        for side in ("host", "client"):
+            env = dict(os.environ, SMOKE_HOME=os.path.join(tmp, side))
+            os.makedirs(env["SMOKE_HOME"], exist_ok=True)
+            log = os.path.join(tmp, f"{side}.log")
+            procs.append((f"duo {side}", subprocess.Popen(_cmd([f"child-{side}"]), stdout=open(log, "w"),
+                                                          stderr=subprocess.STDOUT, env=env), log))
+            time.sleep(8)
+        ok &= _run("duo", procs)
+    print("全部通過" if ok else "有測試失敗，看上面的錯誤")
+    sys.exit(0 if ok else 1)
+
+
+if __name__ == "__main__":
+    main()

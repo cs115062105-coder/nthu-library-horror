@@ -386,6 +386,7 @@ class Lobby:
         g = self.game
         rows = [("音樂音量", "slider", (g.bgm_volume if g else 0.5)),
                 ("音效音量", "slider", (g.sfx_volume if g else 1.0)),
+                ("畫質（下一局生效）", "choice", (g.quality if g else 2)),
                 ("滑鼠靈敏度", "slider", (g.mouse_sens if g else 0.5)),
                 ("走路鏡頭晃動", "toggle", bool(g and g.head_bob)),
                 ("全螢幕", "toggle", bool(window.fullscreen)),
@@ -401,6 +402,8 @@ class Lobby:
                 self.on_music(value)
         elif g and name == "音效音量":
             g.set_sfx_volume(value)
+        elif g and name.startswith("畫質"):
+            g.set_quality(value)
         elif g and name == "滑鼠靈敏度":
             g.set_mouse_sens(value)
         elif g and name == "走路鏡頭晃動":
@@ -420,6 +423,8 @@ class Lobby:
         kind, v = self.setting_rows()[i][1:]
         if kind == "slider":
             self.set_row(i, max(0.0, min(1.0, round(v + 0.05 * step, 2))))
+        elif kind == "choice":
+            self.set_row(i, max(0, min(2, v + step)))
         else:
             self.set_row(i, not v)
 
@@ -692,7 +697,7 @@ class Lobby:
         p.panel((x0, 100, x1, 660), a=220)
         p.text((p.W / 2, 145), "設定", 40, anchor="mm")
         for i, (name, kind, v) in enumerate(self.setting_rows()):
-            y = 205 + i * 58
+            y = 200 + i * 52
             sel = i == self.sel["settings"]
             if sel:
                 p.panel((x0 + 30, y - 14, x1 - 30, y + 40), a=40, r=10, col=(255, 255, 255), outline=(0, 0, 0, 0))
@@ -706,6 +711,14 @@ class Lobby:
                 p.text((x1 - 60, y + 14), f"{int(round(v * 100))}", 22, anchor="rm")
                 self.hit((sx0 - 14, y - 10, sx1 + 14, y + 38), lambda i=i, a=sx0, b=sx1: self.start_drag(i, a, b),
                          ("settings", i))
+                self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))
+            elif kind == "choice":
+                for j, qname in enumerate(("低", "中", "高")):
+                    bx = x0 + 450 + j * 100
+                    on = j == v
+                    p.rrect((bx, y + 1, bx + 80, y + 31), 14, fill=YEL if on else (70, 72, 84))
+                    p.text((bx + 40, y + 16), qname, 20, fill=INK if on else (200, 200, 210), anchor="mm")
+                    self.hit((bx, y - 6, bx + 80, y + 38), lambda i=i, j=j: self.set_row(i, j), ("settings", i))
                 self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))
             else:
                 bx = x1 - 140

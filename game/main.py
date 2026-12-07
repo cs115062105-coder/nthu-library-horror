@@ -49,6 +49,13 @@ from world import ORDER, World, cell_pos
 SETTINGS = Path.home() / ".tou_juan_settings.json"
 
 
+# 畫質：低／中／高（設定裡調，下一局生效）。電腦比較慢就選低：路人少一點、霧拉近，霧後面的東西整個不畫。
+# （光影 shader 本身很便宜，關掉畫面會整片發白，所以三種都開）
+QUALITY = [dict(name="低", lit=True, crowd=0.5, fog=(16.0, 55.0)),
+           dict(name="中", lit=True, crowd=0.75, fog=(22.0, 80.0)),
+           dict(name="高", lit=True, crowd=1.0, fog=(28.0, 110.0))]
+
+
 def load_setting(key, default):
     try:
         import json
@@ -156,6 +163,7 @@ def setup_font(path):
 
 class Game:
     def __init__(self, font_path):
+        self.quality = int(load_setting("quality", 2)) % len(QUALITY)    # 蓋第一層之前就要知道畫質
         set_fog(color.clear, 10, 100)      # 霧和相機位置放在場景根節點，先給預設值
         update_camera()
         self.read_notes = set()      # 跨天保留：讀過的筆記
@@ -240,6 +248,10 @@ class Game:
         self.cleared = False
         self.won = False
         self.menu_people = []        # 大廳背景的路人
+        # F3：左上角顯示 FPS（看是電腦慢還是螢幕只有 60Hz）
+        self.fps_text = Text(parent=camera.ui, text="", position=(0, 0.495), scale=0.9,
+                             origin=(0, 0.5), color=color.rgb32(120, 255, 140), z=-0.9, enabled=False)
+        self.fps_avg, self.fps_worst, self.fps_t = 60.0, 0.0, 0.0
         self.menu_bubble = None
         self.play_time = 0.0         # 這一局真的在玩的秒數（結算排行榜用）
         self.best_combo = 0
@@ -816,7 +828,8 @@ class Game:
             if name not in self.floor_cache:
                 w = World(self.font_path, name)
                 w.set_code(self.code)
-                light_scene(w.owned)
+                if self.q["lit"]:
+                    light_scene(w.owned)
                 fastops.unlist_static(w.owned)
                 w.hide()
                 self.floor_cache[name] = w
@@ -826,7 +839,7 @@ class Game:
             self.prebuild_wait = 1
             return
         self.loading.enabled = False
-        set_fog(SKY, 28.0, 110.0)
+        self.apply_fog()
         if self.versus:
             self.begin_versus()
         else:
@@ -974,10 +987,39 @@ class Game:
     def apply_view(self, built=True):
         """白天：燈全亮，只留一層很淡的霧讓遠處柔和一點。"""
         if built:
-            light_scene(self.world.owned if getattr(self, "_lit_once", False) else None)   # 新蓋的這層換成有光影的 shader
-            self._lit_once = True
+            if self.q["lit"]:
+                light_scene(self.world.owned if getattr(self, "_lit_once", False) else None)   # 新蓋的這層換成有光影的 shader
+                self._lit_once = True
             fastops.unlist_static(self.world.owned)   # 靜態的東西不用每一幀被引擎掃
-        set_fog(SKY, 28.0, 110.0)         # 霧設在場景根節點，大家一起繼承（不用逐個物件設）
+        self.apply_fog()                  # 霧設在場景根節點，大家一起繼承（不用逐個物件設）
+
+    @property
+    def q(self):
+        return QUALITY[self.quality]
+
+    def apply_fog(self):
+        start, end = self.q["fog"]
+        set_fog(SKY, start, end)
+        camera.clip_plane_far = end + 8       # 霧完全蓋住之後的東西不用畫
+
+    def set_quality(self, i):
+        self.quality = int(i) % len(QUALITY)
+        save_setting("quality", self.quality)
+
+    def update_fps(self):
+        if not self.fps_text.enabled:
+            return
+        dt = max(time.dt, 1e-4)
+        self.fps_avg += (1.0 / dt - self.fps_avg) * min(1.0, dt * 4)
+        self.fps_worst = max(self.fps_worst * (1 - min(1.0, dt * 0.5)), dt * 1000)
+        self.fps_t -= dt
+        if self.fps_t <= 0:
+            self.fps_t = 0.25
+            self.fps_text.text = f"FPS {self.fps_avg:4.0f}   最慢 {self.fps_worst:4.0f} ms   畫質 {self.q['name']}"
+
+    def toggle_fps(self):
+        self.fps_text.enabled = not self.fps_text.enabled
+        self.fps_avg, self.fps_worst, self.fps_t = 60.0, 0.0, 0.0
 
     def setup_audio(self):
         self.sounds = {}
@@ -1146,6 +1188,8 @@ class Game:
             if far:
                 self.hunter.spawn(cell_pos(*random.choice(sorted(far))))
         crowd = {"1F": (9, 9), "2F": (7, 8), "3F": (6, 7), "4F": (6, 4), "5F": (6, 8), "6F": (6, 8)}.get(floor, (0, 0))
+        k = 1.0 if floor == "4F" else self.q["crowd"]     # 畫質低：路人少一點（4F 要認人，長得像的同學不減）
+        crowd = (round(crowd[0] * k), round(crowd[1] * k))
         self.crowd.spawn(self.world, self.talkers(), walkers=crowd[0], readers=crowd[1], taken=taken)
         if self.roommate.active:
             self.crowd.seat_decoys(self.world, self.roommate, self.outfit)
@@ -1613,6 +1657,7 @@ class Game:
     def update(self):
         update_camera()
         self.update_card()
+        self.update_fps()
         self.fx.update()
         self.results.update()
         self.tutorial.update()
@@ -1796,6 +1841,9 @@ mouse.ignore_paused = True
 
 
 def handle_input(key):
+    if key == "f3":                 # 任何畫面都能開關 FPS
+        game.toggle_fps()
+        return
     if game.state == "pickroom":
         lobby.duo.room.input(key)
         return

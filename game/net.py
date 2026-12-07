@@ -13,6 +13,8 @@ import time
 PORT = 50517          # 遊戲連線
 BEACON = 50518        # 找房間的廣播
 MAGIC = b"TOUJUAN1"
+HEARTBEAT = 1.0       # 每秒送一次「我還在」
+TIMEOUT = 8.0         # 對方超過這麼久都沒有任何資料（Wi-Fi 斷掉、電腦睡著）→ 當作斷線，不要卡在那裡
 
 
 def local_ip():
@@ -50,16 +52,23 @@ class Net:
         threading.Thread(target=self._beacon, daemon=True).start()
 
     def _accept(self):
-        while not self.closed and not self.connected:
+        """第一台進來的就是對手；之後再有人連進來（第三台）就回「房間滿了」再關掉，不會卡在那邊等。"""
+        while not self.closed:
             try:
                 conn, addr = self.server.accept()
             except socket.timeout:
                 continue
             except OSError:
                 return
-            self._attach(conn)
-            self.inbox.put({"t": "joined", "ip": addr[0]})
-            return
+            if self.sock is None:
+                self._attach(conn)
+                self.inbox.put({"t": "joined", "ip": addr[0]})
+                continue
+            try:
+                conn.sendall(b'{"t":"full"}\n')
+                conn.close()
+            except OSError:
+                pass
 
     def _beacon(self):
         b = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -126,9 +135,29 @@ class Net:
     def _attach(self, s):
         s.settimeout(None)
         s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)    # 小封包馬上送，不要等
+        try:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        except OSError:
+            pass
         self.sock = s
         self.connected = True
+        self.last_rx = time.time()
+        self.peer_hb = False          # 對方的版本有送心跳才開始算逾時（舊版不會送，免得誤判斷線）
         threading.Thread(target=self._read, daemon=True).start()
+        threading.Thread(target=self._heartbeat, daemon=True).start()
+
+    def _heartbeat(self):
+        while not self.closed and self.connected:
+            time.sleep(HEARTBEAT)
+            self.send({"t": "hb"})
+            if self.peer_hb and time.time() - self.last_rx > TIMEOUT and self.connected:
+                self.connected = False
+                self.inbox.put({"t": "lost"})
+                try:
+                    self.sock.close()
+                except OSError:
+                    pass
+                return
 
     def _read(self):
         buf = b""
@@ -142,13 +171,23 @@ class Net:
                     self.inbox.put({"t": "lost"})
                 self.connected = False
                 return
+            self.last_rx = time.time()
             buf += data
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
                 try:
-                    self.inbox.put(json.loads(line))
+                    m = json.loads(line)
                 except ValueError:
-                    pass
+                    continue
+                if m.get("t") == "hb":
+                    self.peer_hb = True
+                    continue
+                if m.get("t") == "full":
+                    self.inbox.put({"t": "fail", "why": "這個房間已經有兩個人在玩了，請另外開房間"})
+                    self.closed = True
+                    self.connected = False
+                    return
+                self.inbox.put(m)
 
     def send(self, msg):
         if not self.connected:
