@@ -784,7 +784,7 @@ class Versus:
     # 使用者（12/6）：路人要會走樓梯、搭電梯，但每層人數要平均 → 一次配一對：A 層一個人走去樓梯（或電梯），
     # 同時 B 層一個人也走去，兩個都進去之後交換樓層。每層人數永遠不變，跟室友穿一樣的人只跟一樣的人換。
     # 電梯門上的樓層燈不跟著路人動（那是給玩家看的線索）。
-    def exit_spot(self, f, via):
+    def npc_exit_spot(self, f, via):
         w = self.world_of(f)
         if via == "lift":
             door = self.car_door(f)
@@ -818,7 +818,7 @@ class Versus:
             if not pb:
                 return
             b = self.rng.choice(pb)
-            ea, eb = self.exit_spot(fa, via), self.exit_spot(fb, via)
+            ea, eb = self.npc_exit_spot(fa, via), self.npc_exit_spot(fb, via)
             if ea is None or eb is None:
                 return
             for n, f, e in ((a, fa, ea), (b, fb, eb)):
