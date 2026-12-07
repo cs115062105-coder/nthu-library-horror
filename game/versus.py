@@ -197,6 +197,7 @@ class Versus:
         self.ready_me = self.ready_them = False
         self.started = False
         self.over = False
+        self.winner = None
         self.round = ROUND[mode]
         self.warn_limit = HIDE_WARN_LIMIT if mode == "hide" else WARN_LIMIT
         self.time_left = self.round
@@ -2121,7 +2122,13 @@ class Versus:
             if self.avatar is not None and self.avatar is not g.librarian:
                 dress_outfit(self.avatar, tuple(m["o"]))
         elif t == "end":
-            self.finish(m["w"], m["why"], send=False)
+            if self.over and not self.host and m["w"] != self.winner and self.winner is not None:
+                # 兩台幾乎同時判定結束、結果不一樣（例如室友剛逃出去、同時被抓到）→ 以房主那台為準
+                self.winner = m["w"]
+                self.head, self.why = self.head_for(m["w"]), m["why"]
+                self.draw_result()
+            else:
+                self.finish(m["w"], m["why"], send=False)
         elif t == "stats":
             self.their_stats = m.get("s")
             self.draw_result()
@@ -2159,20 +2166,21 @@ class Versus:
         g.player.speed = 0
         g.player.camera_pivot.rotation_z = 0
         g.update_prompt(off=True)
-        if winner is None:
-            head = "—— 連線中斷 ——"
-        elif winner == "draw":
-            head = "—— 和局 ——"
-        elif winner == self.role:
-            head = "—— 你贏了！ ——"
-        else:
-            head = "—— 你輸了…… ——"
+        self.winner = winner
+        head = self.head_for(winner)
         g.play("chime")
         self.head, self.why = head, why
         self.gone = winner is None
         if not self.gone:
             self.net.send({"t": "stats", "s": self.my_stats()})
         self.draw_result()
+
+    def head_for(self, winner):
+        if winner is None:
+            return "—— 連線中斷 ——"
+        if winner == "draw":
+            return "—— 和局 ——"
+        return "—— 你贏了！ ——" if winner == self.role else "—— 你輸了…… ——"
 
     # ---------- 結算畫面、再來一局 ----------
     def my_stats(self):
