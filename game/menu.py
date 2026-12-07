@@ -99,13 +99,13 @@ class Painter:
         self.W = int(round(720 * aspect))
         self.img = Image.new("RGBA", (int(self.W * k), int(self.H * k)), (0, 0, 0, 0))
         self.d = ImageDraw.Draw(self.img)
-        self.fonts = {}
+        self.fonts = FONT_CACHE
 
     def f(self, n):
         from textures import _font
-        key = int(n * self.k)
+        key = (self.font_path, int(n * self.k))
         if key not in self.fonts:
-            self.fonts[key] = _font(self.font_path, key)
+            self.fonts[key] = _font(self.font_path, key[1])
         return self.fonts[key]
 
     def _b(self, box):
@@ -154,10 +154,25 @@ class Painter:
         return out
 
     def title(self, xy, n, anchor="la"):
-        x, y = xy
-        self.text((x + n * 0.05, y + n * 0.07), "痛扁偷卷室友", n, fill=(0, 0, 0, 200), anchor=anchor, stroke=4)
-        self.text((x, y), "痛扁偷卷室友", n, fill=(255, 236, 200), anchor=anchor, stroke=max(2, n // 28),
-                  sc=(150, 30, 30))
+        """大標題（描邊大字很花時間）：第一次畫好存起來，之後直接貼上。"""
+        from PIL import Image, ImageDraw
+        key = ("title", self.font_path, n, self.k, anchor)
+        if key not in TITLE_CACHE:
+            big = Painter.__new__(Painter)
+            big.font_path, big.k, big.fonts = self.font_path, self.k, FONT_CACHE
+            pad = int(n * self.k)
+            box = self.d.textbbox((0, 0), "痛扁偷卷室友", font=self.f(n), anchor=anchor, stroke_width=int(4 * self.k))
+            ox, oy = -box[0] + pad // 2, -box[1] + pad // 2
+            big.img = Image.new("RGBA", (box[2] - box[0] + pad, box[3] - box[1] + pad), (0, 0, 0, 0))
+            big.d = ImageDraw.Draw(big.img)
+            bx, by = ox / self.k, oy / self.k
+            big.text((bx + n * 0.05, by + n * 0.07), "痛扁偷卷室友", n, fill=(0, 0, 0, 200), anchor=anchor, stroke=4)
+            big.text((bx, by), "痛扁偷卷室友", n, fill=(255, 236, 200), anchor=anchor, stroke=max(2, n // 28),
+                     sc=(150, 30, 30))
+            TITLE_CACHE[key] = (big.img, ox, oy)
+        img, ox, oy = TITLE_CACHE[key]
+        self.img.alpha_composite(img, (int(xy[0] * self.k) - ox, int(xy[1] * self.k) - oy))
+        self.d = ImageDraw.Draw(self.img)
 
     def chip(self, box, s, n, col, fg=INK):
         self.rrect(box, (box[3] - box[1]) / 2, fill=col)
@@ -183,6 +198,11 @@ class Painter:
         """壓暗背景：整體一層暖暗色、四周暗角，left>0 時左邊再加一段漸層。"""
         from PIL import Image, ImageDraw, ImageFilter
         w, h = self.img.size
+        key = (w, h, left, dim, vignette, bottom, warm)
+        if key in SHADE_CACHE:          # 暗角＋暖色每次都一樣：算一次就存起來（重算一次要好幾十毫秒）
+            self.img.alpha_composite(SHADE_CACHE[key])
+            self.d = ImageDraw.Draw(self.img)
+            return
         lay = Image.new("RGBA", (w, h), (24, 14, 30, dim))
         if vignette:
             m = Image.new("L", (w // 8, h // 8), 0)
@@ -212,8 +232,31 @@ class Painter:
             band = Image.new("RGBA", g.size, (5, 5, 10, 0))
             band.putalpha(g)
             lay.alpha_composite(band, (0, h - g.size[1]))
+        SHADE_CACHE[key] = lay
         self.img.alpha_composite(lay)
         self.d = ImageDraw.Draw(self.img)
+
+
+SHADE_CACHE = {}
+TITLE_CACHE = {}
+FONT_CACHE = {}
+
+
+def upload(ent, img, holder):
+    """把 PIL 圖直接寫進同一張 GPU 貼圖（不每次 new Texture，省掉格式轉換）。holder 是 dict，記住上一張貼圖。"""
+    from panda3d.core import Texture as PTex, SamplerState
+    from ursina import Texture
+    tex = holder.get("tex")
+    if tex is None or holder.get("size") != img.size:
+        tex = PTex()
+        tex.setup2dTexture(img.width, img.height, PTex.T_unsigned_byte, PTex.F_rgba8)
+        tex.setMinfilter(SamplerState.FT_linear)
+        tex.setMagfilter(SamplerState.FT_linear)
+        holder["tex"], holder["size"] = tex, img.size
+        tex.setRamImage(img.tobytes("raw", "BGRA", 0, -1))
+        ent.texture = Texture(tex)
+    else:
+        tex.setRamImage(img.tobytes("raw", "BGRA", 0, -1))
 
 
 def loading_image(font_path, aspect, photo, head, tip, frac, note=""):
@@ -300,6 +343,11 @@ class Lobby:
         self.blink.texture = Texture(self._chip_img("按任意鍵開始", 30), filtering="bilinear")
         self.spinner.texture = Texture(self._spinner_img(), filtering="bilinear")
         self.Texture = Texture
+        self._canvas_tex = {}
+        self.render_cache = {}
+        self.show_gen = 0
+        self._clock_tex = {}
+        self.clock = Entity(parent=self.root, model="quad", z=-0.02, enabled=False)
         self.overlay_back = None          # 遊戲中暫停時開「設定」：關掉後回暫停選單
         self.driver = Entity(update=self.update, ignore_paused=True)
 
@@ -397,6 +445,7 @@ class Lobby:
         self.root.enabled = True
         self.driver.enabled = True
         self.t = 0.0
+        self.show_gen += 1           # 回到大廳（可能剛打完一局，上一局卡片會變）：主選單快取作廢
         if screen:
             self.screen = screen
         elif self.screen not in ("title",):
@@ -413,15 +462,42 @@ class Lobby:
 
     # ---------- 畫 ----------
     def render(self):
-        self.hits = []
         aspect = window.aspect_ratio
         k = max(1.0, min(2.0, (window.size[1] if window.size else 720) / 720))
-        p = Painter(self.font_path, aspect, k)
-        self.W = p.W
-        getattr(self, "draw_" + self.screen)(p)
-        self.canvas.texture = self.Texture(p.img, filtering="bilinear")
+        # 主選單：滑鼠滑過去只換選取的那一項 → 每個選取狀態畫一次就存起來，之後直接換貼圖，才會跟手
+        key = ("main", self.sel["main"], aspect, k, self.show_gen) if self.screen == "main" else None
+        if key and key in self.render_cache:
+            img, self.hits, self.W = self.render_cache[key]
+        else:
+            self.hits = []
+            p = Painter(self.font_path, aspect, k)
+            self.W = p.W
+            getattr(self, "draw_" + self.screen)(p)
+            img = p.img
+            if key:
+                self.render_cache = {kk: v for kk, v in self.render_cache.items() if kk[4] == self.show_gen}
+                self.render_cache[key] = (img, self.hits, self.W)
+        upload(self.canvas, img, self._canvas_tex)
         self.canvas.scale = (aspect, 1)
         self.dirty = False
+
+    def prewarm_main(self):
+        """滑鼠沒在動的時候，每幀先畫好一個還沒畫過的選取狀態（之後滑過去就不用等）。"""
+        aspect = window.aspect_ratio
+        k = max(1.0, min(2.0, (window.size[1] if window.size else 720) / 720))
+        for i in range(len(MAIN_ITEMS)):
+            key = ("main", i, aspect, k, self.show_gen)
+            if key in self.render_cache:
+                continue
+            keep, hits, W = self.sel["main"], self.hits, self.W
+            self.sel["main"] = i
+            self.hits = []
+            p = Painter(self.font_path, aspect, k)
+            self.W = p.W
+            self.draw_main(p)
+            self.render_cache[key] = (p.img, self.hits, self.W)
+            self.sel["main"], self.hits, self.W = keep, hits, W
+            return
 
     def hit(self, box, fn, key=None):
         self.hits.append((box, fn, key))
@@ -431,13 +507,11 @@ class Lobby:
 
     def draw_title(self, p):
         p.shade(dim=120, warm=True)
-        left = max(0, 120 - int(self.t))           # 右上角：離閉館的倒數（真的會跑）
-        p.panel((p.W - 330, 24, p.W - 24, 104), a=170, r=14)
-        p.text((p.W - 306, 34), f"21:{59 - (left - 1) // 60:02d}" if left else "22:00", 34,
-               fill=(255, 120, 100) if left < 30 else YEL)
-        p.text((p.W - 306, 76), f"離閉館還有 {left // 60} 分 {left % 60:02d} 秒" if left else "閉館了！快回家", 18,
-               fill=(230, 230, 235))
-        self.clock_sig = left
+        self.clock_sig = None        # 右上角倒數是自己一張小貼圖（update 每秒換），不用整張重畫
+        cx, cy = self.to_ui(p.W - 177, 64)
+        self.clock.position = (cx, cy)
+        self.clock.scale = (306 / 720, 80 / 720)
+        self.clock_k = p.k
         p.text((p.W / 2, 170), "清大總圖·閉館前", 30, fill=(255, 220, 170), anchor="mm", stroke=2)
         p.title((p.W / 2, 290), 120, "mm")
         p.text((p.W / 2, 405), "說好一起擺爛，結果你偷卷？", 34, anchor="mm", stroke=2)
@@ -447,6 +521,15 @@ class Lobby:
         bx, by = self.to_ui(p.W / 2, 586)
         self.blink.position = (bx, by)
         self.blink.scale = (340 / 720, 60 / 720)
+
+    def _clock_img(self, left):
+        p = Painter(self.font_path, 306 / 720, getattr(self, "clock_k", 1.0))
+        p.panel((0, 0, 306, 80), a=170, r=14)
+        p.text((24, 10), f"21:{59 - (left - 1) // 60:02d}" if left else "22:00", 34,
+               fill=(255, 120, 100) if left < 30 else YEL)
+        p.text((24, 52), f"離閉館還有 {left // 60} 分 {left % 60:02d} 秒" if left else "閉館了！快回家", 18,
+               fill=(230, 230, 235))
+        return p.img.crop((0, 0, int(306 * p.k), int(80 * p.k)))
 
     def leave_title(self):
         self.sound("page")
@@ -727,7 +810,7 @@ class Lobby:
         p.text((rx + 35, 470), "找不到？直接輸入對方的 IP", 20, fill=GRY)
         fb = (rx + 35, 500, rx + cw - 160, 545)
         p.rrect(fb, 8, fill=(35, 38, 48, 255), outline=YEL if cur == "ip" else (90, 90, 100), width=2)
-        caret = "｜" if cur == "ip" and int(self.t * 2) % 2 == 0 else ""
+        caret = "｜" if cur == "ip" else ""
         p.text((fb[0] + 16, 522), duo.ip_text + caret, 22, anchor="lm")
         self.hit(fb, lambda: self.room_focus("ip"), ("duo_room", "ip"))
         jb = (rx + cw - 145, 500, rx + cw - 35, 545)
@@ -927,9 +1010,15 @@ class Lobby:
         self.dirty = True
 
     def mouse_base(self):
-        from ursina import mouse
-        mx, my = mouse.x, mouse.y
-        return ((mx + window.aspect_ratio / 2) * 720, (0.5 - my) * 720)
+        from ursina import application
+        win = application.base.win
+        pt = win.get_pointer(0)
+        if not pt.in_window or win.getXSize() == 0:
+            return self.last_mouse or (-1, -1)
+        # 用視窗「真正的」大小換算（Windows 有螢幕縮放時 Ursina 記的 window.size 可能不準，選取會對不到滑鼠）
+        fx, fy = pt.get_x() / win.getXSize(), pt.get_y() / win.getYSize()
+        real = win.getXSize() / win.getYSize()
+        return (((fx - 0.5) * real + window.aspect_ratio / 2) * 720, fy * 720)
 
     # ---------- 每幀 ----------
     def update(self):
@@ -957,7 +1046,7 @@ class Lobby:
                     self.hover(key)
                     break
         if self.screen == "duo_room" and self.duo:
-            sig = (tuple(ip for ip, _ in self.duo.room_list()), self.duo.status, int(self.t * 2) % 2)
+            sig = (tuple(ip for ip, _ in self.duo.room_list()), self.duo.status)
             if sig != getattr(self, "_room_sig", None):
                 self._room_sig = sig
                 self.dirty = True
@@ -966,10 +1055,14 @@ class Lobby:
             if sig != getattr(self, "_wait_sig", None):
                 self._wait_sig = sig
                 self.dirty = True
-        if self.screen == "title" and self.clock_sig != max(0, 120 - int(self.t)):
-            self.dirty = True
         if self.dirty:
             self.render()
+        elif self.screen == "main" and pos == prev:
+            self.prewarm_main()
+        self.clock.enabled = self.screen == "title"
+        if self.clock.enabled and self.clock_sig != max(0, 120 - int(self.t)):
+            self.clock_sig = max(0, 120 - int(self.t))
+            upload(self.clock, self._clock_img(self.clock_sig), self._clock_tex)
         self.blink.enabled = self.screen == "title"
         if self.blink.enabled:
             self.blink.color = color.rgba(1, 1, 1, 0.45 + 0.55 * abs(math.sin(self.t * 2.2)))
