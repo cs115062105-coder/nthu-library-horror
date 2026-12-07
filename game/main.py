@@ -14,6 +14,17 @@ import os
 import random
 from pathlib import Path
 
+import sys
+if sys.platform == "win32":      # Windows 螢幕縮放 125%/150%：不設的話視窗會比螢幕大、滑鼠位置對不準
+    try:
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
 from ursina import (Ursina, Audio, Entity, Text, Texture, Vec2, Vec3, application, camera, color, destroy,
                     held_keys, invoke, mouse, raycast, scene, time, window)
 
