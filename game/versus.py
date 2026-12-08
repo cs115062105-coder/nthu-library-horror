@@ -1379,6 +1379,9 @@ class Versus:
         g.bang.enabled = spot is not None and self.cctv is None
         if spot is not None:
             g.bang.position = spot + Vec3(0, 2.3 + 0.12 * math.sin(time.time() * 3), 0)
+            to = spot - g.player.position
+            to.y = 0
+            g.fade_bang(to.length(), hide=self.doing is not None)   # 靠近淡掉，翻書時藏起來（看得到鬼有沒有來）
         if self.ping_t > 0 and self.ping_at and self.ping_at[0] == self.view:
             return              # 同學罩我的標記正在顯示，小地圖先讓給它
         g.minimap.mark(spot)

@@ -40,6 +40,7 @@ from minimap import Minimap, arrow_texture, bang_texture, close_texture, triangl
 from npc import Hunter, Librarian, Roommate, to_cell
 from player import Player
 from versus import DuoPanel
+from view3p import ThirdPerson
 from hud import Hud
 import fastops
 import nav
@@ -286,6 +287,9 @@ class Game:
         self.goal_bang = Entity(parent=self.ui_left, model="quad", texture=bang_texture(), position=(0.022, 0.413),
                                 scale=0.03, enabled=False)
         self.dialog = Dialog()        # 跟路人、櫃臺對話和答題
+        self.view3p = ThirdPerson(self)   # V：第三人稱
+        self.view3p.on = bool(load_setting("third_person", False))
+        Entity(update=self.view3p.update)
         self.dialog.font_path = self.font_path
         self.dialog.player = self.player
         self.crowd = Crowd(self)      # 每層樓的路人
@@ -448,6 +452,12 @@ class Game:
             return w.floor, min(w.hides, key=lambda p: (p - self.player.position).length())
         return "5F", None
 
+    def fade_bang(self, dist, hide=False):
+        """使用者（12/8）：驚嘆號會擋到視線 → 走到 3 公尺內就淡掉，翻書／答題時整個藏起來。"""
+        a = 0.0 if hide or self.dialog.active else max(0.0, min(1.0, (dist - 2.0) / 2.5))
+        self.bang.color = color.rgba(1, 1, 1, a)
+        self.bang.visible = a > 0.02
+
     def update_help(self):
         stage = self.stage_id()
         if stage != self.stage:            # 進到下一步：重新計時、錯誤歸零、提示收起來
@@ -468,6 +478,7 @@ class Game:
             to = target - self.player.position
             to.y = 0
             self.bang.scale = max(0.7, to.length() * 0.05)      # 遠的時候放大一點，才看得到
+            self.fade_bang(to.length())
             fwd = camera.forward
             fwd = Vec3(fwd.x, 0, fwd.z).normalized()
             if to.length() > 0.5:
@@ -1899,6 +1910,9 @@ def handle_input(key):
         return
     if key in ("enter", "x") and game.note_bg.enabled and not game.cleared and game.state == "play":
         game.hide_note()
+        return
+    if key == "v" and game.state == "play" and not game.cleared and not game.fight:
+        save_setting("third_person", game.view3p.toggle())
         return
     if game.versus and game.state == "play" and not game.cleared and game.versus.input(key):
         return

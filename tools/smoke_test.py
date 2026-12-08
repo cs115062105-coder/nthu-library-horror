@@ -79,6 +79,12 @@ def child_single():
         lobby.start()
         _wait(app, lambda: g.state == "play", 600, "單人開局")
         _steps(app, 30)
+        m.handle_input("v")                     # 第三人稱開、關一次
+        _steps(app, 20)
+        assert g.view3p.on and g.view3p.body is not None, "第三人稱沒有開"
+        m.handle_input("v")
+        _steps(app, 5)
+        assert not g.view3p.on, "第三人稱沒有關"
         for fl in ("2F", "3F", "4F"):
             g.load_floor(fl, came="up")
             g.spawn_roommate()
@@ -148,6 +154,11 @@ def child_duo(side):
     _wait(app, lambda: g.versus and g.versus.started, 600, "雙人開局")
     v = g.versus
     _steps(app, 60)
+    m.handle_input("v")                          # 雙人也能開第三人稱（身體要跟對方螢幕上的自己一樣）
+    _steps(app, 20)
+    assert g.view3p.body is not None, "雙人第三人稱沒有身體"
+    m.handle_input("v")
+    _steps(app, 5)
     if v.role == "roommate":
         v.done = set(range(versus.NEED))        # 假裝考古題都拿齊了：1F 要出現「從閘門溜出去」
         for _ in range(30):
