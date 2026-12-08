@@ -1293,9 +1293,21 @@ class World:
                     Entity(model="cube", position=mid + Vec3(0, WALL_H - 0.08, 0), rotation_y=rot,
                            scale=(0.14, 0.16, d.length() + 0.02), color=color.rgb32(36, 30, 26))
                     continue
-                if spec["kind"] == "glow":   # 2F 校史展示區：整面會發光的白色弧牆
+                if spec["kind"] == "glow":   # 2F 校史展示區：發光的弧形燈箱牆，外面一片片印著校史，片跟片之間有細縫
                     Entity(model="cube", position=mid + Vec3(0, h / 2, 0), rotation_y=rot, scale=(0.25, h, d.length() + 0.08),
-                           collider="box", color=color.rgb(1.35, 1.35, 1.3))
+                           collider="box", color=color.rgb32(232, 232, 228))
+                    if "panels" not in self.t:
+                        self.t["panels"] = [Texture(tx.history_panel(i), filtering="mipmap") for i in range(6)]
+                    out = Vec3(d.z, 0, -d.x).normalized()
+                    k = getattr(self, "glow_k", 0); self.glow_k = k + 1
+                    for sgn in (1, -1):
+                        o = out * sgn
+                        Entity(model="quad", position=mid + o * 0.13 + Vec3(0, h * 0.47, 0),
+                               rotation_y=math.degrees(math.atan2(-o.x, -o.z)), scale=(d.length() - 0.03, h * 0.8),
+                               texture=self.t["panels"][(k * 5 + (sgn > 0)) % 6], color=color.rgb(1.15, 1.15, 1.12))
+                    for y in (0.05, h - 0.06):    # 上下一圈灰色收邊
+                        Entity(model="cube", position=mid + Vec3(0, y, 0), rotation_y=rot, scale=(0.3, 0.1, d.length() + 0.08),
+                               color=color.rgb32(150, 152, 156))
                     continue
                 seg = Entity(model="cube", position=mid + Vec3(0, h / 2, 0), rotation_y=rot,
                              scale=(0.2 if glass else 0.3, h, d.length() + 0.08), collider="box",

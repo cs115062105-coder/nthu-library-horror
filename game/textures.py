@@ -533,6 +533,33 @@ def timeline(seed):
     return _noise(img, 3, rng)
 
 
+def history_panel(seed):
+    """2F 校史區發光弧牆的一片燈箱：白底，上面一個大年份色塊、一張老照片、幾段字，下面一條細色帶。"""
+    rng = random.Random(900 + seed)
+    w, h = 96, 256
+    img = Image.new("RGB", (w, h), (250, 250, 246))
+    d = ImageDraw.Draw(img)
+    accent = [(120, 40, 60), (40, 70, 110), (150, 110, 40)][seed % 3]
+    d.rectangle([8, 28, 40, 40], fill=accent)                                   # 年份
+    d.line([(8, 46), (80, 46)], fill=accent, width=1)
+    y = 54
+    if seed % 2 == 0:                                                           # 老照片（褐色）
+        ph = rng.randint(40, 60)
+        d.rectangle([8, y, 88, y + ph], fill=(118, 104, 90))
+        for _ in range(6):
+            x0, y0 = rng.randint(10, 70), rng.randint(y + 4, y + ph - 14)
+            d.rectangle([x0, y0, x0 + rng.randint(6, 18), y0 + rng.randint(6, 12)], fill=rng.choice([(150, 136, 118), (84, 72, 62)]))
+        y += ph + 10
+    while y < h - 56:                                                           # 一段段字
+        for k in range(rng.randint(3, 6)):
+            d.line([(8, y + k * 5), (8 + rng.randint(50, 80), y + k * 5)], fill=(130, 130, 134))
+        y += 5 * 6 + 8
+    if seed % 2 == 1:                                                           # 小照片兩張
+        d.rectangle([8, h - 52, 44, h - 24], fill=(96, 96, 100)); d.rectangle([50, h - 52, 88, h - 24], fill=(140, 120, 100))
+    d.rectangle([0, h - 10, w, h - 6], fill=accent)
+    return _noise(img, 2, rng)
+
+
 def leaf():
     """地上貼的淡藍綠色葉子貼紙（透明背景）。"""
     w, h = 128, 64
