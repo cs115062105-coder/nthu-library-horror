@@ -59,7 +59,7 @@ ALERT_DELAY = 6.0      # 平衡：室友翻到考古題後，過幾秒抓人的�
 # 原則：資訊類技能給「大概」不給精確；位移類不能跟腎上腺素疊；每個技能對方都有辦法應對。
 CHARS = {
     "catcher": {"senior": ("學長", "探查", "顯示室友在哪一層、大概哪一帶（範圍很大，3 秒）。室友會察覺被探查。", 60),
-                "athlete": ("體保生", "暴衝", "8 秒內跑速 ×1.6（不跟腎上腺素疊加），結束後喘 3 秒。", 50),
+                "athlete": ("體保生", "全力衝刺", "全場最快的腿：平常就比別人快 10%。按 Q 全力衝刺 10 秒，跑速 ×1.6，冷卻只要 40 秒。看到可疑的人，追上去就對了（衝完喘 1 秒）", 40),
                 "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯、電梯鎖住 20 秒，馬上知道室友在不在這層（沒人冷卻退 1/3）。"
                           "封鎖中室友不能開始翻考古題，他去按樓梯電梯會響警鈴；你在這層跑步變 3.4。", 55),
                 # 使用者（12/3）新版埋伏者：充能制
@@ -67,7 +67,7 @@ CHARS = {
                             "室友走進 3.5 公尺：你收到通報、他的輪廓穿牆亮 3 秒、他變慢 2.5 秒。", 0)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。", 60),
                  "faker": ("騙子學弟", "栽贓", "先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會變成別的樓層（最多存一次）。", 60),
-                 "nerd": ("書呆子", "刪去法", "按 Q 之後，下一次翻考古題只要 2 秒，而且題目會刪掉兩個錯的選項，4 選 1 變 2 選 1（不會過期，最多存一次）。", 50),
+                 "nerd": ("書呆子", "學霸模式", "全場翻書最快：平常翻書櫃 3 秒（別人 4 秒），答錯不用重翻、直接換一題；拿到考古題時，抓人的晚 4 秒才收到通報。按 Q 學霸模式：下一份只要 2 秒，題目剩 2 選 1。", 40),
                  "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60),
                  # 使用者（12/3）：不用走樓梯就能上下樓，防抓人的守樓梯口
                  # 使用者（12/3）：影分身——被追的時候讓鬼猜錯人；抓到分身不算抓錯，只會愣住
@@ -79,7 +79,8 @@ CHARS = {
 DISGUISE = 15.0
 LIFT_TIME, LIFT_LOCKED = 5.0, 10.0
 CAR_PER_FLOOR, CAR_DOORS = 1.0, 2.0   # 共用電梯：每過一層 1 秒、開關門 2 秒   # 工讀生的運書電梯要等幾秒（樓梯被封鎖時比較久）
-DASH, DASH_TIRED = 8.0, 3.0
+DASH, DASH_TIRED = 10.0, 1.0   # 使用者（12/9）：體保生、書呆子出場率太低 → 加強
+ATHLETE_FAST = 1.1             # 體保生平常的跑速倍數（被動）
 LOCK_TIME = 20
 LOCK_FAST = 3.4 / 3.2   # 使用者（12/3）：糾察隊長在自己封鎖的樓層跑步 3.4（不跟腎上腺素、暴衝疊加）
 TRAP_TIME = 75.0
@@ -93,6 +94,8 @@ PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
 MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
 TASK_TIME = 4.0        # 翻書櫃要幾秒（站點版）
 NERD_TASK_TIME = 2.0   # 書呆子刪去法準備好時，翻書只要幾秒
+NERD_BASE_TIME = 3.0   # 書呆子平常翻書要幾秒（被動）
+NERD_ALERT = 10.0      # 書呆子翻到考古題後，過幾秒抓人的才收到通報（一般 6 秒）
 SEARCH_SPOTS = 1
 QUIZ_KIND = {"1F": "physics", "2F": "nthu", "3F": "discrete", "4F": "riddle", "5F": "calc", "6F": "prog"}   # 找到後要答的題目       # 每層的考古題藏在哪幾格裡（只給這一帶，要一格一格翻）
 BLOCKED = {("1F", "down"): "B1 密集書庫：館員專用。", ("6F", "up"): "7F 是行政中心，不對外開放。"}
@@ -682,7 +685,9 @@ class Versus:
 
     def task_need(self):
         """翻一次要幾秒：書呆子的刪去法準備好時只要 NERD_TASK_TIME 秒（使用者 12/3 加強）。"""
-        return NERD_TASK_TIME if self.elim else TASK_TIME
+        if self.char == "nerd":
+            return NERD_TASK_TIME if self.elim else NERD_BASE_TIME
+        return TASK_TIME
 
     def stop_task(self):
         self.doing = None
@@ -708,11 +713,18 @@ class Versus:
             wrong = random.choice([i for i in range(len(opts)) if i != right])
             keep = sorted([right, wrong])
             opts, right = [opts[i] for i in keep], keep.index(right)
-            q = q + "（刪去法：剩兩個選項）"
+            q = q + "（學霸模式：剩兩個選項）"
         return q, opts, right
 
     def wrong_answer(self, k, j):
         self.n_quiz_wrong += 1
+        if self.char == "nerd" and not self.over:     # 書呆子被動：答錯不用重翻，馬上換一題
+            t = self.tasks[k]
+            self.g.play("shh")
+            self.g.dialog.talk([("旁白", "答錯了……不過你翻到下一頁，還有一題：")],
+                               quiz=self.quiz_for(t["floor"]), title=f"{t['floor']} {t['label']}",
+                               on_right=lambda: self.complete_task(k), on_wrong=lambda: self.wrong_answer(k, j))
+            return
         self.tasks[k]["searched"].discard(j)     # 站點版：答錯就要重翻一次（再花 4 秒）
         self.g.play("shh")
         self.g.show_hint("答錯了……這份看不懂，被你塞回書櫃了。再按 E 翻一次（4 秒），換一題。", 3, level="info")
@@ -725,6 +737,8 @@ class Versus:
         n = len(self.done)
         self.g.play("chime")
         msg = {"t": "task", "i": k, "n": n}
+        if self.char == "nerd":
+            msg["d"] = NERD_ALERT       # 書呆子被動：讀得快、溜得也快，通報晚一點
         if self.frame and n >= NEED:
             self.frame = False             # 最後一份不用栽贓（反正抓人的會知道你要出館）
         if self.frame and n < NEED:
@@ -1035,7 +1049,8 @@ class Versus:
                     for j, (stand, look) in enumerate(t["spots"]):
                         if j not in t["searched"]:
                             task_looks.append(look)
-                            label = "翻桌上的考古題（4 秒）" if self.floor == "1F" else "翻書櫃找考古題（4 秒）"
+                            sec = f"{self.task_need():g} 秒"
+                            label = f"翻桌上的考古題（{sec}）" if self.floor == "1F" else f"翻書櫃找考古題（{sec}）"
                             out.append((look, stand, label, lambda k=k, j=j: self.start_task(k, j)))
             if len(self.done) >= NEED and self.floor == "1F":
                 p = cell_pos(*self.exit_spot())
@@ -1450,7 +1465,7 @@ class Versus:
         elif self.char == "athlete":
             self.dash = DASH
             g.play("sting", volume=0.3)
-            g.show_hint(f"暴衝！{int(DASH)} 秒內跑超快。", 2, level="good")
+            g.show_hint(f"全力衝刺！{int(DASH)} 秒內跑超快。", 2, level="good")
         elif self.char == "dresser":       # 使用者：坐在位子上不能開技能 → 換裝坐著也能用
             if self.doing is not None:
                 g.show_hint("正在翻書，先按 E 停下來才能換裝。", 2, level="info")
@@ -1497,11 +1512,11 @@ class Versus:
                 g.show_hint("題目已經出來了，要在翻書櫃之前先按 Q。", 2, level="info")
                 return
             if self.elim:
-                g.show_hint("刪去法已經準備好了，下一題會刪掉兩個錯的選項。", 2, level="info")
+                g.show_hint("學霸模式已經開了，下一題會刪掉兩個錯的選項。", 2, level="info")
                 return
             self.elim = True
             g.play("page")
-            g.show_hint("刪去法準備好了！下一次翻考古題只要 2 秒，題目還會刪掉兩個錯的選項。", 2.5, level="good")
+            g.show_hint("學霸模式！下一次翻考古題只要 2 秒，題目還會刪掉兩個錯的選項。", 2.5, level="good")
         elif self.char == "shy":
             if self.seat is not None or self.doing is not None:
                 g.show_hint("隱身要站著才能用（坐著、翻書時不行）。先按 E 站起來。", 2.5, level="info")
@@ -1741,6 +1756,7 @@ class Versus:
         g.running = g.moving and bool(held_keys["shift"]) and not g.sneaking
         speed = 3.2 if g.running else 0.9 if g.sneaking else 1.25     # 走路速度跟路人差不多（1.0–1.45），Shift 是快走
         fast = max(1.7 if self.boost > 0 else 1.0, 1.6 if self.dash > 0 else 1.0,
+                   ATHLETE_FAST if self.char == "athlete" else 1.0,
                    COVER_FAST if self.sprint > 0 else 1.0,
                    LOCK_FAST if g.running and self.my_lock and self.my_lock[0] == self.floor else 1.0)    # 不疊加，取比較快的
         slow = min(0.6 if self.boost < 0 else 1.0, TRAP_SLOW if self.trap_slow > 0 else 1.0)    # 喘氣和踩到感應器不疊加
@@ -2078,7 +2094,7 @@ class Versus:
                     g.show_hint("室友的偷卷任務全做完了！他要從 1F 閘門溜出去，快去堵他！", 5, level="danger")
                     self.ping("1F", cell_pos(*self.exit_spot()), 10)     # 平衡：原本 30 秒，抓人的守門就贏
                 else:     # 不說進度：栽贓才騙得到人；晚幾秒、只說哪一層，不在小地圖標位置
-                    self.alerts.append([ALERT_DELAY, f"有人在 {tk['floor']} 翻到了{tk['label']}！"])
+                    self.alerts.append([m.get("d", ALERT_DELAY), f"有人在 {tk['floor']} 翻到了{tk['label']}！"])
         elif t == "hit":
             self.blind = 1.3
             self.doing = None

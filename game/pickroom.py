@@ -103,15 +103,25 @@ def add_prop(p, key):
         arms[i].rotation_x, arms[i].rotation_z = up, 0
         elbows[i].rotation_x = bend
 
-    if kind == "books":          # 兩手抱一疊書在胸前
+    if kind == "books":          # 兩手抱一大疊書在胸前，疊到下巴（使用者 12/9：看起來要像學霸）
         hold(0), hold(1)
-        cols = [(170, 50, 45), (50, 90, 160), (230, 190, 70), (70, 130, 80)]
-        p._part(p.torso, _mesh(lambda s: [s.box((0, 0.27 + k * 0.055, 0.24), (0.3 - k * 0.02, 0.05, 0.22), c)
+        cols = [(170, 50, 45), (50, 90, 160), (230, 190, 70), (70, 130, 80), (120, 70, 140), (236, 236, 232),
+                (40, 40, 46)]
+        p._part(p.torso, _mesh(lambda s: [s.box((0.012 * ((k * 5) % 3 - 1), 0.27 + k * 0.052, 0.24),
+                                                (0.3 - (k % 3) * 0.03, 0.048, 0.22 - (k % 2) * 0.02), c,
+                                                rot=(0, (k * 7) % 11 - 5, 0))
                                           for k, c in enumerate(cols)]))
-    elif kind == "ball":         # 右手托著籃球
-        hold(1, up=-35, bend=-60)
-        p._part(p.hands[1], _mesh(lambda s: s.ellipsoid((0, -0.02, 0.06), (0.12, 0.12, 0.12), (220, 110, 40),
+    elif kind == "ball":         # 體保生：運動頭帶、球衣白條紋，右手把籃球舉高、左手插腰（使用者 12/9：看起來要強）
+        hold(1, up=-70, bend=-45)
+        arms[0].rotation_z, arms[0].rotation_x = 25, 15
+        elbows[0].rotation_x = -100
+        p._part(p.hands[1], _mesh(lambda s: s.ellipsoid((0, -0.02, 0.1), (0.12, 0.12, 0.12), (220, 110, 40),
                                                         seg=16, rings=10)))
+        p._part(p.head, _mesh(lambda s: s.loft([(0.075, 0.136, 0.146), (0.12, 0.127, 0.139)], (245, 245, 245),
+                                               seg=18)))
+        p._part(p.torso, _mesh(lambda s: [s.loft([(y, rx + 0.006, rz + 0.006), (y + 0.03, rx + 0.006, rz + 0.006)],
+                                                 (245, 245, 245), seg=18)
+                                          for y, rx, rz in ((0.36, 0.166, 0.104), (0.42, 0.176, 0.11))]))
     elif kind == "clipboard":    # 學長拿著板夾在看
         hold(0, up=-30, bend=-80)
         p._part(p.hands[0], _mesh(lambda s: (s.box((0, 0, 0.05), (0.24, 0.32, 0.02), (150, 110, 70), rot=(60, 0, 0)),
