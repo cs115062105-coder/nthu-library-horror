@@ -2907,36 +2907,70 @@ class World:
             Entity(parent=ch, model="sphere", position=(x, 0.75, 0.05), scale=(0.18, 0.45, 0.55), color=col)
         self.collider(p + Vec3(0, 0.6, 0), (1.0, 1.2, 1.0), occludes=False)
 
+    @staticmethod
+    def lathe(sh, profile, a0, a1, steps, col, seam=None, every=6):
+        """把側面輪廓 profile=[(r, y), ...] 繞 y 軸轉一段角度（度，0 = 北），做成平滑的曲面，加進 body.Shape。
+        seam 給顏色的話，每隔 every 格畫一條細細的接縫。"""
+        base = len(sh.v)
+        c0, cs = sh._col(col), sh._col(seam or col)
+        cols = steps + 1
+        for i in range(cols):
+            a = math.radians(a0 + (a1 - a0) * i / steps)
+            sa, ca = math.sin(a), math.cos(a)
+            cc = cs if seam and i % every == 0 else c0
+            for k, (r, y) in enumerate(profile):
+                r0, y0 = profile[max(k - 1, 0)]
+                r1, y1 = profile[min(k + 1, len(profile) - 1)]
+                dr, dy = r1 - r0, y1 - y0               # 輪廓切線 → 法線 (dy, -dr)
+                ln = math.hypot(dy, dr) or 1
+                nr, ny = dy / ln, -dr / ln
+                sh.v.append((sa * r, y, ca * r))
+                sh.n.append((sa * nr, ny, ca * nr))
+                sh.c.append(cc)
+        m = len(profile)
+        for i in range(steps):
+            for k in range(m - 1):
+                a, b = base + i * m + k, base + (i + 1) * m + k
+                sh.t += [(a, b, b + 1), (a, b + 1, a + 1)]
+        return sh
+
+    _pod_cache = {}
+
+    def pod_mesh(self):
+        """3F 多人聆賞席（影片 5_004～5_020）：一顆很大、圓鼓鼓、像棉花糖的米白色膠囊，表面一道道直的接縫，
+        側面開一個口，裡面沿牆一圈深灰色長椅、米色靠墊，牆上一台螢幕。"""
+        if "pod" not in self._pod_cache:
+            sh = body.Shape()
+            R, H, shell, seam = 1.0, 2.25, (236, 230, 216), (206, 198, 182)
+            prof = []
+            for k in range(15):            # 圓鼓鼓的側面：上下都收得很圓（超橢圓），底下平平的貼地
+                th = -math.pi / 2 + math.pi * k / 14
+                y = H / 2 + H / 2 * math.copysign(abs(math.sin(th)) ** 1.0, th)
+                r = R * max(0.0, math.cos(th)) ** 0.42
+                prof.append((max(r, 0.001) if k < 14 else 0.001, y))
+            prof[0] = (R * 0.78, 0.0)
+            cut = 9                        # 開口的上緣在第幾個點
+            self.lathe(sh, prof[:cut + 1], 225, 495, 54, shell, seam)             # 牆，南邊留一個開口
+            self.lathe(sh, prof[cut:], 0, 360, 72, shell, seam, every=8)          # 上面一圈和屋頂
+            bench = [(R - 0.62, 0.0), (R - 0.62, 0.4), (R - 0.58, 0.44), (R - 0.12, 0.44), (R - 0.12, 0.0)]
+            self.lathe(sh, bench, 240, 480, 30, (96, 94, 92))                     # 深灰色長椅
+            backrest = [(R - 0.2, 0.46), (R - 0.16, 0.62), (R - 0.15, 0.86), (R - 0.1, 0.9)]
+            self.lathe(sh, backrest, 240, 480, 30, (204, 196, 182))              # 米色靠墊
+            sh.v = [(x * 1.35, y, z) for x, y, z in sh.v]                           # 東西向拉長成橢圓
+            sh.n = [body._norm((nx / 1.35, ny, nz)) for nx, ny, nz in sh.n]
+            self._pod_cache["pod"] = sh
+        return self._pod_cache["pod"].mesh()
+
     def group_booth(self, p):
-        """3F 多人聆賞席：米白色的大膠囊包廂，牆上一道道直的接縫，開口朝南，裡面一圈軟墊和一台螢幕。"""
-        n, R = 12, 0.95
-        shell, seam = color.rgb32(234, 226, 210), color.rgb32(196, 186, 168)
-        for k in range(n):     # 開口在南邊：角度 0 是北，留 90 度
-            a0, a1 = math.radians(135 + 270 * k / n), math.radians(135 + 270 * (k + 1) / n)
-            for y0, y1, r in ((0, 1.55, R), (1.55, 1.95, R * 0.86)):     # 上面一圈往內收，看起來圓圓的
-                q0 = p + Vec3(math.sin(a0), 0, math.cos(a0)) * r
-                q1 = p + Vec3(math.sin(a1), 0, math.cos(a1)) * r
-                h = y1 - y0
-                seg = Entity(parent=self.group(None), model="cube", position=(q0 + q1) / 2 + Vec3(0, y0 + h / 2, 0),
-                             scale=(0.1, h, (q1 - q0).length() + 0.04), color=shell)
-                seg.look_at(q1 + Vec3(0, y0 + h / 2, 0))
-                seg.rotation_x = 0
-            q = p + Vec3(math.sin(a0), 0, math.cos(a0)) * (R + 0.055)
-            self.box(q + Vec3(0, 0.78, 0), (0.025, 1.5, 0.025), col=seam)
-        cushions = [(150, 146, 140), (120, 112, 106), (196, 160, 150), (170, 166, 160), (132, 120, 112)]
-        for k in range(5):      # 沿著內牆一圈分段的軟墊：灰、深褐、粉
-            a = math.radians(160 + 210 * (k + 0.5) / 5)
-            q = p + Vec3(math.sin(a), 0, math.cos(a)) * (R - 0.32)
-            seat = Entity(parent=self.group(None), model="cube", position=q + Vec3(0, 0.22, 0),
-                          scale=(0.5, 0.44, 0.62), color=color.rgb32(*cushions[k]))
-            seat.look_at(p + Vec3(0, 0.22, 0))
-            back = Entity(parent=self.group(None), model="cube", position=p + Vec3(math.sin(a), 0, math.cos(a)) * (R - 0.1) + Vec3(0, 0.7, 0),
-                          scale=(0.12, 0.5, 0.6), color=color.rgb32(*cushions[k]))
-            back.look_at(p + Vec3(0, 0.7, 0))
-            back.rotation_y += 90
-        Entity(parent=self.group(None), model=fastops.cylinder(resolution=16, radius=0.4, height=0.015), position=p + Vec3(0, 0.005, 0),
-               color=color.rgb32(40, 40, 44))       # 中間一塊深色地毯
-        self.collider(p + Vec3(0, 1.0, 0), (CELL * 0.95, 2.0, CELL * 0.95), occludes=False)
+        """3F 多人聆賞席：米白色的大膠囊包廂，開口朝南（走廊），裡面一圈長椅，牆上一台螢幕。"""
+        e = Entity(model=self.pod_mesh(), position=p, double_sided=True)
+        e.shader = person_shader
+        q = p + Vec3(0, 0, 0.84)                                                    # 開口對面（北）的牆上掛一台螢幕
+        self.box(q + Vec3(0, 1.3, 0), (0.86, 0.5, 0.05), col=color.rgb32(24, 24, 28))
+        self.box(q + Vec3(0, 1.3, -0.03), (0.8, 0.44, 0.01), col=color.rgb32(40, 52, 70))
+        Entity(parent=self.group(None), model=fastops.cylinder(resolution=20, radius=0.32, height=0.4), position=p,
+               color=color.rgb32(246, 246, 244))     # 中間一張白色小圓桌
+        self.collider(p + Vec3(0, 1.0, 0), (2.7, 2.0, CELL * 0.95), occludes=False)
 
     def draped_table(self, p, kind):
         """1F 桌巾桌：navy 是深藍桌巾的小圓桌；books 是米色桌巾的新書展示長桌，上面擺書和一盆綠色植物。"""
