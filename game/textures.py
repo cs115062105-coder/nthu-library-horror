@@ -539,15 +539,16 @@ def timeline(seed, font_path=None):
     y = 18
     while y < h - 60:
         year = min(2025, year + rng.randint(1, 4))
-        col = rng.choice([(206, 176, 64), (150, 150, 150), (190, 160, 70)])
+        col = rng.choice([(150, 150, 154), (150, 150, 154), (196, 170, 70)])     # 影片裡年份是小小的灰字，偶爾黃色
         if font_path:
-            d.text((18, y), str(year), font=_font(font_path, 40), fill=col)
+            d.text((18, y), str(year), font=_font(font_path, 24), fill=col)
         else:
             d.rectangle([18, y + 8, 110, y + 40], fill=col)
-        y += 52
-        for k in range(rng.randint(3, 6)):                          # 小字
-            d.line([(18, y + k * 9), (18 + rng.randint(140, 270), y + k * 9)], fill=(120, 120, 124), width=2)
-        y += rng.randint(3, 6) * 9 + 10
+        y += 32
+        n = rng.randint(4, 8)
+        for k in range(n):                                          # 小字
+            d.line([(18, y + k * 8), (18 + rng.randint(160, 285), y + k * 8)], fill=(130, 130, 134), width=2)
+        y += n * 8 + 10
         r = rng.random()
         if r < 0.4 and y < h - 140:                                  # 彩色照片
             pw, ph = rng.randint(120, 200), rng.randint(70, 100)
