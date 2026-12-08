@@ -507,7 +507,7 @@ FLOORS["5F"] = dict(_UPPER, level=LEVEL_5F, floor="carpet_6f", stools=14, carts=
                              (36, 38): ("研究小間", "Individual Study Rooms"), (15, 7): ("中文圖書", "Oriental Language Books")},
                     posters=[((5, 17), (0, -1), "missing"), ((26, 11), (0, 1), "notice"), ((36, 34), (1, 0), "missing")],
                     art=dict(cells=[28, 29, 31, 32], row=11, title=(30, ("藝想空間 I", "Art Wall I"))))
-FLOORS["6F"] = dict(_UPPER, level=LEVEL_6F, floor="carpet_6f", ceiling_tex="plaster", shelf_fill="light", end_style="blue",
+FLOORS["6F"] = dict(_UPPER, level=LEVEL_6F, floor="carpet_6f", dark_stacks=True, ceiling_tex="plaster", shelf_fill="light", end_style="blue",
                     stools=14, carts=4,
                     # 照 6F 實拍影片：灰色條紋地毯、白色書架配藍色分類牌、酒紅色單人沙發
                     label_colors=((40, 110, 190), (245, 248, 252)), bay_prefix="60",
@@ -587,6 +587,7 @@ class World:
         self.build()
         self.wall_details()
         self.ceiling_details()
+        self.stack_ceiling()
         self.table_clutter([e for e in scene.entities if id(e) not in before])
         self.contact_shadows([e for e in scene.entities if id(e) not in before])
         for tex, g in self.groups.values():
@@ -1769,6 +1770,13 @@ class World:
                     n = self.spec["bay_start"] + run - 1 if "bay_start" in self.spec else 39 + (run * 2) % 24
                     code, name = f"{self.spec['bay_prefix']}{n:02d}", f"{code} {name}"
                     code = self.spec.get("bay_codes", {}).get((c, r), code)   # 影片看得到的架號直接指定
+                if blue_end:   # 影片：藍框裡上面白字架號，下面夾兩張白色紙卡
+                    key = ("endcard", code, name)
+                    if key not in self.t:
+                        self.t[key] = Texture(tx.end_card(code, name.split(" ")[0], self.font_path, tuple(self.spec.get("end_color", (40, 110, 190)))),
+                                              filtering="mipmap")
+                    self.quad(p + end * (CELL / 2 + 0.045) + Vec3(0, 2.0, 0), (0.62, 0.39), self.t[key], rot=(0, facing_y(end), 0))
+                    continue
                 bg, fg = self.spec.get("label_colors", ((245, 200, 40), (40, 36, 30)) if white else ((30, 34, 40), (235, 235, 225)))
                 self.quad(p + end * (CELL / 2 + 0.045) + Vec3(0, 2.0 if blue_end else 1.75, 0), (0.6 if blue_end else 0.5, 0.28 if blue_end else 0.26),
                           self.text_tex([code, name], w=160, h=80, bg=bg, fg=fg, sizes=[44 if "bay_prefix" in self.spec else 30, 16 if "bay_prefix" in self.spec else 20]),
@@ -1960,6 +1968,34 @@ class World:
             leg = self.box((math.sin(a) * 0.15, 0.06, math.cos(a) * 0.15), (0.04, 0.03, 0.3), col=steel, parent=ch)
             leg.rotation_y = k * 72
             self.box((math.sin(a) * 0.29, 0.025, math.cos(a) * 0.29), (0.05, 0.05, 0.05), col=color.rgb32(40, 40, 44), parent=ch)
+
+    def stack_ceiling(self):
+        """6F 書庫上面（影片 2744…_015～_023）：天花板是深灰色、看得到管線的開放天花，
+        每條走道上方一條細長的白色燈管，沿著走道方向。"""
+        if not self.spec.get("dark_stacks"):
+            return
+        dark, pipe, lamp = color.rgb32(70, 72, 76), color.rgb32(96, 98, 102), color.rgb(1.5, 1.5, 1.45)
+        g = self.group(None)
+        shelves = {(c, r) for r, row in enumerate(self.level) for c, ch in enumerate(row) if ch == "B"}
+        cells = set(shelves)
+        for (c, r) in shelves:      # 書架那一區外面再多一圈，深色天花板才不會剛好切在書架邊上
+            for dc, dr in ((0, 1), (0, -1), (1, 0), (-1, 0)):
+                if (c + dc, r + dr) in self.walkable:
+                    cells.add((c + dc, r + dr))
+        for (c, r) in cells:
+            p = cell_pos(c, r)
+            Entity(parent=g, model="quad", position=p + Vec3(0, WALL_H - 0.05, 0), scale=(CELL + 0.02, CELL + 0.02),
+                   rotation_x=-90, color=dark)
+            if self._h(c, r) % 3 == 0:
+                self.box(p + Vec3(0, WALL_H - 0.22, 0.5), (CELL + 0.01, 0.14, 0.14), col=pipe)          # 風管／管線
+        for (c, r) in shelves:      # 書架和書架中間的走道（格子跟格子的交界）上方一條燈管，沿著走道
+            for dr in (-1, 1):
+                if (c, r + dr) in shelves and dr == -1:
+                    continue        # 兩排書架之間的燈只放一次
+                if (c, r + dr) in shelves or (c, r + dr) in self.walkable:
+                    q = cell_pos(c, r) + Vec3(0, WALL_H - 0.4, dr * -CELL / 2)
+                    self.box(q, (CELL + 0.01, 0.04, 0.1), col=lamp)
+                    self.box(q + Vec3(0, 0.18, 0), (0.02, 0.36, 0.02), col=dark)
 
     def grid_ceiling(self, c0, r0, c1, r1, tex="grid"):
         """深色的鋁格柵天花板。"""
@@ -2665,7 +2701,7 @@ class World:
     def book_cart(self, p, rot):
         """還書車：灰色鐵架，兩層斜斜的書槽，四個輪子，上面堆著待上架的書。"""
         cart = Entity(parent=self.group(None), position=p, rotation_y=rot)
-        steel, dark = color.rgb32(176, 180, 186), color.rgb32(70, 60, 58)
+        steel, dark = color.rgb32(176, 180, 186), color.rgb32(150, 154, 160)     # 影片裡的書車是灰色鐵架
         if self.spec.get("end_style") == "board":     # 2F 影片裡的還書車是白色的
             steel, dark = color.rgb32(242, 242, 240), color.rgb32(236, 236, 234)
         for x in (-0.42, 0.42):

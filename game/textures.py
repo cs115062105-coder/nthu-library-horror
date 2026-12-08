@@ -211,6 +211,26 @@ def sign(lines, font_path, w=256, h=80, bg=(28, 58, 52), fg=(235, 235, 225), siz
     return img
 
 
+def end_card(code, call, font_path, blue=(40, 110, 190)):
+    """6F 書架側面頂端的藍框牌（影片 663731…_005）：上面白色大字架號，下面藍框夾著兩張白色紙卡，印起訖索書號。"""
+    w, h = 240, 150
+    img = Image.new("RGB", (w, h), blue)
+    d = ImageDraw.Draw(img)
+    f = _font(font_path, 40)
+    tw = d.textlength(code, font=f)
+    d.text(((w - tw) / 2, 2), code, font=f, fill=(250, 252, 255))
+    fs = _font(font_path, 13)
+    rng = random.Random(hash(code) & 0xffff)
+    for k in range(2):
+        x0 = 10 + k * 115
+        d.rectangle([x0, 56, x0 + 105, h - 10], fill=(250, 250, 246))
+        d.rectangle([x0, 56, x0 + 105, 64], fill=(236, 236, 230))
+        lines = [call, f"{rng.randint(100, 999)}.{rng.randint(1, 99)}", f"{chr(65 + rng.randint(0, 25))}{rng.randint(10, 99)}"]
+        for i, t in enumerate(lines):
+            d.text((x0 + 8, 68 + i * 18), t, font=fs, fill=(40, 40, 44))
+    return img
+
+
 def poster_missing(font_path):
     """尋人啟事（你自己貼的）：室友的照片，臉上被畫了鬼臉。"""
     rng = random.Random(9)
@@ -779,8 +799,9 @@ def books_hd(seed, light=True, rows=6, palette=None):
     S = 1024
     if light:
         cols = [(238, 236, 228), (226, 218, 198), (176, 196, 218), (198, 202, 208), (146, 166, 194), (236, 236, 240),
-                (116, 136, 168), (56, 66, 92), (150, 62, 60), (208, 188, 148), (90, 110, 80)]
-        weights = [7, 5, 4, 4, 3, 5, 2, 2, 1, 2, 1]
+                (116, 136, 168), (56, 66, 92), (150, 62, 60), (208, 188, 148), (90, 110, 80),
+                (222, 192, 76), (200, 140, 158), (70, 128, 130), (206, 118, 62), (34, 34, 38), (110, 70, 110)]
+        weights = [7, 5, 4, 4, 3, 5, 2, 2, 1.5, 2, 1, 1.2, 0.8, 1, 0.8, 1.2, 0.6]   # 影片裡顏色比想像中雜
         back = (214, 214, 212)
     else:
         cols = list(BOOK_COLORS)
@@ -811,8 +832,17 @@ def books_hd(seed, light=True, rows=6, palette=None):
                 d.ellipse([ax0, bottom - rh * 0.38, ax1, bottom - rh * 0.22], fill=(150, 150, 152))
                 x += bw + 2
                 continue
-            bw = rng.randint(12, 30)
-            bh = int(rh * rng.uniform(0.58, 0.9))
+            if r < 0.06 and x > 60:              # 斜斜靠在旁邊的書上（影片裡書沒排滿的地方）
+                bw, bh = rng.randint(16, 26), int(rh * rng.uniform(0.6, 0.8))
+                c = rng.choices(cols, weights)[0]
+                lean = int(bh * rng.uniform(0.25, 0.45))
+                d.polygon([(x, bottom), (x + bw, bottom), (x + bw + lean, bottom - bh), (x + lean, bottom - bh)],
+                          fill=tuple(int(v * 0.92) for v in c), outline=tuple(int(v * 0.6) for v in c))
+                x += bw + lean + rng.randint(4, 30)
+                continue
+            kind = rng.random()                   # 書的厚薄：薄平裝、一般、厚精裝
+            bw = rng.randint(8, 14) if kind < 0.25 else rng.randint(14, 30) if kind < 0.85 else rng.randint(30, 48)
+            bh = int(rh * (rng.uniform(0.45, 0.62) if rng.random() < 0.15 else rng.uniform(0.6, 0.92)))
             c = rng.choices(cols, weights)[0]
             j = rng.randint(-16, 16)
             c = tuple(max(0, min(255, v + j)) for v in c)
