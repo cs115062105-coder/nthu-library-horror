@@ -931,7 +931,7 @@ class World:
         self.book_tex = [t(tx.books_hd(i, light=False, rows=5)) for i in range(6)]
         self.t["covers"] = [t(tx.covers(i)) for i in range(4)]
         self.t["dvds"] = [t(tx.dvds(i)) for i in range(4)]
-        self.t["timeline"] = [t(tx.timeline(i)) for i in range(3)]
+        self.t["timeline"] = [t(tx.timeline(i, self.font_path)) for i in range(6)]
         self.t["light_books"] = [t(tx.books_hd(i, rows=6)) for i in range(4)]
         self.t["light_books5"] = [t(tx.books_hd(i + 4, rows=5)) for i in range(3)]   # 3F：跟 DVD 架一樣五層
         self.t["theses"] = [t(tx.books_hd(i + 30, rows=6, palette=tx.THESIS)) for i in range(2)]   # 2F 學位論文
@@ -1277,15 +1277,16 @@ class World:
                            color=color.rgb32(235, 235, 235))
                     continue
                 if spec["kind"] == "exhibit":   # 1F 知識集：一人多高的米白弧形展牆，兩面都印著年表
+                    ek = getattr(self, "ex_k", 0); self.ex_k = ek + 1
                     seg = Entity(position=mid, rotation_y=rot)
                     Entity(parent=seg, model="cube", position=(0, h / 2, 0), scale=(0.1, h, d.length() + 0.04),
                            color=color.rgb32(246, 243, 232))
-                    Entity(parent=seg, model="quad", position=(0.055, h / 2 + 0.05, 0), rotation_y=90,
-                           scale=(d.length() + 0.04, h * 0.85), double_sided=True,
-                           texture=self.t["timeline"][len(self.solids) % 3], color=color.rgb(1.05, 1.05, 1.05))
+                    Entity(parent=seg, model="quad", position=(0.055, h / 2 + 0.05, 0), rotation_y=-90,
+                           scale=(d.length() + 0.04, h * 0.85),
+                           texture=self.t["timeline"][ek % 6], color=color.rgb(1.05, 1.05, 1.05))
                     Entity(parent=seg, model="quad", position=(-0.055, h / 2 + 0.05, 0), rotation_y=90,
-                           scale=(d.length() + 0.04, h * 0.85), double_sided=True,
-                           texture=self.t["timeline"][(len(self.solids) + 1) % 3], color=color.rgb(1.05, 1.05, 1.05))
+                           scale=(d.length() + 0.04, h * 0.85),
+                           texture=self.t["timeline"][(ek + 3) % 6], color=color.rgb(1.05, 1.05, 1.05))
                     self.collider(mid + Vec3(0, h / 2, 0), (0.12, h, d.length()), occludes=False).rotation_y = rot
                     continue
                 if spec["kind"] == "darkglass":   # 3F 媒體區東側：整面深色玻璃牆，映出對面的書架

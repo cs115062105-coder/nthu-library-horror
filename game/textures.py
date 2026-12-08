@@ -527,31 +527,44 @@ def wood_slats():
     return _noise(img, 6, rng)
 
 
-def timeline(seed):
-    """1F 知識集的弧形展牆：米白底，一排排年份、一段段字、幾張照片和黃色標籤。"""
+def timeline(seed, font_path=None):
+    """1F 知識集的弧形展牆（影片 0805_028～_036）：米白底，一段一段大大的年份（黃、灰），
+    下面幾行小字、一兩張彩色照片、淡黃色的重點框。直式，配合一片牆大約 1.3 m 寬、2 m 高。"""
+    import numpy as np
     rng = random.Random(700 + seed)
-    w, h = 128, 96
-    img = Image.new("RGB", (w, h), (246, 242, 228))
+    w, h = 320, 480
+    img = Image.new("RGB", (w, h), (250, 248, 240))
     d = ImageDraw.Draw(img)
-    for col in range(3):
-        x = 6 + col * 41
-        y = 8
-        while y < h - 10:
-            kind = rng.random()
-            if kind < 0.2:       # 照片
-                d.rectangle([x, y, x + 20, y + 14], fill=rng.choice([(60, 40, 50), (90, 110, 130), (150, 120, 90)]))
-                y += 18
-            elif kind < 0.35:    # 黃色標籤
-                d.rectangle([x, y, x + 30, y + 6], fill=(245, 225, 120))
-                y += 10
-            else:                # 年份＋幾行字
-                d.rectangle([x, y, x + 12, y + 3], fill=(150, 150, 150))
-                for k in range(rng.randint(2, 4)):
-                    d.line([(x, y + 6 + k * 3), (x + rng.randint(18, 32), y + 6 + k * 3)], fill=(120, 120, 124))
-                y += 8 + 3 * 4
-    d.rectangle([0, h - 4, w, h], fill=(225, 220, 200))
-    return _noise(img, 3, rng)
-
+    year = 1956 + seed * 11          # 清華在台建校 1956，年份不要超過現在
+    y = 18
+    while y < h - 60:
+        year = min(2025, year + rng.randint(1, 4))
+        col = rng.choice([(206, 176, 64), (150, 150, 150), (190, 160, 70)])
+        if font_path:
+            d.text((18, y), str(year), font=_font(font_path, 40), fill=col)
+        else:
+            d.rectangle([18, y + 8, 110, y + 40], fill=col)
+        y += 52
+        for k in range(rng.randint(3, 6)):                          # 小字
+            d.line([(18, y + k * 9), (18 + rng.randint(140, 270), y + k * 9)], fill=(120, 120, 124), width=2)
+        y += rng.randint(3, 6) * 9 + 10
+        r = rng.random()
+        if r < 0.4 and y < h - 140:                                  # 彩色照片
+            pw, ph = rng.randint(120, 200), rng.randint(70, 100)
+            x0 = rng.choice([18, w - 18 - pw])
+            tint = np.array(rng.choice([(120, 100, 90), (80, 100, 130), (150, 130, 100), (60, 60, 70)]), np.float32)
+            nz = _fnoise(rng, pw, ph, ((60, 0.6), (180, 0.4)))
+            ph_img = (tint[None, None, :] * (0.8 + nz[..., None] * 0.4)).clip(0, 255).astype("uint8")
+            img.paste(Image.fromarray(ph_img), (x0, y))
+            y += ph + 16
+        elif r < 0.65 and y < h - 100:                               # 淡黃色重點框
+            bh = rng.randint(50, 80)
+            d.rectangle([14, y, w - 14, y + bh], fill=(250, 238, 170))
+            for k in range(bh // 12):
+                d.line([(24, y + 10 + k * 11), (24 + rng.randint(120, 250), y + 10 + k * 11)], fill=(120, 110, 80), width=2)
+            y += bh + 16
+    d.line([(6, 10), (6, h - 10)], fill=(150, 120, 180), width=3)    # 左邊一條細紫線
+    return img
 
 def marble(seed=0, w=512, h=512):
     """2F 校史區那道會發光的白色弧牆：白色大理石（影片 7_003～7_008）。淡淡的雲狀灰影，
@@ -888,20 +901,28 @@ def tile_hd():
     cloud = np.asarray(Image.fromarray(np.uint8(np.clip(nrng.normal(128, 40, (64, 64)), 0, 255)))
                        .resize((S, S), Image.BICUBIC).filter(ImageFilter.GaussianBlur(20))).astype(float) - 128
     base = np.zeros((S, S))
-    tw, th = S // 2, S // 4
+    tw, th = S // 2, S // 4          # 一塊 1 m × 0.5 m，影片裡是錯縫排（每排錯開半塊）
+    yy, xx = np.mgrid[0:S, 0:S]
     for r in range(4):
-        for c in range(2):
-            g = rng.uniform(96, 116)
-            base[r * th:(r + 1) * th, c * tw:(c + 1) * tw] = g
-            # 斜斜的一點反光
-            yy, xx = np.mgrid[0:th, 0:tw]
-            base[r * th:(r + 1) * th, c * tw:(c + 1) * tw] += 6 * np.sin((xx + yy * 0.6) / tw * math.pi * rng.uniform(0.5, 1.2))
-    a = base + speck + cloud * 0.25
-    for r in range(5):       # 磚縫
-        a[max(0, r * th - 3):r * th + 3, :] = 52
-    for c in range(3):
-        a[:, max(0, c * tw - 3):c * tw + 3] = 52
-    rgb = np.stack([a, a, a * 1.02 + 2], -1)
+        off = (tw // 2) * (r % 2)
+        for c in range(-1, 3):
+            x0, x1 = max(0, c * tw + off), min(S, (c + 1) * tw + off)
+            if x1 <= x0:
+                continue
+            g = rng.uniform(126, 138)
+            k = rng.uniform(0.5, 1.2)
+            sl = (slice(r * th, (r + 1) * th), slice(x0, x1))
+            base[sl] = g + 4 * np.sin((xx[sl] + yy[sl] * 0.6) / tw * math.pi * k)
+    a = base + speck * 0.8 + cloud * 0.2
+    for r in range(5):       # 磚縫：細細的、只比磚深一點
+        a[max(0, r * th - 2):r * th + 2, :] = 98
+    for r in range(4):
+        off = (tw // 2) * (r % 2)
+        for c in range(0, 3):
+            x = c * tw + off
+            if 0 <= x <= S:
+                a[r * th:(r + 1) * th, max(0, x - 2):x + 2] = 98
+    rgb = np.stack([a * 1.01 + 1, a, a * 0.98], -1)     # 偏暖一點的灰
     img = Image.fromarray(np.uint8(np.clip(rgb, 0, 255)))
     return img.resize((512, 512), Image.LANCZOS)
 
