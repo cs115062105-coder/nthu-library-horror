@@ -44,7 +44,7 @@ from view3p import ThirdPerson
 from hud import Hud
 import fastops
 import nav
-from shading import light_scene, set_fog, update_camera
+from shading import light_scene, refresh_nodes as refresh_shader_nodes, set_fog, update_camera
 from ursina.shaders import unlit_shader
 from world import ORDER, World, cell_pos
 
@@ -1796,6 +1796,7 @@ class Game:
 
 
 app = Ursina(title="痛扁偷卷室友", borderless=False, development_mode=False)
+refresh_shader_nodes()     # Mac：啟動時就套上的舊 shader 換成翻譯過的版本
 font_path = find_font()
 setup_font(font_path)
 window.color = SKY
