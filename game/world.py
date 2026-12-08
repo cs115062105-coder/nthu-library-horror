@@ -386,7 +386,7 @@ FLOORS = {
                        {'kind': 'exhibit', 'h': 2.3, 'pts': [(15.78, 9.79), (16.28, 10.2), (16.63, 10.74), (16.8, 11.36), (16.78, 12.01), (16.55, 12.61), (16.15, 13.12), (15.61, 13.48), (14.99, 13.66), (14.35, 13.64), (13.74, 13.42), (13.22, 13.03), (12.86, 12.5), (12.67, 11.88), (12.68, 11.23)]},
                        {'kind': 'low', 'h': 1.0, 'pts': [(8.22, 17.48), (7.95, 17.22), (7.84, 16.86), (7.9, 16.48), (8.13, 16.19), (8.48, 16.03), (8.86, 16.06), (9.18, 16.26), (9.37, 16.59), (9.38, 16.96), (9.21, 17.3)]}]),
     "2F": dict(big_history=True, glass_view="atrium",  # 使用者：玻璃外面是旺宏館內部（圖書館在旺宏館裡）
-               level=LEVEL_2F, floor="carpet_2f", floor_shade=0.7, pillar_benches={(23, 26), (18, 16), (28, 21), (33, 16)}, island=((17.1, 15.75), 2.5, 1.6, -29), stools=8, carts=3, banks=[], safe=set(), lift_doors=[(19, 11), (20, 11)],
+               level=LEVEL_2F, floor="carpet_patch", floor_rep=0.125, floor_shade=1.0, pillar_benches={(23, 26), (18, 16), (28, 21), (33, 16), (28, 16)}, island=((17.1, 15.75), 2.5, 1.6, -29), stools=8, carts=3, banks=[], safe=set(), lift_doors=[(19, 11), (20, 11)],
                wall_tex="wallw", ceiling_tex="plaster", white=True, band_windows=True,
                sign_colors=((236, 236, 246), (72, 58, 128)),
                shelf_labels=["學位論文 Theses"],
@@ -394,7 +394,7 @@ FLOORS = {
                # 0.5 秒逐格（2:48–3:23）：現期期刊區（第 17、19、24 列）是腰高的白色矮書架，紅牌 2001…；論文區 R001–R011 排得很密
                low_rows={17, 19, 24}, lake_mural=(15, 17, 11),   # 影片 0:10–0:13：電梯旁一整面成功湖照片牆，前面木頭拱橋欄杆
                end_style="board", facet_chairs=True, white_shelves=True, shelf_fill="light", campus_model=(9.6, 17.4),
-               ink_panels=[(11.0, 19.0, -30, "校史"), (16.4, 24.4, -42, "精神")],
+               ink_panels=[(16.4, 24.4, -42, "精神")],     # 影片 clip8 0–2s 的「精神」；原本長櫃前那塊「校史」影片裡沒有，會擋住櫃子上的字
                hanging={(21, 13): ("樓梯間 · 電梯", "Stairs · Elevator"), (9, 3): ("電腦教室", "Computer Lab II"),
                         (8, 8): ("電腦共學區", "Computer Lab I"), (15, 12): ("討論室", "Discussion Rooms"),
                         (16, 15): ("資訊島", "Information Retrieval"), (30, 13): ("熱門書刊區", "Popular Books and Periodicals"),
@@ -402,9 +402,12 @@ FLOORS = {
                         (11, 18): ("校史展示區", "University History")},
                posters=[((3, 10), (1, 0), "missing"), ((20, 31), (0, -1), "notice"), ((13, 15), (1, 0), "missing")],
                # 照 2F 實景照片：灰色條紋地毯、校史展示區的木條天花板、電腦教室的方格天花板、窗邊的格柵天花板
-               slat_cells=[(4, 15), (4, 16), (4, 17), (5, 15), (5, 16), (5, 17), (5, 18), (6, 15), (6, 16), (6, 17), (6, 18), (7, 15), (7, 16), (7, 17), (7, 18), (8, 15), (8, 16), (8, 17), (8, 18), (8, 19), (9, 15), (9, 16), (9, 17), (9, 18), (9, 19), (10, 15), (10, 16), (10, 17), (10, 18), (10, 19), (10, 20), (11, 15), (11, 16), (11, 17), (11, 18), (11, 19), (11, 20), (11, 21), (12, 15), (12, 16), (12, 17), (12, 18), (12, 19), (12, 20), (12, 21), (13, 16), (13, 17), (13, 18), (13, 19), (13, 20), (13, 21), (13, 22), (14, 17), (14, 18), (14, 19), (14, 20), (14, 21), (14, 22), (14, 23), (15, 17), (15, 18), (15, 19), (15, 20), (15, 21), (15, 22), (15, 23), (15, 24), (16, 18), (16, 19), (16, 20), (16, 21), (16, 22), (16, 23), (16, 24), (16, 25), (17, 19), (17, 20), (17, 21), (17, 22), (17, 23), (17, 24), (17, 25), (17, 26), (18, 20), (18, 21), (18, 22), (18, 23), (18, 24), (18, 25), (18, 26), (18, 27), (18, 28), (19, 21), (19, 22), (19, 23), (19, 24), (19, 25), (19, 26), (19, 27), (19, 28), (19, 29), (20, 22), (20, 23), (20, 24), (20, 25), (20, 26), (20, 27), (20, 28), (20, 29), (20, 30), (21, 23), (21, 24), (21, 25), (21, 26), (21, 27), (21, 28), (21, 29), (21, 30), (22, 24), (22, 25), (22, 26), (22, 27), (22, 28), (22, 29), (22, 30), (23, 26), (23, 27), (23, 28), (23, 29), (23, 30), (24, 27), (24, 28), (24, 29), (24, 30), (25, 29), (25, 30)],
+               slat_band=1.3,    # 影片 clip7 10–16s：深咖啡木條天花板只在「校史展示區」長櫃上方那一帶，其他地方是白色天花板
                ceiling_regions=[("ceiling", 5.5, 0.5, 12.5, 5.5)],
-               grid_ceilings=[(34.5, 11.5, 39, 30.5)],
+               grid_ceilings=[(34.5, 11.5, 39, 30.5), (25, 27, 33, 31), (28.5, 16.6, 34.5, 19.6), (19, 16.6, 23.5, 19.6)],   # 論文區、矮書架上方黑色格柵（影片 clip6、clip9）
+               # 地毯（影片）：校史區沿著玻璃那一帶、論文區是深炭灰，其他地方是米白／中灰／深灰拼塊
+               floor_regions=[("carpet_dark", 25, 27, 33, 31, 1)],
+               dark_band=dict(inner=[(5.5, 16.6), (13.0, 16.6), (13.24, 16.19), (17.22, 19.26), (18.87, 20.85), (21.47, 23.9), (22.79, 25.78), (25.46, 30.79), (25.6, 30.6)]),
                tri_lights=[(6, 8), (10, 8), (6, 12), (10, 12), (8, 14)],
                label_counter=dict(a=(7.6, 18.0), b=(11.6, 19.6), lines=("校史展示區", "University History")),
                # 影片 0:20–0:34 電腦共學區：一排排白色電腦長桌、鋪綠格子桌巾的圓桌、海報板、左手邊一道霧面玻璃牆
@@ -413,11 +416,12 @@ FLOORS = {
                # 影片 0:37–2:03 校史展示區（沿著弧形玻璃）：校園模型旁的白色圓展示櫃、梅貽琦校長與梅園玻璃展示牆、玻璃展示桌
                round_cases=[(7.4, 17.0), (12.6, 17.6)], mei_wall=((12.6, 20.0), (14.2, 21.6)),
                glass_tables=[(16.6, 19.6, -40), (20.8, 24.6, -45)],
-               wave_chairs=[(28.0, 16.75, 180, "orange")],      # 柱子旁的橘色波浪躺椅
+               pillar_light=True, fire_signs=True,
+               mural=dict(row=16, door=7, c0=8, c1=13),     # 影片 clip4 0s：藍色圓台後面那面北牆
                curves=[{'kind': 'glass', 'pts': [[5.41, 17.71], [6.39, 18.11], [7.34, 18.55], [8.28, 19.03], [9.2, 19.54], [10.1, 20.08], [10.98, 20.66], [11.84, 21.27], [12.68, 21.92], [13.48, 22.59], [14.27, 23.29], [15.02, 24.03], [15.75, 24.79], [16.45, 25.58], [17.12, 26.39], [17.75, 27.23], [18.36, 28.09], [18.93, 28.97], [19.47, 29.88], [19.97, 30.8], [20.44, 31.75]]},
-                       {'kind': 'low', 'h': 2.4, 'pts': [[13.24, 16.19], [13.93, 16.66], [14.62, 17.14], [15.29, 17.65], [15.94, 18.17], [16.59, 18.7], [17.22, 19.26]]},
-                       {'kind': 'low', 'h': 2.4, 'pts': [[18.87, 20.85], [19.42, 21.44], [19.95, 22.03], [20.48, 22.64], [20.98, 23.27], [21.47, 23.9]]},
-                       {'kind': 'low', 'h': 2.4, 'pts': [[22.79, 25.78], [23.29, 26.58], [23.78, 27.4], [24.23, 28.23], [24.67, 29.07], [25.07, 29.92], [25.46, 30.79]]},
+                       {'kind': 'histwall', 'h': 2.4, 'pts': [[13.24, 16.19], [13.93, 16.66], [14.62, 17.14], [15.29, 17.65], [15.94, 18.17], [16.59, 18.7], [17.22, 19.26]]},
+                       {'kind': 'histwall', 'h': 2.4, 'pts': [[18.87, 20.85], [19.42, 21.44], [19.95, 22.03], [20.48, 22.64], [20.98, 23.27], [21.47, 23.9]]},
+                       {'kind': 'histwall', 'h': 2.4, 'pts': [[22.79, 25.78], [23.29, 26.58], [23.78, 27.4], [24.23, 28.23], [24.67, 29.07], [25.07, 29.92], [25.46, 30.79]]},
                        {'kind': 'glow', 'h': 2.6, 'pts': ellipse_pts((18.0, 26.0), 1.9, 1.9, 0, 225, 385)},    # 校史展示區發光的弧牆
                        {'kind': 'low', 'h': 1.0, 'pts': ellipse_pts((17.1, 15.75), 2.5, 1.6, -29, 35, 145)},   # 資訊島的橢圓矮櫃
                        {'kind': 'low', 'h': 1.0, 'pts': ellipse_pts((17.1, 15.75), 2.5, 1.6, -29, 215, 325)}]),
@@ -635,8 +639,8 @@ class World:
                     along = Vec3(-side.z, 0, side.x)
                     self.box(face + side * 0.008 + Vec3(0, 0.05, 0),
                              (CELL if side.z else 0.016, 0.1, 0.016 if side.z else CELL), col=base)   # 踢腳板
-                    if self.char(nc, nr) != ".":
-                        continue        # 前面有家具擋著，不放插座和警報
+                    if self.char(nc, nr) != "." or (c, r) in self.mural_cells():
+                        continue        # 前面有家具擋著（或整面有展示）不放插座和警報
                     h = self._h(c, r, side.x, side.z)
                     gap -= 1
                     if gap <= 0 and h % 3 != 0:     # 每隔 2～3 格牆放一樣比較大的東西
@@ -662,6 +666,43 @@ class World:
                     elif h % 13 == 2:      # 公告欄：木框軟木板，釘幾張紙
                         self.bulletin(face, side, h)
                     alarm_left -= 1
+
+    def mural_cells(self):
+        if not hasattr(self, "_mural"):
+            m = self.spec.get("mural")
+            self._mural = {(c, m["row"]) for c in range(m["door"], m["c1"] + 1)} if m else set()
+        return self._mural
+
+    def mural_wall(self, row, door, c0, c1):
+        """2F 校史區北牆（影片 clip4 0s）：西邊一扇灰色員工門，接著整面白牆——牆下半部一整排紫色調的樹叢印刷、
+        一條白色長層板、上面幾張小燈箱照片，左上角黑色毛筆大字配紫色花枝，右邊幾個紅色印章。"""
+        side = Vec3(0, 0, -1)
+        zf = -(row + 0.5) * CELL
+        self.big_wall_item("door", Vec3(door * CELL, 0, zf), side, 0)
+        x0, x1 = (c0 - 0.5) * CELL, (c1 + 0.5) * CELL
+        w = x1 - x0
+        if "mural" not in self.t:
+            band = tx.purple_band(int(w * 128), 210, 21)
+            bg = Image.new("RGB", band.size, (246, 246, 248))
+            bg.paste(band, (0, 0), band)
+            self.t["mural"] = Texture(bg, filtering="mipmap")
+            self.t["mural_calli"] = Texture(tx.calligraphy_vertical(self.font_path, "清華"), filtering="mipmap")
+            self.t["lightbox"] = [Texture(tx._old_photo(random.Random(40 + k), 192, 128, "landscape", "color"), filtering="mipmap")
+                                  for k in range(3)]
+        z = zf - 0.012
+        self.quad(Vec3((x0 + x1) / 2, 0.82, z), (w, 1.64), self.t["mural"])
+        self.quad(Vec3(x0 + 0.75, 2.05, z), (0.72, 1.58), self.t["mural_calli"])
+        for k in range(5):                               # 毛筆字旁邊紫色的花
+            self.box(Vec3(x0 + 0.35 + k * 0.17, 2.72 + (k % 2) * 0.08, z - 0.01), (0.08, 0.08, 0.01),
+                     col=color.rgb32(*((150, 96, 196), (186, 150, 220))[k % 2]))
+        self.box(Vec3(x0 + w * 0.62, 1.04, zf - 0.1), (w * 0.62, 0.04, 0.2), col=color.rgb32(248, 248, 248))     # 白色長層板
+        for k in range(3):                               # 層板上方的小燈箱照片
+            q = Vec3(x0 + w * (0.42 + k * 0.17), 1.62, z - 0.03)
+            self.box(q, (0.66, 0.46, 0.05), col=color.rgb32(248, 248, 248))
+            self.quad(q + Vec3(0, 0, -0.03), (0.58, 0.38), self.t["lightbox"][k], col=color.rgb(1.15, 1.15, 1.15))
+        for k in range(2):                               # 紅色的圓印章
+            Entity(parent=self.group(None), model=fastops.cylinder(resolution=16, radius=0.13, height=0.01, direction=(0, 0, -1)),
+                   position=Vec3(x1 - 1.2 + k * 0.4, 1.66, z - 0.005), color=color.rgb32(206, 60, 70))
 
     def big_wall_item(self, kind, face, side, h):
         """牆上比較大的東西。回傳 True 代表放了（這面牆就不再放插座、警報）。"""
@@ -942,6 +983,8 @@ class World:
         self.t["mags"] = [t(tx.magazines(i)) for i in range(4)]
         self.t["covers"] = [t(tx.mag_covers(i)) for i in range(6)]
         self.t["stacks"] = [t(tx.mag_stacks(i)) for i in range(4)]
+        self.t["carpet_patch"] = t(tx.carpet_patch())     # 2F 期刊區：米白／中灰／深灰長條拼塊地毯
+        self.t["carpet_dark"] = t(tx.carpet_dark())       # 2F 校史區、論文區：深炭灰地毯
         self.t["screens"] = [t(tx.screen_hd(self.font_path, i)) for i in range(4)]
         self.t["keyboard"] = t(tx.keyboard())
         self.t["posters"] = [t(tx.library_poster(self.font_path, i)) for i in range(len(tx.LIB_POSTERS))]
@@ -1092,6 +1135,9 @@ class World:
             self.circle(self.spec["circle"])
         for name, *rect in self.spec.get("floor_regions", []):
             self.floor_region(name, *rect)
+        if "dark_band" in self.spec:     # 2F 校史區：沿著弧形玻璃的深炭灰地毯
+            outer = next(s["pts"] for s in self.spec["curves"] if s["kind"] == "glass")
+            self.floor_band("carpet_dark", outer, self.spec["dark_band"]["inner"])
         if "practice_room" in self.spec:
             self.practice_room(*self.spec["practice_room"])
         for cell in self.spec.get("bell_lights", []):
@@ -1112,6 +1158,14 @@ class World:
             self.spiral_stair(*self.spec["spiral"])
         for cell in self.spec.get("slat_cells", []):
             self.slat_ceiling(*cell)
+        if "slat_band" in self.spec and "label_counter" in self.spec:    # 2F：只有長櫃上方那一帶是深色木條
+            a, b = self.spec["label_counter"]["a"], self.spec["label_counter"]["b"]
+            cm = self.spec.get("campus_model", (-9, -9))
+            for r in range(self.rows):
+                for c in range(self.cols):
+                    if self.char(c, r) not in "#x" and self.seg_dist((c, r), a, b) <= self.spec["slat_band"] \
+                            and math.hypot(c - cm[0], r - cm[1]) > 1.6:
+                        self.slat_ceiling(c, r, dark=True)
         for name, *rect in self.spec.get("ceiling_regions", []):
             self.ceiling_region(name, *rect)
         for cell in self.spec.get("tri_lights", []):
@@ -1156,6 +1210,8 @@ class World:
             self.walkable.discard((round(c), round(r)))
         if "lake_mural" in self.spec:
             self.lake_mural(*self.spec["lake_mural"])
+        if "mural" in self.spec:
+            self.mural_wall(**self.spec["mural"])
         if "olive_chairs" in self.spec:
             self.olive_chairs(self.spec["olive_chairs"])
         if "lang_rooms" in self.spec:
@@ -1264,10 +1320,36 @@ class World:
             pane = spec["kind"] == "pane"
             h = WALL_H if glass or pane else spec.get("h", 1.0)
             pts = [Vec3(c * CELL, 0, -r * CELL) for c, r in spec["pts"]]
+            if spec["kind"] == "histwall":     # 整道牆一張長貼圖，一段一段接著貼
+                total = sum((q - p).length() for p, q in zip(pts, pts[1:]))
+                hk = getattr(self, "hist_k", 0); self.hist_k = hk + 1
+                strip = tx.history_wall(hk, self.font_path, w=int(total * 256)).resize((int(total * 160), 384), Image.LANCZOS)
+                wall_tex, run_s = Texture(strip, filtering="mipmap"), 0.0
             for a, b in zip(pts, pts[1:]):
                 d = b - a
                 rot = math.degrees(math.atan2(d.x, d.z))
                 mid = (a + b) / 2
+                if spec["kind"] == "histwall":   # 2F 校史區的白色展牆（影片 clip4 10–14s）：面向玻璃那面貼老照片、說明、牆腳紫色印刷，
+                    L = d.length()                # 上面一排凸出來的玻璃展示盒；另一面是白牆
+                    Entity(model="cube", position=mid + Vec3(0, h / 2, 0), rotation_y=rot, scale=(0.24, h, L + 0.04),
+                           collider="box", color=color.rgb32(244, 244, 244))
+                    face = Entity(parent=self.group(wall_tex), position=mid, rotation_y=rot)
+                    q = Entity(parent=face, model="quad", position=(0.125, h / 2, 0), rotation_y=-90, scale=(L + 0.04, h),
+                               texture=wall_tex)
+                    q.texture_scale, q.texture_offset = (L / total, 1), (run_s / total, 0)
+                    run_s += L
+                    box = Entity(parent=self.group(None), position=mid, rotation_y=rot)
+                    self.box((0.27, 1.95, 0), (0.3, 0.03, L - 0.06), col=color.rgb32(248, 248, 248), parent=box)
+                    self.box((0.27, 2.13, 0), (0.29, 0.34, L - 0.08), col=color.rgba32(214, 234, 240, 46), parent=box)
+                    self.box((0.27, 2.31, 0), (0.31, 0.03, L - 0.04), col=color.rgb32(240, 240, 240), parent=box)
+                    self.box((0.27, 2.13, -L / 2), (0.022, 0.36, 0.022), col=color.rgb32(236, 236, 236), parent=box)   # 玻璃盒的分隔框
+                    for k in range(int(L / 0.45)):    # 盒子裡的展品：小獎盃、立著的書、白色模型
+                        z = -L / 2 + 0.25 + k * 0.45 + self._h(hk, k) % 12 / 100
+                        kind = self._h(hk, k, 1) % 3
+                        dims = ((0.06, 0.14, 0.06), (0.03, 0.17, 0.12), (0.1, 0.08, 0.1))[kind]
+                        self.box((0.27, 1.965 + dims[1] / 2, z), dims, parent=box,
+                                 col=color.rgb32(*((206, 170, 70), (130, 52, 48), (240, 240, 240))[kind]))
+                    continue
                 if pane:   # 室內的玻璃隔間：透明玻璃，上面一圈白色的弧形框，下面一條白色底座
                     Entity(model="cube", position=mid + Vec3(0, h / 2, 0), rotation_y=rot, scale=(0.05, h, d.length() + 0.02),
                            collider="box", color=color.rgba32(170, 200, 210, 40))
@@ -1317,6 +1399,14 @@ class World:
                              (color.rgb32(238, 238, 236) if white else color.rgb32(200, 190, 170)))
                 if glass:
                     self.solids.append(seg)
+                    fk = getattr(self, "fire_k", 0); self.fire_k = fk + 1
+                    if self.spec.get("fire_signs") and fk % 5 == 2:    # 影片 clip4 6s、clip8 6–10s：窗邊柱子上直式的「防火捲門」白牌
+                        if "firesign" not in self.t:
+                            self.t["firesign"] = self.text_tex(["防", "火", "捲", "門"], w=64, h=224, bg=(250, 250, 250), fg=(28, 28, 30),
+                                                               sizes=[38, 38, 38, 38])
+                        inward = Vec3(-math.cos(math.radians(rot)), 0, math.sin(math.radians(rot)))
+                        self.quad(mid + inward * 0.115 + Vec3(0, 1.78, 0), (0.13, 0.46), self.t["firesign"], rot=(0, rot + 90, 0))
+                        self.quad(mid + inward * 0.116 + Vec3(0, 1.52, 0), (0.13, 0.05), col=color.rgb32(200, 40, 40), rot=(0, rot + 90, 0))
                 elif white:   # 白色矮櫃上面一層淺灰檯面
                     Entity(model="cube", position=mid + Vec3(0, h + 0.02, 0), rotation_y=rot,
                            scale=(0.38, 0.04, d.length() + 0.1), color=color.rgb32(205, 208, 212))
@@ -1566,13 +1656,19 @@ class World:
                 self.box(a + d * t + Vec3(0, 1.3, 0), (0.05, 2.6, 0.05), col=color.rgb32(200, 202, 206))
             Entity(model="cube", position=mid + Vec3(0, 1.3, 0), rotation_y=rot, scale=(0.1, 2.6, d.length()),
                    collider="box", visible=False)
-        for c, r in sp.get("round_cases", []):     # 白色圓柱展示台，上面一個玻璃圓罩
+        for i, (c, r) in enumerate(sp.get("round_cases", [])):     # 白色圓柱展示台，上面一個玻璃圓罩
             p = at(c, r)
             Entity(parent=self.group(None), model=fastops.cylinder(resolution=20, radius=0.42, height=0.95),
                    position=p, color=color.rgb(1.15, 1.15, 1.13))
-            for k in range(3):
-                self.box(p + Vec3(-0.18 + k * 0.18, 1.0, 0), (0.12, 0.08, 0.16),
-                         col=color.rgb32(*self.rng.choice([(196, 160, 90), (150, 110, 70), (226, 208, 168)])))
+            if i % 2 == 0:      # 影片 clip4 0s：玻璃罩裡平放一張彩色世界地圖
+                if "atlas" not in self.t:
+                    self.t["atlas"] = Texture(tx.world_map(512, 256, atlas=True), filtering="mipmap")
+                q = self.quad(p + Vec3(0, 0.957, 0), (0.6, 0.6), self.t["atlas"], rot=(90, 0, 0))
+                q.texture_scale, q.texture_offset = (0.5, 1), (0.45, 0)      # 歐亞非＋台灣那半邊
+            else:               # 另一個罩子裡是老物件
+                for k in range(3):
+                    self.box(p + Vec3(-0.18 + k * 0.18, 1.0, 0), (0.12, 0.08, 0.16),
+                             col=color.rgb32(*self.rng.choice([(196, 160, 90), (150, 110, 70), (226, 208, 168)])))
             Entity(parent=self.group(None), model=fastops.cylinder(resolution=20, radius=0.4, height=0.5),
                    position=p + Vec3(0, 0.96, 0), color=color.rgba32(210, 232, 238, 50))
             self.collider(p + Vec3(0, 0.7, 0), (0.9, 1.4, 0.9), occludes=False)
@@ -1598,8 +1694,13 @@ class World:
         for c, r, rot in sp.get("glass_tables", []):     # 白色長台，上面一整片玻璃罩，裡面平放老照片和文件
             p = at(c, r)
             g = Entity(parent=self.group(None), position=p, rotation_y=rot)
-            self.box((0, 0.42, 0), (1.8, 0.84, 0.8), col=color.rgb(1.15, 1.15, 1.13), parent=g)
+            self.box((0, 0.52, 0), (1.8, 0.64, 0.8), col=color.rgb(1.15, 1.15, 1.13), parent=g)
+            self.box((0, 0.1, 0), (1.72, 0.2, 0.72), col=color.rgb32(206, 190, 230), parent=g)      # 影片 clip7 4–10s：下面一圈淡紫色
             self.box((0, 1.0, 0), (1.76, 0.3, 0.76), col=color.rgba32(210, 230, 236, 45), parent=g)
+            for x in (-0.88, 0.88):                       # 玻璃罩的白色細框
+                for z in (-0.38, 0.38):
+                    self.box((x, 1.0, z), (0.02, 0.3, 0.02), col=color.rgb32(240, 240, 240), parent=g)
+            self.box((0, 1.15, 0), (1.78, 0.015, 0.78), col=color.rgba32(230, 240, 244, 70), parent=g)
             for k in range(4):
                 self.box((-0.62 + k * 0.42, 0.85, self.rng.uniform(-0.1, 0.1)), (0.3, 0.01, 0.36),
                          col=color.rgb32(*self.rng.choice([(226, 208, 168), (214, 194, 150), (80, 78, 74), (236, 226, 200)])), parent=g)
@@ -1660,9 +1761,15 @@ class World:
                color=color.rgb32(236, 236, 236))
         self.collider(p + Vec3(0, 0.4, 0), (CELL * 0.9, 0.8, 1.0), occludes=False)
 
-    def slat_ceiling(self, c, r):
-        """校史展示區上面的木條天花板。"""
-        self.quad(cell_pos(c, r) + Vec3(0, WALL_H - 0.03, 0), (CELL, CELL), self.t["planks"], rot=(-90, 0, 0))
+    def slat_ceiling(self, c, r, dark=False):
+        """校史展示區上面的木條天花板。dark：2F 影片裡那種深咖啡色木條，縫裡黑黑的，中間一條條細長燈。"""
+        if not dark:
+            self.quad(cell_pos(c, r) + Vec3(0, WALL_H - 0.03, 0), (CELL, CELL), self.t["planks"], rot=(-90, 0, 0))
+            return
+        q = self.quad(cell_pos(c, r) + Vec3(0, WALL_H - 0.03, 0), (CELL, CELL), self.t["slats"], rot=(-90, 0, 0))
+        q.texture_scale = (2, 2)
+        for z in (-0.5, 0.5):
+            self.box(cell_pos(c, r) + Vec3(0, WALL_H - 0.06, z), (CELL * 0.9, 0.02, 0.05), col=color.rgb(1.6, 1.56, 1.42))
 
     def ceiling_region(self, name, c0, r0, c1, r1):
         """某一區換一種天花板，例如電腦教室的礦纖板。"""
@@ -1682,24 +1789,33 @@ class World:
             self.box((0, -0.035, 0.55), (0.05, 0.01, 1.0), col=color.rgb(1.5, 1.5, 1.45), parent=arm)
 
     def label_counter(self, a, b, lines):
-        """校史展示區入口的白色發光長櫃，正面寫著區名。"""
+        """校史展示區的白色發光長櫃（影片 clip7 10–18s）：上面一整條斜面玻璃展示櫃，裡面躺著咖啡色框的老文件；
+        靠走道那面一端寫著黑色毛筆字「校史展示區」，下面一行 University History。"""
         pa, pb = Vec3(a[0] * CELL, 0, -a[1] * CELL), Vec3(b[0] * CELL, 0, -b[1] * CELL)
         d = pb - pa
+        L = d.length()
         rot = math.degrees(math.atan2(d.x, d.z))
         mid = (pa + pb) / 2
-        Entity(model="cube", position=mid + Vec3(0, 0.5, 0), rotation_y=rot, scale=(0.6, 1.0, d.length()),
+        Entity(model="cube", position=mid + Vec3(0, 0.5, 0), rotation_y=rot, scale=(0.6, 1.0, L),
                collider="box", color=color.rgb(1.25, 1.25, 1.22))
-        # 0.5 秒一張的影片：櫃子上面是一整條玻璃展示櫃，裡面平放著泛黃的老文件
-        Entity(model="cube", position=mid + Vec3(0, 1.14, 0), rotation_y=rot, scale=(0.56, 0.26, d.length() - 0.1),
-               color=color.rgba32(210, 230, 236, 45))
-        n = max(2, int(d.length() / 0.5))
+        g = Entity(parent=self.group(None), position=mid, rotation_y=rot)
+        self.box((0, 0.05, 0), (0.5, 0.1, L - 0.04), col=color.rgb(1.4, 1.4, 1.36), parent=g)    # 底下一圈間接照明
+        case = Entity(parent=g, position=(0, 1.0, 0), rotation_z=-12)     # 斜面玻璃櫃：靠走道那邊低、後面高
+        self.box((0, 0.01, 0), (0.56, 0.02, L - 0.08), col=color.rgb32(236, 232, 222), parent=case)
+        self.box((0, 0.14, 0), (0.56, 0.26, L - 0.1), col=color.rgba32(210, 230, 236, 40), parent=case)
+        self.box((0, 0.27, 0), (0.58, 0.015, L - 0.06), col=color.rgb32(246, 246, 246), parent=case)
+        n = max(2, int(L / 0.55))
         for i in range(n):
-            q = pa + d * ((i + 0.5) / n) + Vec3(0, 1.015, 0)
-            Entity(model="cube", position=q, rotation_y=rot + self.rng.uniform(-8, 8), scale=(0.3, 0.01, 0.36),
-                   color=color.rgb32(*self.rng.choice([(226, 208, 168), (214, 194, 150), (236, 226, 200)])))
+            z = -L / 2 + (i + 0.5) * L / n
+            self.box((0, 0.025, z), (0.4, 0.012, 0.42), col=color.rgb32(118, 78, 52), parent=case)     # 咖啡色框
+            self.box((0, 0.033, z), (0.32, 0.01, 0.34),
+                     col=color.rgb32(*((226, 208, 168), (214, 194, 150), (236, 226, 200))[self._h(i, 7) % 3]), parent=case)
         normal = Vec3(-d.z, 0, d.x).normalized()      # 朝東北，面向走道
-        tex = self.text_tex(list(lines), w=320, h=64, bg=(250, 250, 250), fg=(30, 30, 34), sizes=[36, 14])
-        self.quad(mid + normal * 0.31 + Vec3(0, 0.55, 0), (3.0, 0.6), tex, rot=(0, math.degrees(math.atan2(-normal.x, -normal.z)), 0))
+        key = ("calli", lines)
+        if key not in self.t:
+            self.t[key] = Texture(tx.calligraphy_sign(self.font_path, *lines), filtering="mipmap")
+        self.quad(mid - d * 0.12 + normal * 0.305 + Vec3(0, 0.55, 0), (2.2, 0.44), self.t[key],
+                  rot=(0, math.degrees(math.atan2(-normal.x, -normal.z)), 0), col=color.rgb(1.25, 1.25, 1.22))
         for cell in list(self.walkable):
             if self.seg_dist(cell, a, b) < 0.6:
                 self.walkable.discard(cell)
@@ -1720,14 +1836,26 @@ class World:
         frame_col = color.rgb32(238, 238, 236) if white else color.white
         low = r in self.spec.get("low_rows", ())   # 2F 現期期刊：影片裡是一人腰高的白色矮書架
         H = 1.35 if low else 2.2
-        self.box(p + Vec3(0, H / 2, 0), (CELL, H, 0.5), None if white else self.t["metal"], col=frame_col)
+        mags = low and self.spec.get("end_style") == "board"    # 2F 現期期刊矮書架（影片 clip9 18–24s）：每層一塊斜板放雜誌
+        self.box(p + Vec3(0, H / 2, 0), (CELL, H, 0.3 if mags else 0.5), None if white else self.t["metal"], col=frame_col)
         light = white or self.spec.get("shelf_fill") in ("dvd", "light")
         board = color.rgb32(246, 246, 244) if light else color.rgb32(150, 154, 158)
         rows = 3 if low else 6 if self.spec.get("shelf_fill") == "light" else 5
         for side in (1, -1):
-            # 書往裡面縮一點，前面露出層板的邊，看起來才有深度
-            self.quad(p + Vec3(0, H / 2 - 0.02, side * 0.255), (CELL * 0.98, H - 0.1), tex,
-                      rot=(0, 0 if side < 0 else 180, 0))
+            if mags:
+                for k in range(rows):
+                    hk = self._h(c, r, side, k)
+                    if hk % 6 == 0:      # 有幾層是空的
+                        continue
+                    covers = self.t["covers"][hk % len(self.t["covers"])]
+                    hold = Entity(parent=self.group(covers), position=p + Vec3(0, 0.12 + (k + 0.5) * (H - 0.17) / rows, side * 0.215),
+                                  rotation_y=0 if side < 0 else 180)
+                    q = Entity(parent=hold, model="quad", rotation_x=16, scale=(CELL * 0.94, (H - 0.17) / rows * 0.86), texture=covers)
+                    q.texture_scale = (2, 1)
+            else:
+                # 書往裡面縮一點，前面露出層板的邊，看起來才有深度
+                self.quad(p + Vec3(0, H / 2 - 0.02, side * 0.255), (CELL * 0.98, H - 0.1), tex,
+                          rot=(0, 0 if side < 0 else 180, 0))
             for k in range(rows):
                 y = (H - 0.07) - (H - 0.1) * ((k + 1) / rows - 1.5 / 128)
                 self.box(p + Vec3(0, y - 0.01, side * 0.285), (CELL * 0.98, 0.028, 0.065), col=board)
@@ -1745,16 +1873,27 @@ class World:
                 if self.spec.get("end_style") == "board":   # 2F 學位論文：側面一大塊紅色牌子，白字印區號
                     face = p + end * (CELL / 2 + 0.035)
                     self.box(face + Vec3(0, 0.07, 0), (0.02, 0.1, 0.64), col=color.rgb32(196, 36, 40))     # 底下一條紅色踢腳（影片 6_008）
-                    self.box(face + Vec3(0, H - 0.75, 0), (0.02, 0.9 if not low else 0.75, 0.62), col=color.rgb32(196, 36, 40))
+                    self.box(face + Vec3(0, H - (0.55 if not low else 0.45), 0), (0.02, 1.1 if not low else 0.86, 0.62), col=color.rgb32(196, 36, 40))
                     code = f"{'TR'[run % 2]}{(run * 37 + c) % 400 + 1:03d}"
                     if r < 26:     # 北邊現期期刊區的架子：紅牌印 2001、2002…（影片裡的樣子）
                         code = f"20{(run * 5 + c) % 12 + 1:02d}"
-                    self.quad(face + end * 0.015 + Vec3(0, H - 0.58, 0), (0.56, 0.3),
+                    self.quad(face + end * 0.015 + Vec3(0, H - (0.24 if not low else 0.21), 0), (0.56, 0.3) if not low else (0.5, 0.27),
                               self.text_tex([code], w=160, h=86, bg=(196, 36, 40), fg=(255, 255, 255), sizes=[58]),
                               rot=(0, facing_y(end), 0))
-                    self.quad(face + end * 0.015 + Vec3(0, H - 0.95, 0), (0.5, 0.36 if not low else 0.26),
-                              self.text_tex(["現期期刊", "Periodicals"] if low else ["碩士論文", "博士論文"], w=140, h=100, bg=(250, 250, 250), fg=(60, 40, 40), sizes=[22, 22]),
-                              rot=(0, facing_y(end), 0))
+                    # 影片 clip6 20s、clip9 20s：紅色壓克力上用四顆螺絲夾著兩張白色公告紙
+                    title = "期刊陳列" if r < 26 else "學位論文"
+                    if ("notice", title) not in self.t:
+                        self.t[("notice", title)] = Texture(tx.notice_sheet(self.font_path, title), filtering="mipmap")
+                    ny, nh = H - (0.72 if not low else 0.62), 0.34 if not low else 0.26
+                    self.quad(face + end * 0.015 + Vec3(0, ny, 0), (0.5, nh), self.t[("notice", title)], rot=(0, facing_y(end), 0))
+                    side_v = Vec3(end.z, 0, end.x)
+                    for sx in (-0.21, 0.21):
+                        for sy in (-nh / 2 + 0.03, nh / 2 - 0.03):
+                            self.box(face + end * 0.025 + side_v * sx + Vec3(0, ny + sy, 0), (0.025, 0.025, 0.025),
+                                     col=color.rgb32(200, 202, 206))
+                    if r >= 26:     # 論文架頂上一塊小白牌
+                        self.box(face - end * 0.12 + Vec3(0, H + 0.14, 0), (0.02, 0.22, 0.34), col=color.rgb32(246, 246, 246))
+                        self.box(face - end * 0.12 + Vec3(0, H + 0.04, 0), (0.03, 0.04, 0.04), col=color.rgb32(180, 182, 186))
                     continue
                 if blue_end:   # 6F：側板是霧面玻璃，兩邊鑲藍色邊條，上面一塊藍框的索書號牌
                     face = p + end * (CELL / 2 + 0.032)
@@ -2166,6 +2305,9 @@ class World:
         if self.spec.get("white"):   # 1F 是光滑的白色圓柱
             Entity(parent=self.group(None), model=fastops.cylinder(resolution=28, radius=0.5, height=WALL_H),
                    position=p, color=color.rgb32(238, 238, 236))
+            if self.spec.get("pillar_light"):     # 2F 影片 clip6 18–22s：柱子上方一小條藍色的燈
+                for dz in (-1, 1):
+                    self.box(p + Vec3(0, 2.62, dz * 0.495), (0.26, 0.05, 0.02), col=color.rgb(0.55, 0.95, 2.2))
         else:
             Entity(parent=self.group(self.t["wall"]), model=fastops.cylinder(resolution=28, radius=0.5, height=WALL_H),
                    position=p, texture=self.t["wall"], texture_scale=(3, 1))
@@ -2181,16 +2323,31 @@ class World:
         if (round(p.x / CELL), round(-p.z / CELL)) in self.spec.get("pillar_benches", ()):
             self.pillar_bench(p)
 
+    _wave_bench = None
+
     def pillar_bench(self, p):
-        """2F 學位論文區：繞著柱子半圈的橘色波浪長椅。"""
-        orange = color.rgb32(238, 150, 30)
-        for k in range(9):
-            a = math.radians(-90 + k * 22.5)
-            q = p + Vec3(math.sin(a), 0, math.cos(a)) * 0.82
-            seg = self.box(q + Vec3(0, 0.22 + 0.05 * math.sin(k * 1.4), 0), (0.42, 0.14, 0.34), col=orange)
-            seg.rotation_y = math.degrees(a)
-            leg = self.box(q + Vec3(0, 0.1, 0), (0.04, 0.2, 0.04), col=color.rgb32(170, 172, 176))
-        self.collider(p + Vec3(0, 0.25, 0), (2.4, 0.5, 2.4), occludes=False)
+        """2F 柱子旁的橘色波浪長椅（影片 clip6 6–10s）：一條厚厚的橘色軟墊帶子，靠柱子那端拱起一個浪，
+        底下細細的鍍鉻腳。擺在柱子北邊，長邊東西向。"""
+        if World._wave_bench is None:
+            pts = [(-0.85, 0.42), (-0.5, 0.42), (-0.2, 0.44), (0.05, 0.56), (0.28, 0.68), (0.5, 0.62), (0.7, 0.46), (0.88, 0.42)]
+            path = []      # Catmull-Rom 細分，弧線才圓順
+            for k in range(len(pts) - 1):
+                p0, p1, p2, p3 = pts[max(k - 1, 0)], pts[k], pts[k + 1], pts[min(k + 2, len(pts) - 1)]
+                for t in (0, 0.25, 0.5, 0.75):
+                    t2, t3 = t * t, t * t * t
+                    path.append(tuple(0.5 * (2 * p1[a] + (-p0[a] + p2[a]) * t + (2 * p0[a] - 5 * p1[a] + 4 * p2[a] - p3[a]) * t2
+                                             + (-p0[a] + 3 * p1[a] - 3 * p2[a] + p3[a]) * t3) for a in (0, 1)))
+            path.append(pts[-1])
+            sh = body.Shape()
+            sh.sweep(path, 0.5, 0.15, (236, 146, 28), r=0.05, seg=3)
+            chrome = (196, 198, 204)
+            for z in (-0.7, -0.1, 0.72):
+                for x in (-0.19, 0.19):
+                    sh.box((x, 0.18, z), (0.025, 0.36, 0.025), chrome)
+                sh.box((0, 0.02, z), (0.42, 0.02, 0.03), chrome)
+            World._wave_bench = sh
+        self.soft_entity(World._wave_bench.mesh(), p + Vec3(0, 0, 0.86), 90)
+        self.collider(p + Vec3(0, 0.3, 0.86), (1.85, 0.6, 0.55), occludes=False)     # 比桌面矮，桌上小物才不會擺到椅子上
 
     def gate_bank(self, center, dir, n, step):
         """1F 入館：順著斜面落地窗排成一列的不鏽鋼感應閘門，機箱之間是一條條通道，中間灰色擋板。"""
@@ -2762,11 +2919,13 @@ class World:
             tex = self.text_tex([year, text], w=220, h=280, bg=(70, 50, 30), sizes=[64, 20])
         if self.spec.get("big_history"):   # 2F 校史展區：一人多高的白色大展板，上面老照片、下面淡墨山水，斜斜地錯開排
             e = Entity(parent=self.group(None), position=p, rotation_y=(-25, 20, -15, 30)[self.history_i % 4])
-            self.box((0, 1.15, 0), (1.9, 2.3, 0.12), col=color.rgb32(246, 246, 246), parent=e)
-            art = Texture(tx.landscape(self.history_i), filtering="mipmap")
+            self.box((0, 1.15, 0), (2.1, 2.3, 0.12), col=color.rgb32(246, 246, 246), parent=e)
+            # 影片 clip8 12–24s：上面藍綠色小標題＋老照片＋說明，下半部淡淡的水墨湖景
+            art = Texture(tx.history_board(self.history_i, self.font_path), filtering="mipmap")
             ea = Entity(parent=self.group(art), position=p, rotation_y=e.rotation_y)
             for side in (1, -1):
-                self.quad((0, 1.15, side * 0.065), (1.84, 2.2), art, rot=(0, 0 if side < 0 else 180, 0), parent=ea)
+                self.quad((0, 1.15, side * 0.065), (2.04, 2.22), art, rot=(0, 0 if side < 0 else 180, 0), parent=ea)
+            self.box((0, 0.03, 0), (2.1, 0.06, 0.16), col=color.rgb32(210, 210, 212), parent=e)
             self.collider(p + Vec3(0, 1.0, 0), (1.5, 2.0, 0.7), occludes=False)
             self.interactables.append(dict(kind="read", pos=p, data=f"history:{year} {text}"))
             return
@@ -3007,17 +3166,33 @@ class World:
         self.quad(face + d * 0.025, (0.6, 0.8), tex, rot=(0, facing_y(d), 0))
 
     def campus_model(self, p):
-        """2F 校史展示區中間的清華校園模型：藍色圓台上一片白色的小房子。"""
-        Entity(parent=self.group(None), model=fastops.cylinder(resolution=24, radius=0.9, height=0.55), position=p,
-               color=color.rgb32(40, 70, 170))
-        Entity(parent=self.group(None), model=fastops.cylinder(resolution=24, radius=0.86, height=0.02), position=p + Vec3(0, 0.55, 0),
-               color=color.rgb32(90, 120, 210))
-        for _ in range(40):
-            a, rr = self.rng.uniform(0, 2 * math.pi), 0.75 * math.sqrt(self.rng.random())
-            h = self.rng.uniform(0.04, 0.16)
-            self.box(p + Vec3(math.cos(a) * rr, 0.57 + h / 2, math.sin(a) * rr),
-                     (self.rng.uniform(0.08, 0.2), h, self.rng.uniform(0.08, 0.2)), col=color.rgb32(240, 240, 244))
-        self.collider(p + Vec3(0, 0.3, 0), (1.8, 0.6, 1.8), occludes=False)
+        """2F 校史展示區的藍色大圓台（影片 clip4 0s、1s）：寶藍色的矮圓台，台面上一顆顆透明水晶方塊
+        排成世界地圖，幾塊白色字牌；外圈一段透明壓克力圍邊。"""
+        R = 1.35
+        Entity(parent=self.group(None), model=fastops.cylinder(resolution=40, radius=R, height=0.6), position=p,
+               color=color.rgb32(46, 72, 196))
+        Entity(parent=self.group(None), model=fastops.cylinder(resolution=40, radius=R - 0.03, height=0.02), position=p + Vec3(0, 0.6, 0),
+               color=color.rgb32(62, 94, 214))
+        crystal, white = color.rgba32(196, 222, 250, 120), color.rgb32(246, 246, 246)
+        for lat in range(80, -60, -9):                 # 水晶方塊排成的世界地圖（經緯度 → 台面上的位置）
+            for lon in range(-170, 180, 9):
+                x, z = lon / 180 * R * 0.92, lat / 90 * R * 0.5
+                if x * x + z * z > (R - 0.08) ** 2 or not tx.land_mask(lon, lat):
+                    continue
+                h = 0.03 + (self._h(lat, lon) % 5) / 100
+                self.box(p + Vec3(x, 0.62 + h / 2, z), (0.048, h, 0.048), col=crystal)
+        for k in range(5):                             # 白色字牌
+            a = math.radians(200 + k * 33)
+            self.box(p + Vec3(math.cos(a) * 0.95, 0.64, math.sin(a) * 0.95), (0.16, 0.06, 0.08), col=white).rotation_y = -math.degrees(a)
+        for k in range(14):                            # 外圈一段透明圍邊
+            a0, a1 = math.radians(150 + k * 15), math.radians(165 + k * 15)
+            q0 = p + Vec3(math.cos(a0) * R, 0, math.sin(a0) * R)
+            q1 = p + Vec3(math.cos(a1) * R, 0, math.sin(a1) * R)
+            e = self.box((q0 + q1) / 2 + Vec3(0, 0.72, 0), (0.015, 0.24, (q1 - q0).length() + 0.01), col=color.rgba32(214, 236, 244, 60))
+            e.rotation_y = math.degrees(math.atan2((q1 - q0).x, (q1 - q0).z))
+        self.collider(p + Vec3(0, 0.3, 0), (2.5, 0.6, 2.5), occludes=False)
+        cell = (round(p.x / CELL), round(-p.z / CELL))
+        self.walkable.discard(cell)
 
     def ink_panel(self, p, rot, word):
         """2F 校史展示區的白色展板：紫色水墨書法大字。"""
@@ -3312,13 +3487,40 @@ class World:
         self.box(p + Vec3(0, 0.27, 0), (0.04, 0.55, 0.04), col=color.rgb32(190, 192, 196))
         self.collider(p + Vec3(0, 0.45, 0), (CELL * 0.95, 0.9, 1.1), occludes=False)
 
-    def floor_region(self, name, c0, r0, c1, r1):
-        """某一區換一種地板，例如 3F 小舞台的木地板。"""
+    def floor_region(self, name, c0, r0, c1, r1, rep=2):
+        """某一區換一種地板，例如 3F 小舞台的木地板。rep = 每格貼幾次。"""
         x0, x1 = (c0 - 0.5) * CELL, (c1 - 0.5) * CELL
         z0, z1 = -(r0 - 0.5) * CELL, -(r1 - 0.5) * CELL
         w, d = abs(x1 - x0), abs(z1 - z0)
         Entity(model="quad", position=Vec3((x0 + x1) / 2, 0.006, (z0 + z1) / 2), scale=(w, d), rotation_x=90,
-               texture=self.t[name], texture_scale=(w / CELL * 2, d / CELL * 2))
+               texture=self.t[name], texture_scale=(w / CELL * rep, d / CELL * rep), color=color.rgb(SHADE, SHADE, SHADE))
+
+    def floor_band(self, name, outer, inner, n=48):
+        """沿著弧形玻璃的一條地板（2F 校史區的深色地毯）：內外兩條折線照長度各取 n 個點，接成一條四邊形帶子。"""
+        def resample(pts):
+            P = [Vec3(c * CELL, 0, -r * CELL) for c, r in pts]
+            seg = [(q - p).length() for p, q in zip(P, P[1:])]
+            total, out, i, acc = sum(seg), [], 0, 0.0
+            for k in range(n):
+                s = total * k / (n - 1)
+                while i < len(seg) - 1 and acc + seg[i] < s:
+                    acc += seg[i]
+                    i += 1
+                t = min(1.0, max(0.0, (s - acc) / seg[i])) if seg[i] else 0.0
+                out.append(P[i] + (P[i + 1] - P[i]) * t)
+            return out
+        O, I = resample(outer), resample(inner)
+        verts, tris, uvs = [], [], []
+        for o, q in zip(O, I):
+            o = o + (o - q).normalized() * 0.5          # 外緣往玻璃外推一點，塞到玻璃底下
+            for v in (o, q):
+                verts.append(Vec3(v.x, 0.005, v.z))
+                uvs.append((v.x / CELL, v.z / CELL))
+        for k in range(n - 1):
+            a, b, c, d = 2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 3
+            tris += [a, b, c, b, d, c]
+        Entity(model=Mesh(vertices=verts, triangles=tris, uvs=uvs), texture=self.t[name], double_sided=True,
+               color=color.rgb(SHADE, SHADE, SHADE))
 
     def practice_room(self, c0, r0, c1, r1):
         """3F 小舞台：木紋牆板、北牆一面投影布幕，南邊兩排弧形的咖啡色軟墊階梯。"""

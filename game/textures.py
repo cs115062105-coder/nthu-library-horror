@@ -780,6 +780,453 @@ def mag_stacks(seed):
     return img
 
 
+def _tile_noise(rng, w, h, gw, gh):
+    """可以無縫重複的平滑雜訊：週期 gw × gh 的隨機格子，三倍大放大後取中間那一塊。值 0～1。"""
+    import numpy as np
+    g = np.array([[rng.random() for _ in range(gw)] for _ in range(gh)], np.float32)
+    big = Image.fromarray((np.tile(g, (3, 3)) * 255).astype("uint8")).resize((w * 3, h * 3), Image.BICUBIC)
+    return np.asarray(big, np.float32)[h:2 * h, w:2 * w] / 255
+
+
+def carpet_patch(seed=3, S=2048, cells=8):
+    """2F 期刊區的地毯（影片 clip5 4–10s、clip9 12s）：大片米白偏灰的條紋地毯上，一大塊一大塊直角的深炭灰區、
+    幾塊中灰區，再點綴幾條小長方形（深的嵌在淺的裡、淺的嵌在深的裡）。每塊都是順著同一個方向的細條紋。
+    整張 = cells × cells 格（每格 2 m），四邊無縫。"""
+    import numpy as np
+    rng = random.Random(seed)
+    nr = np.random.default_rng(seed)
+    px_m = S / (cells * 2.0)
+    zone = np.full((S, S), 2, np.uint8)                  # 2 = 米白、1 = 中灰、0 = 深炭灰
+
+    def rect(w_m, h_m, k):
+        snap = px_m * 0.25                               # 對齊 25 公分（一片長條地毯的寬）
+        x = int(rng.uniform(0, S) // snap * snap)
+        y = int(rng.uniform(0, S) // snap * snap)
+        w, h = int(w_m * px_m // snap * snap), int(h_m * px_m // snap * snap)
+        for dx in (0, -S):                               # 超出邊界的部分從另一邊接回來
+            for dy in (0, -S):
+                x0, y0 = max(0, x + dx), max(0, y + dy)
+                x1, y1 = min(S, x + dx + w), min(S, y + dy + h)
+                if x1 > x0 and y1 > y0:
+                    zone[y0:y1, x0:x1] = k
+
+    for _ in range(6):
+        rect(rng.uniform(4.0, 9.0), rng.uniform(1.5, 4.5), 0)      # 大塊深炭灰
+    for _ in range(4):
+        rect(rng.uniform(3.0, 6.0), rng.uniform(1.0, 3.0), 1)      # 中灰
+    for _ in range(16):
+        rect(rng.uniform(0.75, 2.5), rng.choice((0.25, 0.5, 0.75)), rng.choice((0, 0, 1, 2, 2)))   # 小長方形點綴
+    tones = np.array(((66, 66, 68), (124, 122, 116), (172, 168, 155)), np.float32)
+    stripes = (nr.normal(0, 1, (S, 1)) * 7                           # 順著同一個方向的細條紋
+               + np.repeat(nr.normal(0, 1, (S, S // 16)), 16, axis=1) * 4
+               + nr.normal(0, 1, (S, S)) * 3)
+    img = tones[zone] + stripes[..., None]
+    return Image.fromarray(img.clip(0, 255).astype("uint8"))
+
+
+def carpet_dark(seed=5, S=512):
+    """2F 校史區和論文區的深炭灰地毯（影片 clip4、clip6 14s、clip8）：幾乎全黑的灰，很細的橫條紋。一張 = 2 m。"""
+    import numpy as np
+    nr = np.random.default_rng(seed)
+    rows = nr.normal(0, 1, (S, 1)) * 5
+    img = 54 + rows + nr.normal(0, 1, (S, S)) * 4
+    img = np.repeat(img[..., None], 3, axis=2) * np.array((1.0, 1.0, 1.04), np.float32)
+    return Image.fromarray(img.clip(0, 255).astype("uint8"))
+
+
+def _old_photo(rng, w, h, kind=None, tone=None):
+    """一張看得出內容的小照片（遠看要像照片，不是一團雜訊）：建築、合照、風景、人像，
+    tone="sepia"／"grey"／"color"。"""
+    import numpy as np
+    from PIL import ImageFilter
+    kind = kind or rng.choice(["building", "people", "landscape", "portrait", "building"])
+    tone = tone or rng.choice(["sepia", "grey", "grey"])
+    img = Image.new("RGB", (w, h), (200, 200, 200))
+    d = ImageDraw.Draw(img)
+    sky = (170, 196, 222) if tone == "color" else (214, 214, 212)
+    for y in range(h):                                   # 天空漸層
+        t = y / h
+        d.line([(0, y), (w, y)], fill=tuple(int(v * (1 - 0.15 * t)) for v in sky))
+    hor = int(h * rng.uniform(0.55, 0.72))
+    ground = (96, 132, 70) if tone == "color" else (120, 116, 108)
+    d.rectangle([0, hor, w, h], fill=ground)
+    tree = (60, 104, 50) if tone == "color" else (84, 84, 80)
+    if kind in ("building", "people"):
+        for _ in range(rng.randint(1, 2)):               # 一兩棟房子：牆、屋頂、一格格窗戶
+            bx, bw = rng.randint(-w // 6, w // 2), rng.randint(w // 3, w * 2 // 3)
+            top = int(h * rng.uniform(0.18, 0.4))
+            wall = (226, 220, 206) if tone == "color" else (rng.randint(150, 190),) * 3
+            d.rectangle([bx, top, bx + bw, hor], fill=wall)
+            d.rectangle([bx - 2, top - 3, bx + bw + 2, top + 1], fill=(70, 66, 60))
+            for wy in range(top + 6, hor - 4, max(5, h // 9)):
+                for wx in range(bx + 4, bx + bw - 4, max(5, w // 12)):
+                    d.rectangle([wx, wy, wx + max(2, w // 30), wy + max(2, h // 22)], fill=(60, 60, 64))
+        for _ in range(rng.randint(1, 3)):               # 旁邊的樹
+            tx_, r = rng.randint(0, w), rng.randint(h // 8, h // 4)
+            d.ellipse([tx_ - r, hor - 2 * r, tx_ + r, hor], fill=tree)
+    if kind == "landscape":
+        pts = [(0, hor)] + [(x, hor - rng.randint(h // 10, h // 3)) for x in range(0, w + 20, max(8, w // 6))] + [(w, hor)]
+        d.polygon(pts, fill=(130, 140, 150) if tone == "color" else (150, 150, 148))
+        d.rectangle([0, hor, w, h], fill=(120, 160, 190) if tone == "color" else (170, 172, 170))   # 湖面
+        for _ in range(rng.randint(2, 4)):
+            tx_, r = rng.randint(0, w), rng.randint(h // 7, h // 4)
+            d.ellipse([tx_ - r, hor - 2 * r + h // 10, tx_ + r, hor + h // 10], fill=tree)
+    if kind == "people":                                 # 前面一兩排人：圓頭、深色衣服
+        for row in range(rng.randint(1, 2)):
+            y0 = h - int(h * 0.42) + row * int(h * 0.16)
+            n = rng.randint(4, 8)
+            for k in range(n):
+                cx = int((k + 0.5) * w / n + rng.uniform(-2, 2))
+                hr = max(2, w // (n * 4))
+                body = (40, 40, 44) if rng.random() < 0.7 else (200, 196, 186)
+                d.rectangle([cx - hr * 2, y0 + hr * 2, cx + hr * 2, h], fill=body)
+                d.ellipse([cx - hr, y0, cx + hr, y0 + hr * 2], fill=(150, 130, 110) if tone == "color" else (110, 110, 108))
+    if kind == "portrait":                               # 一個人的半身照
+        d.rectangle([0, 0, w, h], fill=(190, 190, 186) if tone != "color" else (200, 206, 214))
+        cx, hr = w // 2, w // 5
+        d.ellipse([cx - hr * 2.2, h * 0.62, cx + hr * 2.2, h * 1.5], fill=(40, 40, 42))
+        d.ellipse([cx - hr, h * 0.18, cx + hr, h * 0.18 + hr * 2.5], fill=(150, 140, 128))
+        d.ellipse([cx - hr * 1.05, h * 0.14, cx + hr * 1.05, h * 0.3], fill=(40, 38, 36))
+    img = img.filter(ImageFilter.GaussianBlur(max(0.4, w / 160)))
+    a = np.asarray(img, np.float32)
+    if tone != "color":
+        L = a.mean(axis=2, keepdims=True)
+        a = L * (np.array((1.08, 0.97, 0.8), np.float32) if tone == "sepia" else np.array((1, 1, 1), np.float32))
+    a = a + np.random.default_rng(rng.randint(0, 1 << 30)).normal(0, 5, a.shape)
+    return Image.fromarray(a.clip(0, 255).astype("uint8"))
+
+
+# 世界地圖的大陸（經度 -180～180、緯度 90～-90，大概的輪廓就好）
+_CONTINENTS = [
+    [(-168, 66), (-140, 70), (-95, 72), (-80, 64), (-62, 58), (-55, 50), (-66, 44), (-76, 35), (-81, 26), (-97, 26),
+     (-97, 18), (-87, 14), (-80, 8), (-84, 10), (-92, 15), (-105, 20), (-112, 28), (-118, 34), (-124, 42), (-124, 50),
+     (-135, 58), (-152, 60), (-165, 60)],
+    [(-80, 9), (-72, 12), (-60, 10), (-50, 0), (-35, -6), (-39, -15), (-48, -25), (-58, -35), (-66, -46), (-70, -54),
+     (-75, -50), (-72, -35), (-71, -18), (-81, -6), (-79, 2)],
+    [(-10, 36), (-6, 44), (-2, 48), (4, 51), (8, 55), (12, 56), (20, 60), (24, 66), (30, 70), (42, 67), (40, 60),
+     (30, 50), (28, 42), (20, 40), (14, 45), (10, 44), (2, 42), (-4, 37)],
+    [(-17, 15), (-16, 24), (-8, 33), (2, 37), (11, 37), (20, 32), (33, 31), (43, 12), (51, 12), (40, -4), (40, -15),
+     (34, -26), (20, -35), (17, -28), (12, -16), (13, -5), (8, 4), (-2, 5), (-8, 5), (-14, 10)],
+    [(30, 70), (60, 74), (90, 77), (120, 74), (140, 72), (170, 69), (178, 64), (160, 60), (142, 52), (140, 44),
+     (130, 42), (122, 40), (121, 31), (117, 24), (108, 21), (105, 10), (100, 14), (98, 8), (93, 20), (88, 22),
+     (80, 15), (77, 8), (73, 20), (66, 25), (57, 25), (56, 15), (44, 13), (36, 31), (36, 37), (28, 41), (40, 45), (50, 46), (40, 60)],
+    [(114, -22), (122, -18), (130, -12), (137, -12), (142, -11), (146, -19), (153, -26), (151, -34), (145, -39),
+     (138, -35), (131, -31), (116, -35), (114, -27)],
+    [(-50, 60), (-40, 60), (-22, 70), (-20, 80), (-40, 83), (-60, 80), (-70, 77), (-55, 70)],
+    [(130, 31), (136, 34), (141, 38), (142, 43), (140, 40), (135, 35)],
+    [(120, 22), (121.8, 25), (121, 22.5)],
+]
+
+
+def land_mask(lon, lat):
+    """某個經緯度是不是陸地（給藍色圓台上的水晶塊排出世界地圖用）。"""
+    for poly in _CONTINENTS:
+        inside = False
+        for (x1, y1), (x2, y2) in zip(poly, poly[1:] + poly[:1]):
+            if (y1 > lat) != (y2 > lat) and lon < x1 + (lat - y1) * (x2 - x1) / (y2 - y1):
+                inside = not inside
+        if inside:
+            return True
+    return False
+
+
+def world_map(w=1024, h=512, ocean=(54, 104, 206), land=(226, 234, 244), atlas=False):
+    """世界地圖。atlas=False：藍色圓台的深藍海＋淡色大陸；atlas=True：圓展示櫃裡那張彩色地圖
+    （影片 clip4 0s：淺藍海、黃綠橘的大陸）。台灣用黃點標出來。"""
+    rng = random.Random(9)
+    if atlas:
+        ocean = (150, 196, 230)
+    img = Image.new("RGB", (w, h), ocean)
+    d = ImageDraw.Draw(img)
+    for lon in range(-180, 181, 30):
+        x = (lon + 180) / 360 * w
+        d.line([(x, 0), (x, h)], fill=tuple(min(255, v + 18) for v in ocean))
+    for lat in range(-60, 91, 30):
+        y = (90 - lat) / 180 * h
+        d.line([(0, y), (w, y)], fill=tuple(min(255, v + 18) for v in ocean))
+    for poly in _CONTINENTS:
+        pts = [((lon + 180) / 360 * w, (90 - lat) / 180 * h) for lon, lat in poly]
+        d.polygon(pts, fill=land if not atlas else (236, 214, 110))
+    if atlas:                                            # 一國一國的顏色：在大陸上撒色塊
+        mask = Image.new("L", (w, h), 0)
+        md = ImageDraw.Draw(mask)
+        for poly in _CONTINENTS:
+            md.polygon([((lon + 180) / 360 * w, (90 - lat) / 180 * h) for lon, lat in poly], fill=255)
+        blot = Image.new("RGB", (w, h), (236, 214, 110))
+        bd = ImageDraw.Draw(blot)
+        for _ in range(260):
+            x, y, r = rng.uniform(0, w), rng.uniform(0, h), rng.uniform(w / 90, w / 30)
+            bd.polygon([(x + r * math.cos(a), y + r * math.sin(a)) for a in (0, 1.3, 2.4, 3.6, 4.7, 5.6)],
+                       fill=rng.choice([(236, 214, 110), (150, 200, 110), (240, 160, 90), (226, 120, 120), (190, 150, 210), (120, 190, 160)]))
+        img.paste(blot, (0, 0), mask)
+    tx_, ty_ = (121 + 180) / 360 * w, (90 - 24) / 180 * h
+    d.ellipse([tx_ - 6, ty_ - 6, tx_ + 6, ty_ + 6], fill=(250, 210, 40))
+    return img
+
+
+def purple_band(w, h, seed):
+    """校史區牆腳那一條紫色的老照片印刷（影片 clip4 0s、12s、clip8 0s）：一整排紫色調的樹叢、遠遠的人影，
+    越往上越淡、最上面透明。RGBA。"""
+    import numpy as np
+    from PIL import ImageFilter
+    rng = random.Random(seed)
+    img = Image.new("RGB", (w, h), (232, 224, 240))
+    d = ImageDraw.Draw(img)
+    for layer in range(3):                               # 三層樹叢，後面淡、前面深
+        base = (200 - layer * 34, 184 - layer * 38, 224 - layer * 26)
+        x = rng.uniform(-30, 0)
+        while x < w + 30:
+            r = rng.uniform(h * 0.07, h * 0.18) * (1 + layer * 0.2)
+            y = h * (0.45 + layer * 0.17) + rng.uniform(-h * 0.07, h * 0.07)
+            c = tuple(int(v * rng.uniform(0.92, 1.06)) for v in base)
+            d.ellipse([x - r, y - r * 0.8, x + r, y + r * 0.8], fill=c)
+            x += r * rng.uniform(0.5, 1.0)
+    for _ in range(int(w / 90)):                         # 幾根樹幹、幾個人影
+        x = rng.uniform(0, w)
+        if rng.random() < 0.5:
+            d.line([(x, h * 0.6), (x + rng.uniform(-6, 6), h)], fill=(104, 74, 130), width=2)
+        else:
+            s = rng.uniform(0.14, 0.22) * h
+            d.ellipse([x - s * 0.16, h - s * 1.15, x + s * 0.16, h - s * 0.85], fill=(92, 62, 118))
+            d.rectangle([x - s * 0.2, h - s * 0.86, x + s * 0.2, h], fill=(92, 62, 118))
+    img = img.filter(ImageFilter.GaussianBlur(2.2))
+    a = np.clip((np.arange(h, dtype=np.float32) / h - 0.08) / 0.4, 0, 1) * 235     # 上面淡出
+    alpha = Image.fromarray(np.repeat(a[:, None], w, axis=1).astype("uint8"))
+    out = img.convert("RGBA")
+    out.putalpha(alpha)
+    return out
+
+
+def _blossom(d, x, y, rng, scale=1.0):
+    """紫色花枝（展牆角落的裝飾）。"""
+    for _ in range(3):
+        nx, ny = x + rng.uniform(-60, 60) * scale, y + rng.uniform(10, 50) * scale
+        d.line([(x, y), (nx, ny)], fill=(80, 60, 90), width=max(1, int(2 * scale)))
+        for _k in range(7):
+            px, py = nx + rng.uniform(-18, 18) * scale, ny + rng.uniform(-14, 14) * scale
+            r = rng.uniform(3, 7) * scale
+            d.ellipse([px - r, py - r, px + r, py + r], fill=rng.choice([(150, 96, 196), (186, 150, 220), (120, 70, 160)]))
+
+
+def history_wall(seed, font_path=None, w=1536):
+    """2F 校史區那幾道白色展牆（影片 clip4 10–14s、clip8 0–4s）：白底，一段一段的展區——
+    老照片小格子、燈箱照片、圓形照片連線、標題加說明文字——牆角紫色花枝，牆腳一條紫色老照片印刷。
+    高 614 px = 2.4 m（256 px/m），w px 寬，可以順著牆接著貼。"""
+    rng = random.Random(1800 + seed)
+    h = 614
+    img = Image.new("RGB", (w, h), (248, 248, 250))
+    d = ImageDraw.Draw(img)
+    purple = (70, 46, 104)
+    x = 0
+    while x < w - 120:
+        sw = min(w - x, rng.randint(380, 560))
+        kind = rng.choice(["grid", "lightbox", "circles", "text", "grid"])
+        if x:
+            d.line([(x, 0), (x, h)], fill=(232, 232, 236), width=2)        # 展板接縫
+        if font_path and kind in ("text", "grid"):
+            d.text((x + 24, 150), rng.choice(["清華記憶", "校園風華", "梅園", "水木清華", "建校記事", "人物誌"]),
+                   font=_font(font_path, 34), fill=purple)
+        if kind == "grid":                                # 一格格的老照片
+            cols, pw_, ph_ = rng.randint(3, 5), 62, 46
+            for r in range(3):
+                for c in range(cols):
+                    px, py = x + 24 + c * (pw_ + 8), 200 + r * (ph_ + 8)
+                    if px + pw_ < x + sw - 10:
+                        img.paste(_old_photo(rng, pw_, ph_), (px, py))
+            tx0 = x + 24 + cols * (pw_ + 8) + 10
+            for k in range(8):
+                if tx0 + 40 < x + sw - 16:
+                    d.line([(tx0, 210 + k * 11), (min(x + sw - 16, tx0 + rng.randint(40, 140)), 210 + k * 11)], fill=(130, 130, 138), width=2)
+        elif kind == "lightbox":                          # 幾張大一點的燈箱照片，下面小字
+            px = x + 24
+            while px < x + sw - 120:
+                pw_, ph_ = rng.randint(96, 140), rng.randint(76, 104)
+                py = rng.randint(180, 220)
+                d.rectangle([px - 5, py - 5, px + pw_ + 5, py + ph_ + 5], fill=(255, 255, 255), outline=(212, 212, 216))
+                img.paste(_old_photo(rng, pw_, ph_), (px, py))
+                for k in range(3):
+                    d.line([(px, py + ph_ + 14 + k * 8), (px + rng.randint(50, pw_), py + ph_ + 14 + k * 8)], fill=(130, 130, 136))
+                px += pw_ + rng.randint(28, 46)
+        elif kind == "circles":                           # 圓形照片，用細線連起來
+            pts = []
+            for k in range(rng.randint(3, 4)):
+                cx = x + 60 + k * (sw - 120) / 3
+                cy = rng.randint(200, 340)
+                r = rng.randint(34, 52)
+                pts.append((cx, cy, r))
+            for (x1, y1, _), (x2, y2, _) in zip(pts, pts[1:]):
+                d.line([(x1, y1), (x2, y2)], fill=(150, 120, 170), width=3)
+            for cx, cy, r in pts:
+                ph_img = _old_photo(rng, 2 * r, 2 * r)
+                m = Image.new("L", (2 * r, 2 * r), 0)
+                ImageDraw.Draw(m).ellipse([0, 0, 2 * r - 1, 2 * r - 1], fill=255)
+                d.ellipse([cx - r - 5, cy - r - 5, cx + r + 5, cy + r + 5], fill=(255, 255, 255), outline=(176, 150, 200), width=3)
+                img.paste(ph_img, (int(cx - r), int(cy - r)), m)
+        else:                                             # 標題、一大段說明、一張大照片
+            for k in range(12):
+                d.line([(x + 24, 210 + k * 11), (x + 24 + rng.randint(120, 200), 210 + k * 11)], fill=(120, 120, 128), width=2)
+            if sw > 360:
+                pw_, ph_ = sw - 280, rng.randint(130, 170)
+                img.paste(_old_photo(rng, pw_, ph_), (x + 250, 196))
+        if rng.random() < 0.5:                            # 牆角的紫色花枝
+            _blossom(d, x + sw - 60, 24, rng)
+        x += sw
+    band = purple_band(w, 200, seed)
+    img.paste(band, (0, h - 200), band)
+    return img
+
+
+def history_board(seed, font_path=None):
+    """2F 校史區一人多高的大展板（影片 clip8 12–24s）：白底，上面藍綠色小標題、一排排老照片和說明文字，
+    下半部一大片淡藍灰的水墨湖景（湖、遠山、亭子、小船、柳枝），往上漸漸淡成白色。"""
+    from PIL import ImageFilter
+    rng = random.Random(1900 + seed)
+    w, h = 480, 500
+    img = Image.new("RGB", (w, h), (248, 249, 250))
+    d = ImageDraw.Draw(img)
+    teal = (70, 150, 170)
+    y = 22
+    for block in range(2):
+        d.rounded_rectangle([18, y, 18 + rng.randint(110, 170), y + 20], 5, fill=teal)
+        if font_path:
+            d.text((26, y + 1), rng.choice(["成功湖", "大草坪", "梅園", "相思湖", "工一館", "舊體育館"]), font=_font(font_path, 16), fill=(255, 255, 255))
+        y += 30
+        x = 18
+        for k in range(rng.randint(3, 5)):              # 老照片
+            pw, ph = rng.randint(64, 96), rng.randint(48, 66)
+            if x + pw > w - 18:
+                break
+            img.paste(_old_photo(rng, pw, ph, tone=rng.choice(["sepia", "grey", "color"])), (x, y))
+            x += pw + 9
+        y += 74
+        for k in range(rng.randint(4, 6)):              # 說明文字
+            d.line([(18, y + k * 9), (18 + rng.randint(240, 440), y + k * 9)], fill=(110, 114, 122), width=2)
+        y += 6 * 9 + 8
+    art = Image.new("RGB", (w, 210), (248, 249, 250))   # 水墨湖景
+    a = ImageDraw.Draw(art)
+    for layer, base in enumerate((206, 186, 164)):
+        pts, x = [(0, 210)], 0
+        top = 40 + layer * 26
+        while x <= w:
+            pts.append((x, top + rng.randint(-18, 18)))
+            x += rng.randint(18, 40)
+        pts.append((w, 210))
+        a.polygon(pts, fill=(base - 10, base, base + 12))
+    a.rectangle([0, 136, w, 210], fill=(196, 214, 226))           # 湖
+    for k in range(13):
+        yy = 142 + k * 5
+        a.line([(rng.randint(0, 120), yy), (rng.randint(240, w), yy)], fill=(176, 198, 214))
+    px = rng.randint(40, w - 140)                                  # 亭子
+    a.polygon([(px, 118), (px + 66, 118), (px + 50, 102), (px + 16, 102)], fill=(90, 96, 106))
+    a.rectangle([px + 12, 118, px + 54, 136], fill=(120, 126, 136))
+    bx = rng.randint(30, w - 100)                                 # 小船
+    a.polygon([(bx, 168), (bx + 60, 168), (bx + 50, 178), (bx + 8, 178)], fill=(70, 74, 82))
+    for k in range(6):                                            # 柳枝
+        x0 = w - 84 + k * 12
+        a.line([(x0, 0), (x0 - 10, 96 + k * 8)], fill=(150, 170, 160), width=2)
+    art = art.filter(ImageFilter.GaussianBlur(0.8))
+    fade = Image.linear_gradient("L").resize((w, 210))            # 上面淡成白色
+    img.paste(art, (0, h - 210), fade)
+    return _noise(img, 2, rng)
+
+
+def notice_sheet(font_path, title="期刊陳列"):
+    """書架紅牌上夾的白色公告紙（影片 clip6 20s、clip9 8–24s）：兩張並排，各有小標題，下面幾行小字。"""
+    rng = random.Random(len(title))
+    w, h = 200, 150
+    img = Image.new("RGB", (w, h), (250, 250, 248))
+    d = ImageDraw.Draw(img)
+    for col in range(2):
+        x0 = 8 + col * 98
+        d.rectangle([x0, 6, x0 + 88, h - 6], outline=(200, 200, 204))
+        if font_path:
+            d.text((x0 + 8, 10), title[:4], font=_font(font_path, 15), fill=(40, 40, 44))
+        for k in range(9):
+            yy = 36 + k * 11
+            d.line([(x0 + 6, yy), (x0 + 6 + rng.randint(40, 78), yy)], fill=(110, 110, 118), width=2)
+    return img
+
+
+# 毛筆字型（有的話）：Windows 標楷體、Mac 的楷體、Linux 的文鼎楷書；都沒有就用一般字型加粗
+BRUSH_FONTS = ["C:/Windows/Fonts/kaiu.ttf", "/System/Library/Fonts/Supplemental/Kaiti.ttc",
+               "/Library/Fonts/Kaiti.ttc", "/System/Library/Fonts/Supplemental/BiauKai.ttc", "/Library/Fonts/BiauKai.ttf",
+               "/usr/share/fonts/truetype/arphic/ukai.ttc"]
+
+
+def brush_font(font_path, size):
+    import os
+    for p in BRUSH_FONTS:
+        if os.path.exists(p):
+            try:
+                return ImageFont.truetype(p, size), True
+            except OSError:
+                pass
+    return _font(font_path, size), False
+
+
+def calligraphy_sign(font_path, title, sub, w=900, h=180):
+    """校史展示區白色長櫃正面（影片 clip7 12–18s）：一行黑色大字（毛筆字），下面一行英文。"""
+    img = Image.new("RGB", (w, h), (250, 250, 250))
+    d = ImageDraw.Draw(img)
+    f, brush = brush_font(font_path, 108)
+    for dx, dy in (((0, 0), (2, 1)) if brush else ((0, 0), (2, 0), (0, 2), (2, 2), (1, 1), (3, 1))):   # 一般字型疊幾次讓筆畫變粗
+        d.text((30 + dx, 4 + dy), title, font=f, fill=(22, 22, 26))
+    d.text((40, 128), sub, font=_font(font_path, 34), fill=(40, 40, 46))
+    return img
+
+
+def calligraphy_vertical(font_path, text, w=200, h=440, fg=(24, 22, 28), bg=(246, 246, 248)):
+    """直排的黑色毛筆大字（2F 校史區北牆左上角，影片 clip4 0s），旁邊一行小字。"""
+    img = Image.new("RGB", (w, h), bg)
+    d = ImageDraw.Draw(img)
+    size = int(w * 0.74)
+    f, brush = brush_font(font_path, size)
+    for k, ch in enumerate(text):
+        for dx, dy in (((0, 0), (2, 1)) if brush else ((0, 0), (3, 0), (0, 3), (3, 3), (1, 2))):
+            d.text((8 + dx, 12 + k * (size + 16) + dy), ch, font=f, fill=fg)
+    for k in range(9):                                   # 旁邊一行直排小字
+        y = 40 + k * 26
+        d.line([(w - 22, y), (w - 22, y + 16)], fill=(70, 66, 76), width=6)
+    return img
+
+
+def mei_board(font_path):
+    """「梅貽琦校長與梅園」展示牆（影片 clip4 14–16s）：白底，左邊直排大大的書法「梅園」、旁邊一行直排
+    「貽琦校長與」，底下英文標題和一道紫色筆刷；右邊一張校長的黑白照片、幾段說明和老照片，右上角紫色花枝。"""
+    import numpy as np
+    rng = random.Random(77)
+    w, h = 880, 400
+    img = Image.new("RGB", (w, h), (248, 248, 250))
+    d = ImageDraw.Draw(img)
+    big, brush = brush_font(font_path, 120)
+    mid, _ = brush_font(font_path, 46)
+    for k, ch in enumerate("梅園"):
+        for dx, dy in (((0, 0), (2, 1)) if brush else ((0, 0), (3, 0), (0, 3), (3, 3), (1, 2))):
+            d.text((150 + dx, 26 + k * 128 + dy), ch, font=big, fill=(26, 24, 28))
+    for k, ch in enumerate("貽琦校長與"):
+        for dx, dy in (((0, 0), (1, 1)) if brush else ((0, 0), (2, 0), (1, 2))):
+            d.text((70 + dx, 30 + k * 52 + dy), ch, font=mid, fill=(30, 28, 32))
+    stroke = Image.new("RGBA", (w, h), (0, 0, 0, 0))   # 一道紫色筆刷
+    sd = ImageDraw.Draw(stroke)
+    for k in range(9):
+        y0 = 318 + k * 2
+        sd.line([(0, y0 + 20), (180, y0 + 4), (420, y0 - 10), (w, y0 + 6)], fill=(110, 70, 160, 120 + k * 10), width=3)
+    img.paste(stroke, (0, 0), stroke)
+    if font_path:
+        d.text((40, 352), "President Mei Yi-Chi and The Mei Garden", font=_font(font_path, 18), fill=(60, 50, 80))
+    img.paste(_old_photo(rng, 120, 150, "portrait", "grey"), (330, 40))     # 校長照片
+    d.rectangle([326, 36, 454, 194], outline=(200, 200, 204), width=2)
+    for k in range(10):                                  # 說明文字
+        d.line([(480, 44 + k * 12), (480 + rng.randint(200, 360), 44 + k * 12)], fill=(110, 110, 118), width=2)
+    x = 330
+    for k in range(4):                                   # 一排老照片
+        pw_ = rng.randint(90, 120)
+        img.paste(_old_photo(rng, pw_, 80), (x, 214))
+        x += pw_ + 12
+    _blossom(d, w - 70, 20, rng, 1.2)
+    return _noise(img, 3, rng)
+
+
 def blind():
     """窗邊的捲簾：半透明的米白色，一條條細橫紋。"""
     img = Image.new("RGB", (32, 32), (226, 222, 210))
@@ -1186,40 +1633,6 @@ def ribbon():
     return img
 
 
-def landscape(seed):
-    """2F 校史展區的大展板：上面一排老照片和說明字，下面一大片淡墨山水（湖、山、船）。"""
-    rng = random.Random(seed)
-    w, h = 256, 300
-    img = Image.new("RGB", (w, h), (246, 247, 248))
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle([12, 14, 110, 30], 6, fill=(150, 196, 220))
-    for k in range(rng.randint(3, 5)):     # 老照片
-        x = 14 + k * 50
-        if x + 42 > w:
-            break
-        tone = rng.randint(90, 170)
-        d.rectangle([x, 44, x + 42, 76], fill=(tone, tone - 6, tone - 18))
-        d.rectangle([x + 4, 58, x + 38, 74], fill=(tone - 40, tone - 30, tone - 30))
-    for y in range(86, 140, 7):           # 說明字（細線）
-        d.line([(14, y), (14 + rng.randint(120, 228), y)], fill=(120, 124, 130))
-    for layer, base in enumerate((205, 175, 140)):   # 一層層的淡墨山
-        pts, x = [(0, h)], 0
-        top = 150 + layer * 28
-        while x <= w:
-            pts.append((x, top + rng.randint(-22, 22)))
-            x += rng.randint(14, 30)
-        pts += [(w, h)]
-        d.polygon(pts, fill=(base, base + 4, base + 10))
-    d.rectangle([0, 250, w, h], fill=(218, 226, 232))   # 湖
-    bx = rng.randint(60, 180)
-    d.polygon([(bx, 262), (bx + 40, 262), (bx + 32, 270), (bx + 6, 270)], fill=(80, 80, 86))
-    return _noise(img, 3, rng)
-
-
-# 2F 學位論文的書背：清一色米黃／淺黃精裝，偶爾一本白的
-THESIS = ([(236, 226, 168), (230, 218, 150), (242, 234, 190), (224, 212, 160), (246, 244, 236)], [6, 5, 4, 3, 1])
-
-
 def atrium_panorama(n=12, seed=5):
     """2F 校史區弧形玻璃外面：圖書館在旺宏館裡面，看出去是館內的挑高中庭（影片 0:40、0:55）。
     上面是天窗透進來的白光，對面是米色和咖啡色磚的牆、一排排玻璃窗，每層樓有白色樓板和玻璃欄杆，
@@ -1322,26 +1735,3 @@ def check_cloth():
     return img
 
 
-def mei_board(font_path):
-    """「梅貽琦校長與梅園」展示牆：白底標題、幾張老照片和梅花枝。"""
-    rng = random.Random(77)
-    w, h = 384, 256
-    img = Image.new("RGB", (w, h), (248, 246, 240))
-    d = ImageDraw.Draw(img)
-    d.text((24, 14), "梅貽琦校長與梅園", font=_font(font_path, 30), fill=(40, 36, 34))
-    d.text((26, 52), "President Mei Yi-Chi and Mei Garden", font=_font(font_path, 12), fill=(110, 104, 98))
-    for k, (x, y, pw, ph) in enumerate(((24, 82, 110, 140), (148, 82, 96, 64), (148, 156, 96, 66), (258, 82, 100, 90))):
-        base = rng.randint(70, 120)
-        d.rectangle([x, y, x + pw, y + ph], fill=(base + 40, base + 30, base + 10))
-        for _ in range(18):     # 泛黃老照片的模糊色塊
-            cx, cy, r = x + rng.randrange(pw), y + rng.randrange(ph), rng.randint(4, 16)
-            v = rng.randint(base - 40, base + 80)
-            d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(v, int(v * 0.92), int(v * 0.78)))
-        d.rectangle([x, y, x + pw, y + ph], outline=(60, 54, 48), width=2)
-    for _ in range(4):          # 梅花枝
-        x, y = 262 + rng.randrange(90), 190 + rng.randrange(50)
-        d.line([x, y, x + rng.randint(-40, 40), y - rng.randint(10, 30)], fill=(70, 50, 40), width=3)
-        for _ in range(6):
-            px, py = x + rng.randint(-34, 34), y - rng.randint(0, 30)
-            d.ellipse([px - 4, py - 4, px + 4, py + 4], fill=(232, 150, 170))
-    return _noise(img, 4, rng)
