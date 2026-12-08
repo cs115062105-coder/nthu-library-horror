@@ -4,7 +4,9 @@ talk(lines, quiz=None, on_right=None, on_wrong=None, on_done=None)
 · lines：[(說話的人, 台詞), ...]，空白鍵／E／Enter／點一下 下一句
 · quiz：(題目, [選項], 正確索引)，最後一句講完出題，按 1–4 作答
 """
-from ursina import Entity, Text, camera, color, time
+from ursina import Entity, Text, application, camera, color, mouse, time, window
+
+import quizpanel
 
 COLORS = {"你": (230, 120, 30), "室友": (70, 120, 200), "館員": (40, 130, 90), "旁白": (120, 120, 128),
           "教授": (130, 80, 160), "學生": (60, 140, 160), "市民": (160, 110, 60), "櫃臺館員": (40, 130, 90)}
@@ -49,13 +51,24 @@ class Dialog:
         self.asking = False
         self.lock = 0.0
         self.cb = {}
+        self.box = [e for e in self.root.children]          # 下方對話框（答題時藏起來）
+        self.panel = Entity(parent=camera.ui, model="quad", z=-0.7, enabled=False)   # 答題卡（quizpanel 畫的圖）
+        self.holder = {}
+        self.font_path = None   # main 設定
+        self.player = None      # main 設定：答題時放開滑鼠、答完再鎖回去
+        self.title = None
+        self.hover = -1
+        self.picked = -1
+        self.result = 0.0
+        self.boxes = []
         Entity(parent=self.root, update=self.update)
 
     @property
     def active(self):
         return self.root.enabled
 
-    def talk(self, lines, quiz=None, on_right=None, on_wrong=None, on_done=None, lock=0.6):
+    def talk(self, lines, quiz=None, on_right=None, on_wrong=None, on_done=None, lock=0.6, title=None):
+        self.title = title       # 答題卡左上角：科目（例：普通物理、離散數學的考古題）
         self.lines, self.i, self.shown = list(lines), 0, 0.0
         self.quiz, self.asking = quiz, False
         self.cb = dict(right=on_right, wrong=on_wrong, done=on_done)
@@ -72,18 +85,76 @@ class Dialog:
         self.shown = 0.0
 
     def ask(self):
-        q, options, _ = self.quiz
+        """出題：藏起下方對話框，畫面中間換成答題卡（使用者 12/8：題目原本擠成一坨，看不清楚）。"""
         self.asking = True
         self.shown = 999
-        opts = [f"{k + 1}. {o}" for k, o in enumerate(options)]
-        line = "　".join(opts)
-        if text_width(line) > 80:      # 選項太長（程設題的程式碼）一行塞不下 → 兩個一行
-            line = "\n".join("　".join(opts[i:i + 2]) for i in range(0, len(opts), 2))
-        self.text.text = wrap(q) + "\n" + line
-        self.tip.text = "按數字鍵 1–4 作答"
+        self.hover = self.picked = -1
+        self.result = 0.0
+        for e in self.box:
+            e.enabled = False
+        self.who = self.lines[-1][0] if self.lines else ""
+        self.release_mouse()
+        self.panel.enabled = True
+        self.draw_panel()
+
+    def draw_panel(self):
+        q, options, right = self.quiz
+        k = max(1.0, min(2.0, window.size[1] / 720)) if window.size else 1.0
+        who = self.title or self.who
+        col = (60, 110, 170) if self.title else COLORS.get(self.who, (90, 90, 96))
+        img, self.boxes = quizpanel.render(self.font_path, window.aspect_ratio, k, who, col, q, options,
+                                           hover=self.hover, picked=self.picked, answer=right,
+                                           tag=bool(self.title),
+                                           code=None if not self.title else "程式" in self.title)
+        self.panel.scale = (window.aspect_ratio, 1)
+        quizpanel.upload(self.panel, img, self.holder)
+
+    def release_mouse(self):
+        if self.player is not None:
+            self.player.look_locked = True
+            self.player.relative = False
+        mouse.enabled = True
+        mouse.locked = False
+        mouse.visible = True
+
+    def grab_mouse(self):
+        if self.player is not None:
+            self.player.look_locked = False
+            if self.player.enabled and not application.paused:
+                mouse.locked = True
+                mouse.enabled = False
+                self.player.grab_mouse()
+
+    def mouse_pos(self):
+        """滑鼠在 720 基準座標的位置（跟 quizpanel 的框同一套）。"""
+        win = application.base.win if application.base else None
+        if not win or win.getXSize() == 0:
+            return None
+        pt = win.get_pointer(0)
+        if not pt.in_window:
+            return None
+        fx, fy = pt.get_x() / win.getXSize(), pt.get_y() / win.getYSize()
+        return fx * 720 * window.aspect_ratio, fy * 720
+
+    def option_at(self, pos):
+        if pos is None:
+            return -1
+        return next((i for i, b in enumerate(self.boxes) if b[0] <= pos[0] <= b[2] and b[1] <= pos[1] <= b[3]), -1)
+
+    def answer(self, k):
+        """選了第 k 個：先亮綠／紅 0.8 秒再關。"""
+        self.picked = k
+        self.result = 0.8
+        self.draw_panel()
 
     def close(self, which):
         self.root.enabled = False
+        if self.panel.enabled:
+            self.panel.enabled = False
+            for e in self.box:
+                e.enabled = True
+            self.grab_mouse()
+        self.asking = False
         fn = self.cb.get(which)
         done = self.cb.get("done")
         self.cb = {}
@@ -98,10 +169,16 @@ class Dialog:
         if self.lock > 0:
             return
         if self.asking:
+            if self.picked >= 0:
+                return
             if key in "1234" and len(key) == 1:
                 k = int(key) - 1
                 if k < len(self.quiz[1]):
-                    self.close("right" if k == self.quiz[2] else "wrong")
+                    self.answer(k)
+            elif key == "left mouse down":
+                k = self.option_at(self.mouse_pos())
+                if k >= 0:
+                    self.answer(k)
             return
         if key not in ("space", "enter", "e", "left mouse down"):
             return
@@ -119,7 +196,18 @@ class Dialog:
 
     def update(self):
         self.lock -= time.dt
-        if self.asking or not self.lines:
+        if self.asking:
+            if self.picked >= 0:
+                self.result -= time.dt
+                if self.result <= 0:
+                    self.close("right" if self.picked == self.quiz[2] else "wrong")
+                return
+            h = self.option_at(self.mouse_pos())
+            if h != self.hover:
+                self.hover = h
+                self.draw_panel()
+            return
+        if not self.lines:
             return
         words = self.lines[self.i][1]
         self.shown = min(len(words), self.shown + time.dt * 30)

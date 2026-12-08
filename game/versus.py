@@ -698,7 +698,7 @@ class Versus:
         # 使用者：A+C → 找到考古題之後還要答對上面的一題；答錯就看不懂，塞回去後換到別格
         self.g.play("page")
         self.g.dialog.talk([("旁白", f"找到{t['label']}了！上面寫著一題：")],
-                           quiz=self.quiz_for(t["floor"]),
+                           quiz=self.quiz_for(t["floor"]), title=f"{t['floor']} {t['label']}",
                            on_right=lambda: self.complete_task(k), on_wrong=lambda: self.wrong_answer(k, j))
 
     def quiz_for(self, floor):
@@ -1379,6 +1379,9 @@ class Versus:
         g.bang.enabled = spot is not None and self.cctv is None
         if spot is not None:
             g.bang.position = spot + Vec3(0, 2.3 + 0.12 * math.sin(time.time() * 3), 0)
+            to = spot - g.player.position
+            to.y = 0
+            g.fade_bang(to.length(), hide=self.doing is not None)   # 靠近淡掉，翻書時藏起來（看得到鬼有沒有來）
         if self.ping_t > 0 and self.ping_at and self.ping_at[0] == self.view:
             return              # 同學罩我的標記正在顯示，小地圖先讓給它
         g.minimap.mark(spot)

@@ -62,6 +62,7 @@ class Player(FirstPersonController):
         self.skip = 2
         self.stuck_time = 0.0
         self.unstick = None      # 卡在東西裡面時要回到的位置（由遊戲設定）
+        self.look_locked = False  # 答題時 True：滑鼠是游標，不轉視角
         self.people = None       # 回傳附近的人（路人、館員……）位置的函式，撞到會停（由遊戲設定）
         self.ray = Ray()
         super().__init__(**kwargs)
@@ -129,7 +130,11 @@ class Player(FirstPersonController):
 
     # ---------- 每幀 ----------
     def update(self):
-        dx, dy = self.mouse_delta()
+        if self.look_locked:     # 答題中：滑鼠拿去點選項，不轉視角
+            self.last = None
+            dx = dy = 0
+        else:
+            dx, dy = self.mouse_delta()
         k = DEG_PER_PIXEL * SENS * self.mouse_sensitivity[0] / 40
         self.rotation_y += dx * k
         self.camera_pivot.rotation_x = clamp(self.camera_pivot.rotation_x + dy * k, -85, 85)
