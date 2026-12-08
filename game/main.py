@@ -42,6 +42,7 @@ from player import Player
 from versus import DuoPanel
 from hud import Hud
 import fastops
+import nav
 from shading import light_scene, set_fog, update_camera
 from ursina.shaders import unlit_shader
 from world import ORDER, World, cell_pos
@@ -199,6 +200,7 @@ class Game:
         self.player = Player(position=self.world.start, speed=4)
         self.player.cursor.visible = False
         self.player.unstick = self.nearest_open
+        self.player.people = self.people_near
         self.librarian = Librarian(self)
         self.roommate = Roommate(self)
         self.setup_audio()
@@ -335,6 +337,18 @@ class Game:
         self.minimap.load(self.world)
         self.apply_view(built)   # 新蓋的才要套光影 shader
 
+    def people_near(self):
+        """玩家附近 2 公尺內走著／站著的人（玩家撞到會停）。坐著的人在椅子上，椅子本身就會擋。"""
+        if self.state != "play":
+            return []
+        crowd = self.versus.crowds.get(self.versus.floor) if self.versus else self.crowd
+        npcs = [n.root for n in (crowd.npcs if crowd else [])
+                if not n.away and n.mode in ("walk", "to_seat", "talk") and n.root.enabled]
+        if not self.versus:
+            npcs += [p.root for p in (self.librarian, self.hunter) if p.root.enabled]
+        me = self.player.position
+        return [e.position for e in npcs if abs(e.x - me.x) < 2 and abs(e.z - me.z) < 2]
+
     def refresh_paths(self):
         """館員只走得到跟他出發點連在一起的走道（知識集圓形展區裡面那幾格走不進去），也不巡夜讀區。"""
         open_cells = self.world.walkable - self.world.spec["safe"]
@@ -347,6 +361,8 @@ class Game:
                     reach.add(nxt)
                     todo.append(nxt)
         self.librarian_walkable = reach
+        nav.register(reach, self.world.nav)     # 館員也用細格子導航繞開桌椅
+        self.world.nav.mask(reach)
 
     def take_stairs(self, direction):
         """走進樓梯間：畫面全黑、換樓層。"""

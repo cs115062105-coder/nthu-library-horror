@@ -17,7 +17,8 @@ from ursina.prefabs.first_person_controller import FirstPersonController
 RADIUS = 0.35          # 玩家的「身體半徑」：離牆這麼近就不能再往前
 DEG_PER_PIXEL = 0.12   # 滑鼠靈敏度（mouse_sensitivity 是 40 時）
 SENS = 1.0             # 設定頁的滑鼠靈敏度倍數（main 會改）
-MAX_PIXELS = 150       # 一幀超過這麼多像素的移動當成雜訊丟掉
+MAX_PIXELS = 150
+PERSON_GAP = 0.6       # 玩家和路人中心最近能靠多近       # 一幀超過這麼多像素的移動當成雜訊丟掉
 
 
 class Ray:
@@ -61,6 +62,7 @@ class Player(FirstPersonController):
         self.skip = 2
         self.stuck_time = 0.0
         self.unstick = None      # 卡在東西裡面時要回到的位置（由遊戲設定）
+        self.people = None       # 回傳附近的人（路人、館員……）位置的函式，撞到會停（由遊戲設定）
         self.ray = Ray()
         super().__init__(**kwargs)
 
@@ -168,8 +170,21 @@ class Player(FirstPersonController):
             if abs(amount) < 1e-6:
                 continue
             along = axis if amount > 0 else -axis
-            if not self.blocked(along, abs(amount)):
+            if not self.blocked(along, abs(amount)) and not self.bumps(along * abs(amount)):
                 self.position += along * abs(amount)
+
+    def bumps(self, move):
+        """使用者（12/8）：路人、館員會被穿過去 → 走路撞到人也會停住（只擋越走越近，往外走不擋，不會被人卡死）。"""
+        if not self.people:
+            return False
+        p = Vec3(self.x, 0, self.z)
+        n = p + move
+        for q in self.people():
+            d0 = math.hypot(q.x - p.x, q.z - p.z)
+            d1 = math.hypot(q.x - n.x, q.z - n.z)
+            if d1 < PERSON_GAP and d1 < d0:
+                return True
+        return False
 
     def check_stuck(self, before):
         """按著方向鍵卻一直動不了，而且四個方向都被擋住超過 1.5 秒，就是卡進桌子或牆裡了，把人送回最近的走道。"""
