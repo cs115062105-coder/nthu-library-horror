@@ -243,6 +243,68 @@ def poster_notice(font_path):
     return _noise(img, 4, rng)
 
 
+LIB_POSTERS = [
+    ((36, 72, 128), "期末考週", ["閱覽區延長開放至 22:00", "請保持安靜", "總圖 1F 服務台"], "moon"),
+    ((196, 70, 52), "講座｜論文怎麼找", ["資料庫檢索實作", "12/14（三）14:00", "2F 電腦共學區"], "dots"),
+    ((48, 128, 96), "清華書房", ["本月推薦閱讀", "《人類大歷史》", "《原子習慣》"], "books"),
+    ((230, 170, 40), "請將手機調為靜音", ["Please silence", "your phone"], "phone"),
+    ((90, 64, 140), "影展 · 小舞台", ["週五夜晚 19:00", "3F 視聽區", "免費入場"], "film"),
+    ((30, 30, 34), "借書證遺失？", ["請洽 1F 讀者諮詢", "失物招領"], "card"),
+    ((214, 96, 140), "閱讀馬拉松", ["讀滿 10 本", "兌換清華紀念品"], "dots"),
+    ((62, 140, 170), "研究小間 開放預約", ["線上預約系統", "每次限 3 小時"], "door"),
+]
+
+
+def library_poster(font_path, i):
+    """牆上的海報：館方公告、講座、推薦書（使用者 12/9：整面白牆什麼都沒有）。"""
+    bg, title, lines, art = LIB_POSTERS[i % len(LIB_POSTERS)]
+    rng = random.Random(50 + i)
+    w, h = 300, 420
+    img = Image.new("RGB", (w, h), bg)
+    d = ImageDraw.Draw(img)
+    light = tuple(min(255, c + 70) for c in bg)
+    dark = tuple(max(0, c - 40) for c in bg)
+    if art == "moon":
+        d.ellipse([150, 40, 270, 160], fill=(250, 230, 160)); d.ellipse([125, 30, 245, 150], fill=bg)
+    elif art == "dots":
+        for _ in range(26):
+            x, y, r = rng.randint(0, w), rng.randint(0, 200), rng.randint(6, 26)
+            d.ellipse([x - r, y - r, x + r, y + r], fill=light)
+    elif art == "books":
+        x = 40
+        for k in range(7):
+            bw = rng.randint(18, 30)
+            d.rectangle([x, 190 - rng.randint(70, 130), x + bw, 190], fill=rng.choice([light, dark, (240, 230, 200)]))
+            x += bw + 4
+    elif art == "phone":
+        d.rounded_rectangle([110, 40, 190, 180], 14, fill=(30, 30, 34)); d.rectangle([120, 56, 180, 160], fill=(120, 190, 230))
+        d.line([(90, 30), (210, 190)], fill=(200, 40, 40), width=10)
+    elif art == "film":
+        d.rectangle([30, 60, 270, 170], fill=dark)
+        for x in range(36, 270, 22):
+            d.rectangle([x, 66, x + 10, 76], fill=light); d.rectangle([x, 154, x + 10, 164], fill=light)
+    elif art == "card":
+        d.rounded_rectangle([60, 50, 240, 170], 12, fill=(240, 240, 235)); d.rectangle([76, 70, 136, 140], fill=(150, 170, 190))
+        for y in (78, 100, 122):
+            d.rectangle([150, y, 225, y + 8], fill=(160, 160, 165))
+    elif art == "door":
+        d.rectangle([100, 40, 200, 190], fill=dark); d.ellipse([180, 110, 190, 120], fill=(250, 220, 120))
+    d.text((24, 214), title, font=_font(font_path, 38 if len(title) <= 6 else 30), fill=(255, 255, 255))
+    f = _font(font_path, 20)
+    for k, t in enumerate(lines):
+        d.text((26, 280 + k * 32), t, font=f, fill=(240, 240, 240))
+    d.rectangle([0, h - 30, w, h], fill=dark)
+    d.text((24, h - 26), "國立清華大學圖書館", font=_font(font_path, 16), fill=(230, 230, 230))
+    return _noise(img, 3, rng)
+
+
+def hose_label(font_path):
+    img = Image.new("RGB", (160, 48), (196, 32, 30))
+    d = ImageDraw.Draw(img)
+    d.text((22, 6), "消防栓", font=_font(font_path, 32), fill=(255, 255, 255))
+    return img
+
+
 def note_paper():
     rng = random.Random(11)
     img = Image.new("RGB", (32, 40), (236, 228, 200))

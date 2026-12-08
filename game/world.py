@@ -10,12 +10,14 @@ from pathlib import Path
 import random
 
 from PIL import Image
-from ursina import Entity, Texture, Vec3, color, destroy, scene
+from ursina import Entity, Mesh, Texture, Vec3, color, destroy, scene
 from ursina.models.procedural.cone import Cone
 from ursina.models.procedural.cylinder import Cylinder
 
+import body
 import fastops
 import nav
+from shading import person_shader
 import textures as tx
 
 PHOTOS = Path(__file__).parent / "photos"     # 從組員拍的影片截下來的材質
@@ -583,6 +585,10 @@ class World:
         self.groups = {}        # 不會動的裝飾依材質分組，最後每組合併成一個 mesh，顯示卡才跑得動
         self.load_textures()
         self.build()
+        self.wall_details()
+        self.ceiling_details()
+        self.table_clutter([e for e in scene.entities if id(e) not in before])
+        self.contact_shadows([e for e in scene.entities if id(e) not in before])
         for tex, g in self.groups.values():
             fastops.combine(g)
             g.texture = tex
@@ -598,6 +604,270 @@ class World:
         nav.register(self.reach(), self.nav)
         self.nav.mask(self.reach())     # 先算好，不要第一次有人找路時才算（會頓一下）
         self.nav.mask(self.walkable)
+
+    @staticmethod
+    def _h(*k):
+        """固定的雜湊：同一格每次蓋出來都一樣（不要每次進遊戲細節亂跳）。"""
+        h = 2166136261
+        for v in k:
+            h = ((h ^ (int(v) & 0xffffffff)) * 16777619) & 0xffffffff
+        return h
+
+    def wall_details(self):
+        """牆的細節（使用者 12/9：整面白牆什麼都沒有）：踢腳板、插座、消防警報、公告欄。
+        只放在朝向走道的牆面；凹進去的電梯／樓梯牆不放。"""
+        base = color.rgb32(70, 70, 74)
+        recess = self.recess_cells()
+        alarm_left = 0
+        gap = 1
+        for r, row in enumerate(self.level):
+            for c, ch in enumerate(row):
+                if ch != "#" or (c, r) in recess:
+                    continue
+                p = cell_pos(c, r)
+                for side in self.open_sides(c, r):
+                    nc, nr = c + int(side.x), r - int(side.z)
+                    if self.char(nc, nr) in "UD" or (nc, nr) in recess:
+                        continue
+                    rot = (0, facing_y(side), 0)
+                    face = p + side * (CELL / 2)
+                    along = Vec3(-side.z, 0, side.x)
+                    self.box(face + side * 0.008 + Vec3(0, 0.05, 0),
+                             (CELL if side.z else 0.016, 0.1, 0.016 if side.z else CELL), col=base)   # 踢腳板
+                    if self.char(nc, nr) != ".":
+                        continue        # 前面有家具擋著，不放插座和警報
+                    h = self._h(c, r, side.x, side.z)
+                    gap -= 1
+                    if gap <= 0 and h % 3 != 0:     # 每隔 2～3 格牆放一樣比較大的東西
+                        gap = 2 + h % 2
+                        kind = ("poster", "poster", "hose", "board", "door", "posters2", "clock")[(h >> 5) % 7]
+                        if self.big_wall_item(kind, face, side, h):
+                            continue
+                    if h % 4 == 0:      # 插座：白色面板＋兩個孔
+                        q = face + side * 0.006 + along * ((h >> 4) % 3 - 1) * 0.5 + Vec3(0, 0.32, 0)
+                        self.box(q, (0.085 if side.z else 0.012, 0.12, 0.012 if side.z else 0.085),
+                                 col=color.rgb32(236, 236, 230))
+                        for dy in (0.025, -0.025):
+                            self.quad(q + side * 0.007 + Vec3(0, dy, 0), (0.035, 0.012), col=color.rgb32(60, 60, 60), rot=rot)
+                    elif h % 9 == 1 and alarm_left <= 0:   # 消防警報（紅色發信機＋警鈴），隔一段才一個
+                        alarm_left = 6
+                        q = face + side * 0.03 + Vec3(0, 1.45, 0)
+                        self.box(q, (0.26 if side.z else 0.06, 0.34, 0.06 if side.z else 0.26), col=color.rgb32(196, 32, 30))
+                        self.quad(q + side * 0.031 + Vec3(0, 0.05, 0), (0.1, 0.1), col=color.rgb32(240, 235, 225), rot=rot)
+                        self.quad(q + side * 0.032 + Vec3(0, 0.05, 0), (0.05, 0.05), col=color.rgb32(210, 50, 40), rot=rot)
+                        Entity(parent=self.group(None), model=fastops.cylinder(resolution=16, radius=0.09, height=0.05),
+                               position=q + Vec3(0, 0.3, 0) + side * 0.0, rotation=(90, facing_y(side), 0),
+                               color=color.rgb32(200, 36, 32))
+                    elif h % 13 == 2:      # 公告欄：木框軟木板，釘幾張紙
+                        self.bulletin(face, side, h)
+                    alarm_left -= 1
+
+    def big_wall_item(self, kind, face, side, h):
+        """牆上比較大的東西。回傳 True 代表放了（這面牆就不再放插座、警報）。"""
+        rot = (0, facing_y(side), 0)
+        along = Vec3(-side.z, 0, side.x)
+        thin = lambda w, hh, d: (w if side.z else d, hh, d if side.z else w)
+        if kind in ("poster", "posters2"):      # 有框的海報（一張或兩張並排）
+            n = 1 if kind == "poster" else 2
+            for k in range(n):
+                q = face + side * 0.015 + along * ((k - (n - 1) / 2) * 0.78) + Vec3(0, 1.6, 0)
+                self.box(q, thin(0.66, 0.9, 0.02), col=color.rgb32(40, 40, 44))
+                self.quad(q + side * 0.011, (0.6, 0.84), self.t["posters"][(h >> (8 + k * 3)) % len(self.t["posters"])],
+                          rot=rot)
+            return True
+        if kind == "hose":                    # 消防栓箱：紅色鐵箱、上半玻璃、白字
+            q = face + side * 0.09 + Vec3(0, 1.05, 0)
+            self.box(q, thin(0.78, 1.2, 0.18), col=color.rgb32(186, 30, 28))
+            self.quad(q + side * 0.091 + Vec3(0, 0.2, 0), (0.62, 0.5), col=color.rgba32(200, 225, 235, 200), rot=rot)
+            self.quad(q + side * 0.092 + Vec3(0, 0.2, 0), (0.3, 0.3), col=color.rgb32(150, 40, 36), rot=rot)
+            self.quad(q + side * 0.091 + Vec3(0, -0.3, 0), (0.42, 0.13), self.t["hose"], rot=rot)
+            self.box(q + side * 0.1 + along * 0.32 + Vec3(0, -0.05, 0), thin(0.03, 0.14, 0.03), col=color.rgb32(220, 220, 220))
+            self.collider(q, thin(0.78, 1.2, 0.18), occludes=False)
+            return True
+        if kind == "board":
+            self.bulletin(face, side, h)
+            return True
+        if kind == "door":                    # 員工門：門框、門把、非請勿入
+            q = face + side * 0.02 + Vec3(0, 1.06, 0)
+            self.box(q, thin(1.08, 2.16, 0.04), col=color.rgb32(120, 122, 126))
+            self.box(q + side * 0.015, thin(0.96, 2.08, 0.04), col=color.rgb32(186, 176, 160))
+            self.box(q + side * 0.05 + along * 0.38 + Vec3(0, -0.05, 0), thin(0.14, 0.03, 0.03), col=color.rgb32(200, 200, 205))
+            self.quad(q + side * 0.037 + Vec3(0, 0.55, 0), (0.42, 0.16), self.t["staff"], rot=rot)
+            return True
+        if kind == "clock":                   # 掛鐘：黑框白面，兩根指針
+            q = face + side * 0.02 + Vec3(0, 2.4, 0)
+            Entity(parent=self.group(None), model="circle", position=q, scale=0.42, rotation=rot,
+                   color=color.rgb32(30, 30, 32))
+            Entity(parent=self.group(None), model="circle", position=q + side * 0.004, scale=0.37, rotation=rot,
+                   color=color.rgb32(246, 246, 242))
+            for a, ln in ((-60, 0.1), (40, 0.15)):
+                hand = Entity(parent=self.group(None), model="quad", position=q + side * 0.008, rotation=rot,
+                              color=color.rgb32(20, 20, 22))
+                pivot = Entity(parent=hand, model="quad", origin=(0, -0.5), scale=(0.014, ln), rotation_z=a,
+                               color=color.rgb32(20, 20, 22))
+                hand.model = None
+            return False          # 掛鐘很高，下面還可以放插座
+        return False
+
+    def bulletin(self, face, side, h):
+        rot = (0, facing_y(side), 0)
+        along = Vec3(-side.z, 0, side.x)
+        q = face + side * 0.02 + Vec3(0, 1.5, 0)
+        self.box(q, (1.3 if side.z else 0.04, 0.9, 0.04 if side.z else 1.3), col=color.rgb32(120, 84, 52))
+        self.quad(q + side * 0.021, (1.22, 0.82), col=color.rgb32(186, 146, 100), rot=rot)
+        rng = random.Random(h)
+        papers = [(250, 250, 245), (255, 240, 150), (190, 225, 250), (255, 205, 205), (215, 245, 205)]
+        for k in range(rng.randint(3, 6)):
+            w, hh = rng.uniform(0.2, 0.34), rng.uniform(0.22, 0.36)
+            x, y = rng.uniform(-0.6 + w / 2, 0.6 - w / 2), rng.uniform(-0.4 + hh / 2, 0.4 - hh / 2)
+            pos = q + side * (0.023 + k * 0.001) + along * x + Vec3(0, y, 0)
+            self.quad(pos, (w, hh), col=color.rgb32(*rng.choice(papers)), rot=(0, rot[1], rng.uniform(-6, 6)))
+            for line in range(rng.randint(2, 5)):     # 字（灰色細條）
+                self.quad(pos + side * 0.0005 + Vec3(0, hh / 2 - 0.05 - line * 0.04, 0),
+                          (w * rng.uniform(0.5, 0.8), 0.012), col=color.rgb32(120, 120, 125), rot=rot)
+            self.quad(pos + side * 0.001 + Vec3(0, hh / 2 - 0.02, 0), (0.025, 0.025),
+                      col=color.rgb32(*rng.choice([(220, 40, 40), (40, 90, 220), (40, 160, 60)])), rot=rot)
+
+    def ceiling_details(self):
+        """天花板的細節：灑水頭、偵煙器、空調出風口（真的圖書館天花板上一定有）。"""
+        y = WALL_H - 0.005
+        white = color.rgb32(240, 240, 238)
+        for c, r in self.walkable:
+            if self.char(c, r) != ".":
+                continue
+            p = cell_pos(c, r)
+            h = self._h(c, r, 7)
+            if c % 5 == 2 and r % 4 == 1:            # 空調出風口：方形外框＋一條條百葉
+                q = p + Vec3(0, y - 0.01, 0)
+                self.box(q, (0.62, 0.02, 0.62), col=color.rgb32(222, 222, 220))
+                for k in range(-3, 4):
+                    self.box(q + Vec3(k * 0.07, -0.012, 0), (0.025, 0.012, 0.5), col=color.rgb32(150, 150, 152))
+            elif h % 3 == 0:                       # 灑水頭：小白座＋銅色頭
+                q = p + Vec3(((h >> 3) % 5 - 2) * 0.25, y, ((h >> 6) % 5 - 2) * 0.25)
+                Entity(parent=self.group(None), model=fastops.cylinder(resolution=6, radius=0.05, height=0.015),
+                       position=q - Vec3(0, 0.015, 0), color=white)
+                Entity(parent=self.group(None), model=fastops.cylinder(resolution=5, radius=0.018, height=0.05),
+                       position=q - Vec3(0, 0.065, 0), color=color.rgb32(196, 150, 70))
+            elif h % 11 == 1:                      # 偵煙器：白色圓盤＋紅燈
+                q = p + Vec3(0, y, 0)
+                Entity(parent=self.group(None), model=fastops.cylinder(resolution=10, radius=0.08, height=0.04),
+                       position=q - Vec3(0, 0.04, 0), color=white)
+                self.box(q - Vec3(0, 0.042, -0.04), (0.012, 0.004, 0.012), col=color.rgb32(230, 40, 30))
+
+    def table_clutter(self, ents):
+        """桌上的東西（使用者 12/9：桌上空的像樣品屋）：書、一疊書、筆電、水壺、杯子、筆袋、手機、紙。
+        用桌子的碰撞箱找桌面；擺法用固定雜湊，雙人兩台蓋出來一模一樣。"""
+        books = [(170, 50, 45), (50, 90, 160), (230, 190, 70), (70, 130, 80), (120, 70, 140), (236, 236, 232), (40, 40, 46)]
+        done = set()
+        for e in ents:
+            if not e or getattr(e, "collider", None) is None or e.model is None:
+                continue
+            ws, wp = e.world_scale, e.world_position
+            top = wp.y + ws.y / 2
+            if not (0.68 <= top <= 0.82) or min(ws.x, ws.z) < 0.45 or max(ws.x, ws.z) > 5 or wp.y - ws.y / 2 > 0.1:
+                continue
+            ch = self.char(round(wp.x / CELL), round(-wp.z / CELL))
+            if ch in "YarceulhjZVvbl" or (ch == "." and max(ws.x, ws.z) < 1.2):
+                continue            # 沙發、椅子、長凳的碰撞箱也差不多高，不要把東西擺在座位上
+            key = (round(wp.x, 1), round(wp.z, 1))
+            if key in done:
+                continue
+            done.add(key)
+            h = self._h(wp.x * 10, wp.z * 10, 3)
+            if h % 10 < 3:
+                continue            # 有些桌子就是空的
+            yaw = e.world_rotation_y
+            ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+            n = 1 + (h >> 4) % 3 + (1 if max(ws.x, ws.z) > 1.8 else 0)
+            rng = random.Random(h)
+            for k in range(n):
+                lx, lz = rng.uniform(-0.38, 0.38) * ws.x, rng.uniform(-0.32, 0.32) * ws.z
+                pos = Vec3(wp.x + lx * ca + lz * sa, top + 0.002, wp.z - lx * sa + lz * ca)
+                self.desk_item(rng.choice("bbslwcpfn"), pos, yaw + rng.uniform(-35, 35), rng, books)
+
+    def desk_item(self, kind, pos, yaw, rng, books):
+        g = self.group(None)
+        rot = (0, yaw, 0)
+        if kind == "b":       # 一本書（攤開或闔上）
+            Entity(parent=g, model="cube", position=pos + Vec3(0, 0.015, 0), scale=(0.17, 0.03, 0.24), rotation=rot,
+                   color=color.rgb32(*rng.choice(books)))
+            Entity(parent=g, model="cube", position=pos + Vec3(0, 0.0155, 0), scale=(0.16, 0.028, 0.235), rotation=rot,
+                   color=color.rgb32(242, 238, 226))
+        elif kind == "s":     # 一疊書
+            for k in range(rng.randint(2, 4)):
+                Entity(parent=g, model="cube", position=pos + Vec3(0, 0.018 + k * 0.034, 0),
+                       scale=(rng.uniform(0.15, 0.2), 0.032, rng.uniform(0.21, 0.27)),
+                       rotation=(0, yaw + rng.uniform(-12, 12), 0), color=color.rgb32(*rng.choice(books)))
+        elif kind == "l":     # 筆電：底座＋打開的螢幕
+            col = color.rgb32(*rng.choice([(190, 192, 196), (60, 62, 68), (215, 200, 185)]))
+            base = Entity(parent=g, position=pos, rotation=rot)
+            Entity(parent=base, model="cube", position=(0, 0.008, 0), scale=(0.32, 0.016, 0.22), color=col)
+            Entity(parent=base, model="cube", position=(0, 0.017, 0.01), scale=(0.27, 0.002, 0.1), color=color.rgb32(40, 40, 44))
+            lid = Entity(parent=base, position=(0, 0.016, 0.11), rotation_x=-105)
+            Entity(parent=lid, model="cube", position=(0, 0, 0.11), scale=(0.32, 0.01, 0.22), color=col)
+            Entity(parent=lid, model="cube", position=(0, -0.006, 0.11), scale=(0.29, 0.002, 0.19),
+                   color=color.rgb32(*rng.choice([(70, 110, 160), (235, 235, 240), (40, 50, 60)])))
+        elif kind == "w":     # 水壺
+            c = color.rgb32(*rng.choice([(60, 140, 200), (230, 90, 80), (90, 170, 110), (200, 200, 205), (40, 40, 44)]))
+            Entity(parent=g, model=fastops.cylinder(resolution=8, radius=0.035, height=0.2), position=pos, color=c)
+            Entity(parent=g, model=fastops.cylinder(resolution=8, radius=0.03, height=0.04), position=pos + Vec3(0, 0.2, 0),
+                   color=color.rgb32(40, 40, 44))
+        elif kind == "c":     # 紙杯咖啡
+            Entity(parent=g, model=fastops.cylinder(resolution=8, radius=0.04, height=0.12), position=pos,
+                   color=color.rgb32(245, 242, 235))
+            Entity(parent=g, model=fastops.cylinder(resolution=8, radius=0.043, height=0.04), position=pos + Vec3(0, 0.05, 0),
+                   color=color.rgb32(150, 100, 60))
+            Entity(parent=g, model=fastops.cylinder(resolution=8, radius=0.042, height=0.012), position=pos + Vec3(0, 0.12, 0),
+                   color=color.rgb32(240, 240, 240))
+        elif kind == "p":     # 筆袋
+            Entity(parent=g, model=fastops.cylinder(resolution=8, radius=0.035, height=0.2), position=pos + Vec3(-0.1, 0.035, 0),
+                   rotation=(0, yaw, -90), color=color.rgb32(*rng.choice([(40, 60, 110), (200, 60, 90), (80, 80, 84)])))
+        elif kind == "f":     # 手機
+            Entity(parent=g, model="cube", position=pos + Vec3(0, 0.005, 0), scale=(0.075, 0.009, 0.15), rotation=rot,
+                   color=color.rgb32(28, 28, 30))
+        else:                 # 幾張紙／講義
+            for k in range(rng.randint(1, 3)):
+                Entity(parent=g, model="cube", position=pos + Vec3(rng.uniform(-0.04, 0.04), 0.002 + k * 0.002, rng.uniform(-0.04, 0.04)),
+                       scale=(0.21, 0.002, 0.297), rotation=(0, yaw + rng.uniform(-20, 20), 0), color=color.rgb32(250, 250, 246))
+
+    def contact_shadows(self, ents):
+        """接觸陰影（使用者 12/9：細節再做好一點）：每個放在地上的東西底下一圈柔和的暗影，牆腳一條暗帶。
+        沒有陰影的話家具像浮在地上。全部做成一個 mesh：每個碰撞箱一個內框（暗）＋外框（透明），中間漸層。"""
+        verts, cols, tris = [], [], []
+
+        def add(cx, cz, hx, hz, yaw, pad, alpha):
+            ca, sa = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
+            base = len(verts)
+            for (ex, ez), a in (((hx, hz), alpha), ((hx + pad, hz + pad), 0.0)):
+                for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1)):
+                    x, z = sx * ex, sz * ez
+                    # Ursina 的 rotation_y 是順時針（從上往下看）
+                    verts.append(Vec3(cx + x * ca + z * sa, 0.012, cz - x * sa + z * ca))
+                    cols.append(color.rgba(0, 0, 0, a))
+            i, o = base, base + 4
+            tris.extend([i, i + 2, i + 1, i, i + 3, i + 2])
+            for k in range(4):
+                k2 = (k + 1) % 4
+                tris.extend([i + k, o + k2, o + k, i + k, i + k2, o + k2])
+
+        for e in ents:
+            if not e or getattr(e, "collider", None) is None or e.model is None:
+                continue
+            ws, wp = e.world_scale, e.world_position
+            if ws.y < 0.2 or wp.y - ws.y / 2 > 0.4 or max(ws.x, ws.z) > CELL * 6:
+                continue        # 地板、懸空的東西、超大的碰撞箱（整片區域）不要
+            tall = ws.y >= WALL_H - 0.3
+            add(wp.x, wp.z, ws.x / 2, ws.z / 2, e.world_rotation_y,
+                0.7 if tall else 0.4, 0.38 if tall else min(0.6, 0.3 + ws.y * 0.2))
+        for pos, _ in self.seats:
+            add(pos.x, pos.z, 0.22, 0.22, 0, 0.25, 0.4)
+        if not verts:
+            return
+        sh = Entity(model=Mesh(vertices=verts, triangles=tris, colors=cols, static=True), color=color.white,
+                    double_sided=True)
+        sh.setTransparency(True)
+        sh.setDepthWrite(False)
+        self.shadow = sh
 
     def unload(self):
         nav.unregister(self.nav)
@@ -671,6 +941,9 @@ class World:
         self.t["mags"] = [t(tx.magazines(i)) for i in range(4)]
         self.t["screens"] = [t(tx.screen_hd(self.font_path, i)) for i in range(4)]
         self.t["keyboard"] = t(tx.keyboard())
+        self.t["posters"] = [t(tx.library_poster(self.font_path, i)) for i in range(len(tx.LIB_POSTERS))]
+        self.t["hose"] = t(tx.hose_label(self.font_path), "bilinear")
+        self.t["staff"] = self.text_tex(["非請勿入", "STAFF ONLY"], w=256, h=96, bg=(235, 235, 230), fg=(60, 60, 64))
         World._textures = (self.t, self.book_tex)
 
     def char(self, c, r):
@@ -1463,35 +1736,42 @@ class World:
                       rot=(0, 180, 0))
         self.collider(p + Vec3(0, 1.3, 0), (CELL * 0.9, 2.6, CELL * 0.98))
 
+    _chair_cache = {}
+
+    @classmethod
+    def chair_mesh(cls, kind, col):
+        """圓角的椅子（使用者 12/9：椅子是兩片板）。kind="pad"：軟墊木椅，椅背在 -z；"shell"：一體成型殼椅，椅背在 +z。"""
+        key = (kind, col)
+        if key not in cls._chair_cache:
+            sh = body.Shape()
+            if kind == "pad":
+                dark = (45, 45, 50)
+                sh.sweep([(-0.21, 0.465), (0.2, 0.465)], 0.44, 0.07, col, r=0.03, seg=1)                      # 坐墊
+                sh.sweep([(-0.2, 0.6), (-0.22, 0.8), (-0.235, 0.96)], 0.42, 0.055, col, r=0.025, seg=1)       # 靠背墊（微微後仰）
+                for x in (-0.2, 0.2):
+                    sh.box((x, 0.22, 0.19), (0.03, 0.44, 0.03), dark)
+                    sh.sweep([(-0.205, 0.0), (-0.215, 0.44), (-0.245, 0.98)], 0.03, 0.03, dark, at=(x, 0, 0), r=0.012, seg=1)
+                    sh.sweep([(-0.19, 0.13), (0.18, 0.13)], 0.02, 0.02, dark, at=(x, 0, 0), r=0.008, seg=1)
+            else:
+                leg = (180, 182, 186)
+                sh.sweep([(-0.23, 0.42), (-0.19, 0.46), (0.1, 0.46), (0.2, 0.5), (0.24, 0.62), (0.27, 0.82), (0.28, 0.96)],
+                         0.44, 0.03, col, r=0.012, seg=1)                                                        # 一體成型的殼
+                for x in (-0.18, 0.18):
+                    for z in (-0.17, 0.17):
+                        sh.box((x, 0.22, z), (0.022, 0.44, 0.022), leg)
+            cls._chair_cache[key] = sh
+        return cls._chair_cache[key].mesh()
+
     def chair(self, pos, rot):
         self.seats.append((Vec3(pos), rot))
-        ch = Entity(parent=self.group(None), position=pos, rotation_y=rot)
-        dark, cloth = color.rgb32(45, 45, 50), color.rgb32(70, 80, 110)
-        self.box((0, 0.44, 0), (0.45, 0.03, 0.45), col=dark, parent=ch)              # 椅面底板
-        self.box((0, 0.475, -0.01), (0.42, 0.05, 0.42), col=cloth, parent=ch)         # 坐墊
         # 椅背在 -z 那一邊，坐的人面向 +z（跟旋轉椅一樣）
-        self.box((0, 0.78, -0.215), (0.4, 0.36, 0.05), col=cloth, parent=ch).rotation_x = 6   # 靠背墊
-        for x in (-0.2, 0.2):
-            self.box((x, 0.22, 0.2), (0.03, 0.45, 0.03), col=dark, parent=ch)
-            self.box((x, 0.5, -0.2), (0.03, 0.98, 0.03), col=dark, parent=ch)         # 後腳一路接到椅背
-            self.box((x, 0.12, 0), (0.02, 0.02, 0.4), col=dark, parent=ch)            # 橫桿
-        self.box((0, 0.97, -0.2), (0.43, 0.035, 0.035), col=dark, parent=ch)
+        Entity(parent=self.group(None), model=self.chair_mesh("pad", (70, 80, 110)), position=pos, rotation_y=rot)
 
     def shell_chair(self, pos, rot, col):
         """1F 那種一體成型的塑膠殼椅：彎彎的椅背，四支細鐵腳。"""
         self.seats.append((Vec3(pos), rot + 180))      # 殼椅的椅背在 +z，坐的人面向 -z
-        ch = Entity(parent=self.group(None), position=pos, rotation_y=rot)
-        leg = color.rgb32(180, 182, 186)
-        self.box((0, 0.46, 0), (0.44, 0.05, 0.42), col=col, parent=ch)
-        self.box((0, 0.445, -0.215), (0.44, 0.04, 0.04), col=col, parent=ch).rotation_x = 35   # 前緣往下彎
-        self.box((0, 0.53, 0.2), (0.43, 0.14, 0.04), col=col, parent=ch).rotation_x = 20      # 椅面接椅背的彎
-        self.box((0, 0.8, 0.24), (0.44, 0.42, 0.035), col=col, parent=ch).rotation_x = -10
-        for x in (-0.205, 0.205):   # 椅背兩側往前包
-            self.box((x, 0.8, 0.22), (0.035, 0.38, 0.08), col=col, parent=ch).rotation_x = -10
-        self.box((0, 0.43, 0), (0.36, 0.02, 0.36), col=leg, parent=ch)
-        for x in (-0.18, 0.18):
-            for z in (-0.17, 0.17):
-                self.box((x, 0.22, z), (0.025, 0.46, 0.025), col=leg, parent=ch)
+        c = (round(col[0] * 255), round(col[1] * 255), round(col[2] * 255))
+        Entity(parent=self.group(None), model=self.chair_mesh("shell", c), position=pos, rotation_y=rot)
 
     def floor_lamp(self, pos):
         """輕學區窗邊的黑色落地燈。"""
@@ -1793,10 +2073,10 @@ class World:
 
     def pillar(self, p):
         if self.spec.get("white"):   # 1F 是光滑的白色圓柱
-            Entity(parent=self.group(None), model=fastops.cylinder(resolution=20, radius=0.5, height=WALL_H),
+            Entity(parent=self.group(None), model=fastops.cylinder(resolution=28, radius=0.5, height=WALL_H),
                    position=p, color=color.rgb32(238, 238, 236))
         else:
-            Entity(parent=self.group(self.t["wall"]), model=fastops.cylinder(resolution=14, radius=0.5, height=WALL_H),
+            Entity(parent=self.group(self.t["wall"]), model=fastops.cylinder(resolution=28, radius=0.5, height=WALL_H),
                    position=p, texture=self.t["wall"], texture_scale=(3, 1))
         self.collider(p + Vec3(0, WALL_H / 2, 0), (0.9, WALL_H, 0.9))
         self.pillars = getattr(self, "pillars", 0) + 1
@@ -2278,14 +2558,38 @@ class World:
         self.collider(p + Vec3(0, 1.0, 0), (1.0, 2.0, 0.2), occludes=False)
         self.interactables.append(dict(kind="read", pos=p, data="exhibit"))
 
+    _sofa_cache = {}
+
+    @classmethod
+    def sofa_mesh(cls, col, n=2, leg=(70, 52, 40)):
+        """圓角的布沙發（使用者 12/9：沙發是方塊）：底座、n 個坐墊、靠背墊、圓扶手、四支木腳。椅背在 +z。"""
+        key = (col, n, leg)
+        if key not in cls._sofa_cache:
+            sh = body.Shape()
+            dark = tuple(int(c * 0.86) for c in col)
+            w = 0.72 * n + 0.36
+            sh.sweep([(-0.4, 0.24), (0.4, 0.24)], w, 0.2, dark, r=0.06, seg=3)                     # 底座
+            for k in range(n):
+                x = (k - (n - 1) / 2) * 0.72
+                sh.sweep([(-0.38, 0.41), (0.26, 0.41)], 0.7, 0.15, col, at=(x, 0, 0), r=0.065, seg=3)   # 坐墊
+                sh.sweep([(0.28, 0.4), (0.33, 0.62), (0.36, 0.86)], 0.7, 0.2, col, at=(x, 0, 0), r=0.08, seg=3)   # 靠背墊
+            sh.sweep([(0.4, 0.3), (0.42, 0.88)], w, 0.12, dark, r=0.05, seg=3)                     # 後面的背板
+            for sx in (-1, 1):
+                sh.sweep([(-0.4, 0.4), (0.4, 0.4)], 0.17, 0.44, dark, at=(sx * (w / 2 - 0.085), 0, 0), r=0.07, seg=3)   # 圓扶手
+                for z in (-0.33, 0.33):
+                    sh.tube(0.0, 0.14, 0.025, 0.02, leg, seg=8, at=(sx * (w / 2 - 0.1), 0, z))
+            cls._sofa_cache[key] = sh
+        return cls._sofa_cache[key].mesh()      # 每個 Entity 要自己的一份 mesh（同一份會被搬走）
+
+    def soft_entity(self, mesh, pos, rot_y):
+        e = Entity(model=mesh, position=pos, rotation_y=rot_y, double_sided=True)
+        e.shader = person_shader
+        return e
+
     def sofa(self, p, back=1):
         """沙發：椅背在 back 那一邊（1 = 北），坐的人面向另一邊。"""
-        col = color.rgb32(120, 60, 50)
-        self.box(p + Vec3(0, 0.22, 0), (1.5, 0.44, 0.8), col=col)
-        self.box(p + Vec3(0, 0.55, 0.32 * back), (1.5, 0.5, 0.18), col=col)
-        for x in (-0.72, 0.72):
-            self.box(p + Vec3(x, 0.35, 0), (0.16, 0.5, 0.8), col=col)
-        self.collider(p + Vec3(0, 0.4, 0), (1.5, 0.8, 0.8), occludes=False)
+        self.soft_entity(self.sofa_mesh((150, 74, 60)), p, 0 if back == 1 else 180)
+        self.collider(p + Vec3(0, 0.4, 0), (1.8, 0.8, 0.8), occludes=False)
 
     def kick_stool(self, q):
         """走道上的白色圓形踏凳：上窄下寬，底下一圈深色橡膠，側面有兩個握把孔。"""
@@ -2869,14 +3173,9 @@ class World:
 
     def armchairs(self, p):
         """酒紅色單人沙發兩張，中間一張白色小圓几。"""
-        col = color.rgb32(112, 30, 30)
-        for side in (1, -1):
-            ch = Entity(parent=self.group(None), position=p + Vec3(side * 0.65, 0, 0), rotation_y=side * 90 + self.rng.uniform(-20, 20))
-            Entity(parent=ch, model="cube", position=(0, 0.4, 0), scale=(0.75, 0.2, 0.7), color=col)
-            Entity(parent=ch, model="cube", position=(0, 0.72, 0.3), scale=(0.8, 0.5, 0.14), color=col)
-            for x in (-0.38, 0.38):
-                Entity(parent=ch, model="cube", position=(x, 0.55, 0), scale=(0.12, 0.3, 0.65), color=col)
-            Entity(parent=ch, model="cube", position=(0, 0.15, 0), scale=(0.05, 0.3, 0.05), color=color.rgb32(190, 192, 196))
+        for side in (1, -1):        # 圓角的單人沙發（原本是方塊）
+            self.soft_entity(self.sofa_mesh((128, 36, 36), n=1, leg=(190, 192, 196)), p + Vec3(side * 0.65, 0, 0),
+                             side * 90 + self.rng.uniform(-20, 20))
         Entity(parent=self.group(None), model=fastops.cylinder(resolution=14, radius=0.3, height=0.03), position=p + Vec3(0, 0.55, 0),
                color=color.rgb32(245, 245, 245))
         self.box(p + Vec3(0, 0.27, 0), (0.04, 0.55, 0.04), col=color.rgb32(190, 192, 196))
