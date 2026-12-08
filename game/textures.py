@@ -841,24 +841,39 @@ def keyboard():
     return img
 
 
+def _fnoise(rng, w, h, scales=((8, 0.5), (24, 0.3), (64, 0.2))):
+    """平滑的雜訊（雲、草地、樹葉的明暗）：幾種大小的隨機格子放大後疊起來，值在 0～1。"""
+    import numpy as np
+    out = np.zeros((h, w), np.float32)
+    for cells, amp in scales:
+        gw, gh = max(2, w * cells // 1024), max(2, h * cells // 1024)
+        g = Image.fromarray((np.array([[rng.random() for _ in range(gw)] for _ in range(gh)]) * 255).astype("uint8"))
+        out += np.asarray(g.resize((w, h), Image.BICUBIC), np.float32) / 255 * amp
+    return out / sum(a for _, a in scales)
+
+
 def window_panorama(n=12, seed=11):
-    """窗外的校園全景：切成 n 片，相鄰的窗戶接著同一張大圖，走過一整排窗才會重複。
-    遠山、白雲、紅磚和白色的系館、成功湖、各種不同的樹、草地和小路；白天有點過曝，稍微模糊。"""
+    """窗外的校園全景（使用者 12/9：窗外太卡通）：切成 n 片，相鄰的窗戶接著同一張大圖。
+    天空有柔和的雲、遠山有空氣感、系館有受光面和背光面、窗戶有反光、樹是一叢叢有明暗的葉子、草地有深淺。
+    白天從室內看出去有點過曝，最後稍微模糊、淡一點。"""
+    import numpy as np
     from PIL import ImageFilter
     rng = random.Random(seed)
-    sw, h = 256, 384
+    sw, h = 384, 576
     w = sw * n
-    img = Image.new("RGB", (w, h))
+    H = 576 / 384          # 舊版座標是 384 高，乘這個換成新的
+    sky = np.zeros((h, w, 3), np.float32)
+    t = (np.arange(h, dtype=np.float32) / h)[:, None]
+    sky[..., 0] = 120 + 120 * t
+    sky[..., 1] = 168 + 80 * t
+    sky[..., 2] = 222 + 30 * t
+    cloud = _fnoise(rng, w, h, ((6, 0.5), (18, 0.3), (60, 0.2)))
+    cloud = np.clip((cloud - 0.52) * 3.2, 0, 1) * np.clip(1.2 - t * 2.2, 0, 1)      # 雲只在上半部
+    shade = np.clip(1 - (cloud - np.roll(cloud, 6, axis=0)) * 1.5, 0.82, 1.0)      # 雲底下比較灰
+    for k in range(3):
+        sky[..., k] = sky[..., k] * (1 - cloud) + 250 * shade * cloud
+    img = Image.fromarray(np.clip(sky, 0, 255).astype("uint8"))
     d = ImageDraw.Draw(img)
-    for y in range(h):      # 天空：上面藍，靠近地平線發白
-        t = y / h
-        d.line([(0, y), (w, y)], fill=(int(150 + 100 * t), int(190 + 60 * t), int(235 + 15 * t)))
-    for _ in range(n * 3):    # 白雲
-        cx, cy = rng.randint(0, w), rng.randint(20, 140)
-        for k in range(rng.randint(4, 8)):
-            r = rng.randint(14, 34)
-            x, y = cx + rng.randint(-50, 50), cy + rng.randint(-10, 12)
-            d.ellipse([x - r * 1.6, y - r, x + r * 1.6, y + r], fill=(250, 251, 253))
 
     def ridge(base, amp, col, step):
         pts = [(0, h)]
@@ -868,75 +883,112 @@ def window_panorama(n=12, seed=11):
             pts.append((x, y))
         pts.append((w, h))
         d.polygon(pts, fill=col)
-    ridge(205, 40, (168, 190, 200), 40)     # 遠山
-    ridge(222, 26, (140, 168, 160), 30)
+    ridge(int(200 * H), int(44 * H), (176, 196, 208), 36)     # 遠山（很淡，有空氣感）
+    ridge(int(220 * H), int(28 * H), (150, 176, 170), 26)
+    ground = int(258 * H)
     x = rng.randint(0, 60)
-    while x < w:            # 系館：紅磚或白色，高矮胖瘦都不一樣
-        bw, bh = rng.randint(70, 190), rng.randint(40, 120)
-        top = 250 - bh
+    while x < w:            # 系館：受光的正面、背光的側面、屋簷、一格格窗戶（有的反光）
+        bw, bh = rng.randint(100, 280), rng.randint(60, 180)
+        top = ground - 10 - bh
         brick = rng.random() < 0.55
-        wall = (186, 104, 84) if brick else rng.choice([(236, 234, 228), (220, 222, 224), (230, 226, 210)])
-        d.rectangle([x, top, x + bw, 262], fill=wall)
-        d.rectangle([x - 3, top - 5, x + bw + 3, top], fill=(120, 80, 70) if brick else (190, 192, 196))
-        win = (150, 175, 195) if not brick else (110, 130, 150)
-        for yy in range(top + 9, 252, 13):
-            for xx in range(x + 7, x + bw - 8, 12):
-                d.rectangle([xx, yy, xx + 6, yy + 6], fill=win)
-        x += bw + rng.randint(10, 120)
-    d.rectangle([0, 258, w, h], fill=(126, 162, 96))         # 草地
+        wall = (184, 102, 82) if brick else rng.choice([(236, 234, 228), (222, 224, 226), (232, 226, 208)])
+        side = tuple(int(c * 0.78) for c in wall)
+        sd = rng.randint(14, 30)
+        d.polygon([(x + bw, top), (x + bw + sd, top + 8), (x + bw + sd, ground), (x + bw, ground)], fill=side)
+        d.rectangle([x, top, x + bw, ground], fill=wall)
+        if brick:            # 磚牆的橫紋
+            for yy in range(top + 3, ground, 4):
+                d.line([(x, yy), (x + bw, yy)], fill=tuple(int(c * 0.93) for c in wall))
+        roof = (110, 74, 64) if brick else (180, 182, 188)
+        d.rectangle([x - 4, top - 7, x + bw + 4, top], fill=roof)
+        floors = max(2, bh // 22)
+        for f in range(floors):
+            yy = top + 10 + f * (bh - 14) // floors
+            d.rectangle([x + 2, yy + 13, x + bw - 2, yy + 15], fill=tuple(int(c * 0.86) for c in wall))   # 樓板線
+            for xx in range(x + 8, x + bw - 12, 15):
+                refl = rng.random()
+                glass = (int(120 + 90 * refl), int(146 + 80 * refl), int(170 + 70 * refl))
+                d.rectangle([xx, yy, xx + 9, yy + 11], fill=glass)
+                d.line([(xx, yy), (xx + 9, yy)], fill=(70, 80, 90))
+        x += bw + sd + rng.randint(20, 160)
+    # 草地：有深淺的雜訊
+    gn = _fnoise(rng, w, h - ground, ((10, 0.5), (40, 0.3), (160, 0.2)))
+    grass = np.zeros((h - ground, w, 3), np.float32)
+    for k, (lo, hi) in enumerate(((92, 140), (138, 176), (70, 104))):
+        grass[..., k] = lo + (hi - lo) * gn
+    img.paste(Image.fromarray(grass.astype("uint8")), (0, ground))
+    d = ImageDraw.Draw(img)
     lake0 = rng.randint(0, w // 3)
-    for k in range(2):      # 成功湖：一段一段的水面，倒映著天空
+    for k in range(2):      # 成功湖：水面上淡下深，有一條條反光
         lx = (lake0 + k * w // 2) % w
         lw = rng.randint(sw * 2, sw * 3)
-        d.ellipse([lx, 270, lx + lw, 330], fill=(150, 186, 200))
-        d.ellipse([lx + 30, 282, lx + lw - 30, 318], fill=(176, 206, 218))
-    d.polygon([(0, 345), (w, 330), (w, 350), (0, 362)], fill=(214, 206, 188))   # 小路
+        y0, y1 = int(272 * H), int(330 * H)
+        d.ellipse([lx, y0, lx + lw, y1], fill=(128, 160, 172))
+        d.ellipse([lx + 30, y0 + 12, lx + lw - 30, y1 - 10], fill=(156, 188, 202))
+        for _ in range(30):
+            ry = rng.randint(y0 + 14, y1 - 14)
+            rx = rng.randint(lx + 60, lx + lw - 120)
+            d.line([(rx, ry), (rx + rng.randint(20, 90), ry)], fill=(205, 224, 232), width=2)
+    py0, py1 = int(345 * H), int(330 * H)
+    d.polygon([(0, py0), (w, py1), (w, py1 + 28), (0, py0 + 30)], fill=(206, 198, 182))   # 小路
+    d.line([(0, py0), (w, py1)], fill=(176, 168, 152), width=2)
 
-    def tree(cx, base):
+    def blob_tree(cx, base, r, leaf):
+        """一叢叢葉子：很多小圓，左下暗、右上亮。"""
+        d.polygon([(cx - 5, base), (cx + 5, base), (cx + 3, base - r * 1.3), (cx - 3, base - r * 1.3)], fill=(88, 70, 54))
+        cy = base - r * 1.7
+        for k in range(int(r * 2.2)):
+            a, rr = rng.uniform(0, math.tau), r * math.sqrt(rng.random())
+            ox, oy = math.cos(a) * rr * 1.1, math.sin(a) * rr * 0.8
+            light = 0.62 + 0.5 * (ox - oy) / (2 * r) + rng.uniform(-0.08, 0.08)
+            col = tuple(int(min(255, c * light)) for c in leaf)
+            br = rng.uniform(r * 0.18, r * 0.32)
+            d.ellipse([cx + ox - br, cy + oy - br, cx + ox + br, cy + oy + br], fill=col)
+
+    def tree(cx, base, near):
         kind = rng.random()
-        g = rng.randint(-20, 25)
-        if kind < 0.45:        # 圓圓的大樹
-            r = rng.randint(28, 52)
-            d.rectangle([cx - 4, base - r, cx + 4, base], fill=(96, 76, 58))
-            for _ in range(5):
-                ox, oy, rr = rng.randint(-r // 2, r // 2), rng.randint(-r // 2, 0), rng.randint(r // 2, r)
-                d.ellipse([cx + ox - rr, base - r * 1.6 + oy - rr * 0.8, cx + ox + rr, base - r * 1.6 + oy + rr * 0.8],
-                          fill=(80 + g, 130 + g, 70 + g // 2))
-        elif kind < 0.7:       # 尖尖的松樹
-            hh = rng.randint(60, 110)
-            d.rectangle([cx - 3, base - 14, cx + 3, base], fill=(90, 70, 52))
-            d.polygon([(cx, base - hh), (cx - hh // 4, base - 10), (cx + hh // 4, base - 10)], fill=(56 + g, 104 + g, 66 + g))
-        elif kind < 0.9:       # 椰子樹
-            hh = rng.randint(80, 120)
-            d.line([(cx, base), (cx + 6, base - hh)], fill=(130, 110, 80), width=5)
-            for a in range(0, 360, 45):
-                ex = cx + 6 + 34 * math.cos(math.radians(a))
-                ey = base - hh + 16 * math.sin(math.radians(a)) + 8
-                d.line([(cx + 6, base - hh), (ex, ey)], fill=(70 + g, 130 + g, 60), width=6)
-        else:                   # 開花的樹（粉紅、黃）
-            r = rng.randint(24, 40)
-            d.rectangle([cx - 3, base - r, cx + 3, base], fill=(100, 80, 60))
-            d.ellipse([cx - r, base - r * 2.2, cx + r, base - r * 0.6], fill=rng.choice([(236, 170, 190), (240, 210, 90)]))
-    xs = sorted(rng.randint(0, w) for _ in range(n * 6))
-    for cx in xs:
-        tree(cx, rng.randint(262, 300))
-    for cx in sorted(rng.randint(0, w) for _ in range(n * 3)):
-        tree(cx, rng.randint(320, 375))     # 比較近的樹，畫在前面
-    for _ in range(n * 2):    # 路上的小人
+        g = rng.randint(-18, 22)
+        scale = 1.5 if near else 1.0
+        if kind < 0.55:
+            blob_tree(cx, base, int(rng.randint(28, 52) * scale), (86 + g, 136 + g, 72 + g // 2))
+        elif kind < 0.75:       # 松樹：一層層往上變小
+            hh = int(rng.randint(70, 120) * scale)
+            d.rectangle([cx - 3, base - 16, cx + 3, base], fill=(90, 70, 52))
+            for k in range(5):
+                y = base - 12 - k * hh / 6
+                ww = hh / 4 * (1 - k / 6)
+                col = (58 + g + k * 4, 104 + g + k * 5, 68 + g)
+                d.polygon([(cx, y - hh / 3), (cx - ww, y), (cx + ww, y)], fill=col)
+                d.polygon([(cx, y - hh / 3), (cx, y), (cx + ww, y)], fill=tuple(int(c * 1.12) for c in col))
+        elif kind < 0.9:        # 椰子樹
+            hh = int(rng.randint(90, 130) * scale)
+            d.line([(cx, base), (cx + 7, base - hh)], fill=(136, 114, 84), width=6)
+            for a in range(0, 360, 30):
+                ex = cx + 7 + 40 * scale * math.cos(math.radians(a))
+                ey = base - hh + 18 * scale * math.sin(math.radians(a)) + 10
+                d.line([(cx + 7, base - hh), ((cx + 7 + ex) / 2, base - hh - 6), (ex, ey)],
+                       fill=(72 + g, 132 + g, 62), width=5, joint="curve")
+        else:                    # 開花的樹（粉紅、黃）
+            blob_tree(cx, base, int(rng.randint(26, 40) * scale), rng.choice([(236, 170, 190), (240, 210, 96)]))
+    for cx in sorted(rng.randint(0, w) for _ in range(n * 6)):
+        tree(cx, rng.randint(ground + 4, int(300 * H)), False)
+    for _ in range(n * 2):    # 路上的人
         px = rng.randint(0, w)
-        py = 346 - px * 15 // w
-        d.rectangle([px, py - 14, px + 4, py], fill=rng.choice([(60, 60, 70), (200, 60, 50), (40, 90, 160), (230, 200, 60)]))
-        d.ellipse([px - 1, py - 20, px + 5, py - 14], fill=(230, 200, 170))
-    img = img.filter(ImageFilter.GaussianBlur(2.2))
-    img = ImageEnhance.Color(img).enhance(0.55)     # 影片裡窗外顏色很淡
-    img = Image.blend(img, Image.new("RGB", img.size, (250, 252, 255)), 0.4)    # 從室內看出去過曝
+        py = py0 - (py0 - py1) * px // w + 18
+        d.rectangle([px, py - 22, px + 6, py], fill=rng.choice([(60, 60, 70), (200, 60, 50), (40, 90, 160), (230, 200, 60)]))
+        d.ellipse([px - 1, py - 30, px + 7, py - 22], fill=(230, 200, 170))
+    for cx in sorted(rng.randint(0, w) for _ in range(n * 3)):
+        tree(cx, rng.randint(int(320 * H), int(375 * H)), True)     # 比較近的樹，畫在前面
+    img = img.filter(ImageFilter.GaussianBlur(1.1))
+    img = ImageEnhance.Color(img).enhance(0.75)
+    img = Image.blend(img, Image.new("RGB", img.size, (250, 252, 255)), 0.25)    # 從室內看出去有點過曝
     out = []
     for i in range(n):
         piece = img.crop((i * sw, 0, (i + 1) * sw, h))
         pd = ImageDraw.Draw(piece)
         frame = (168, 170, 174)
-        pd.rectangle([0, 0, sw - 1, h - 1], outline=frame, width=5)
-        pd.rectangle([0, h // 2 - 2, sw, h // 2 + 2], fill=frame)
+        pd.rectangle([0, 0, sw - 1, h - 1], outline=frame, width=7)
+        pd.rectangle([0, h // 2 - 3, sw, h // 2 + 3], fill=frame)
         out.append(piece)
     return out
 
