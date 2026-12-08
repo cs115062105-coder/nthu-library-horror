@@ -67,7 +67,7 @@ CHARS = {
                             "室友走進 3.5 公尺：你收到通報、他的輪廓穿牆亮 3 秒、他變慢 2.5 秒。", 0)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。", 60),
                  "faker": ("騙子學弟", "栽贓", "先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會變成別的樓層（最多存一次）。", 60),
-                 "nerd": ("書呆子", "學霸模式", "最會裝路人：坐著時埋頭苦讀，頭不會跟著你的視線轉，看起來跟路人一模一樣。翻書櫃 3 秒（別人 4 秒），答錯直接換一題；拿到考古題時，抓人的晚 4 秒才收到通報。按 Q 學霸模式：下一份只要 2 秒，題目剩 2 選 1。", 30),
+                 "nerd": ("書呆子", "學霸模式", "最會裝路人：坐著時埋頭苦讀，頭不會跟著你的視線轉，看起來跟路人一模一樣。翻書櫃 3 秒（別人 4 秒），答錯直接換一題；拿到考古題時，抓人的晚 4 秒才收到通報。按 Q 學霸模式：下一份只要 2 秒，題目剩 2 選 1；這樣還答錯，冷卻全部退回（一局最多 2 次）。", 30),
                  "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60),
                  # 使用者（12/3）：不用走樓梯就能上下樓，防抓人的守樓梯口
                  # 使用者（12/3）：影分身——被追的時候讓鬼猜錯人；抓到分身不算抓錯，只會愣住
@@ -95,6 +95,7 @@ MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
 TASK_TIME = 4.0        # 翻書櫃要幾秒（站點版）
 NERD_TASK_TIME = 2.0   # 書呆子刪去法準備好時，翻書只要幾秒
 NERD_BASE_TIME = 3.0   # 書呆子平常翻書要幾秒（被動）
+NERD_REFUNDS = 2       # 使用者 12/9：答錯退冷卻要有上限 → 一局最多 2 次
 NERD_ALERT = 10.0      # 書呆子翻到考古題後，過幾秒抓人的才收到通報（一般 6 秒）
 SEARCH_SPOTS = 1
 QUIZ_KIND = {"1F": "physics", "2F": "nthu", "3F": "discrete", "4F": "riddle", "5F": "calc", "6F": "prog"}   # 找到後要答的題目       # 每層的考古題藏在哪幾格裡（只給這一帶，要一格一格翻）
@@ -164,6 +165,7 @@ class Versus:
         self.disguise = 0.0
         self.speedread = 0.0
         self.elim = False          # 書呆子的刪去法：下一題刪掉兩個錯的
+        self.refunds = 0           # 書呆子學霸模式答錯退冷卻：一局用了幾次（上限 NERD_REFUNDS）
         self.frame = False         # 騙子學弟的栽贓：下一次通報報成別層
         self.car = "1F"            # 共用電梯停在幾樓（兩台同步；門口樓層燈顯示，看得出上一個人去哪）
         self.car_busy = 0.0        # 對方正在搭：幾秒後才空出來
@@ -708,6 +710,7 @@ class Versus:
 
     def quiz_for(self, floor):
         q, opts, right = pick_quiz(QUIZ_KIND.get(floor, "calc"))
+        self.elim_q = bool(self.elim and len(opts) > 2)     # 這題有用學霸模式（答錯要退冷卻）
         if self.elim and len(opts) > 2:       # 刪去法：只留正確答案和一個錯的
             self.elim = False
             wrong = random.choice([i for i in range(len(opts)) if i != right])
@@ -721,7 +724,13 @@ class Versus:
         if self.char == "nerd" and not self.over:     # 書呆子被動：答錯不用重翻，馬上換一題
             t = self.tasks[k]
             self.g.play("shh")
-            self.g.dialog.talk([("旁白", "答錯了……不過你翻到下一頁，還有一題：")],
+            line = "答錯了……不過你翻到下一頁，還有一題："
+            if getattr(self, "elim_q", False) and self.refunds < NERD_REFUNDS:   # 使用者 12/9：用了學霸模式還答錯 → 冷卻退回（一局最多 2 次）
+                self.elim_q = False
+                self.refunds += 1
+                self.skill_cd = 0.0
+                line = f"答錯了……學霸模式的冷卻退回了（退還 {self.refunds}/{NERD_REFUNDS}，下一份可以馬上再用）。翻到下一頁，還有一題："
+            self.g.dialog.talk([("旁白", line)],
                                quiz=self.quiz_for(t["floor"]), title=f"{t['floor']} {t['label']}",
                                on_right=lambda: self.complete_task(k), on_wrong=lambda: self.wrong_answer(k, j))
             return
@@ -1583,6 +1592,8 @@ class Versus:
             wait = f"（{int(self.skill_cd) + 1} 秒）" if self.skill_cd > 0 else "（可用）"
             if self.elim:
                 wait = "（準備好了：下一題刪 2 個錯的）" + (wait if self.skill_cd > 0 else "")
+            if self.char == "nerd":
+                wait += f"　退還 {self.refunds}/{NERD_REFUNDS}"
             if self.frame:
                 wait = "（準備好了：下一次通報報成別層）" + (wait if self.skill_cd > 0 else "")
             if self.char == "stalker":
