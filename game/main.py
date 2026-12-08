@@ -288,7 +288,7 @@ class Game:
                                 scale=0.03, enabled=False)
         self.dialog = Dialog()        # 跟路人、櫃臺對話和答題
         self.view3p = ThirdPerson(self)   # V：第三人稱
-        self.view3p.on = bool(load_setting("third_person", False))
+        self.view3p.mode = int(load_setting("third_person", 0)) % 3
         Entity(update=self.view3p.update)
         self.dialog.font_path = self.font_path
         self.dialog.player = self.player
@@ -1911,7 +1911,7 @@ def handle_input(key):
     if key in ("enter", "x") and game.note_bg.enabled and not game.cleared and game.state == "play":
         game.hide_note()
         return
-    if key == "v" and game.state == "play" and not game.cleared and not game.fight:
+    if key in ("v", "f5") and game.state == "play" and not game.cleared and not game.fight:
         save_setting("third_person", game.view3p.toggle())
         return
     if game.versus and game.state == "play" and not game.cleared and game.versus.input(key):

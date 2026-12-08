@@ -19,16 +19,22 @@ MARGIN = 0.25     # 碰到牆時離牆多遠
 class ThirdPerson:
     def __init__(self, game):
         self.g = game
-        self.on = False
+        self.mode = 0          # 0 第一人稱、1 背後看前面、2 前面往回看自己（像 Minecraft 的 F5）
         self.body = None
         self.dist = BACK
         self.owner = None      # 身體是為哪一局做的（換局就重做）
 
+    @property
+    def on(self):
+        return self.mode > 0
+
     def toggle(self):
-        self.on = not self.on
+        """V／F5：第一人稱 → 背後 → 前面看自己（不用轉頭就看得到後面）→ 第一人稱。"""
+        self.mode = (self.mode + 1) % 3
         self.dist = 0.4
-        self.g.show_hint("第三人稱視角（V 切回）" if self.on else "第一人稱視角（V 切換）", 1.5)
-        return self.on
+        self.g.show_hint(["第一人稱（V 切換視角）", "第三人稱：從背後看（V 切換）",
+                          "第三人稱：從前面看自己，看得到後面（V 切換）"][self.mode], 1.8)
+        return self.mode
 
     # ---------- 自己的身體 ----------
     def make_body(self):
@@ -69,8 +75,10 @@ class ThirdPerson:
         if not active:
             if self.body is not None:
                 self.body.root.enabled = False
-            if mine and camera.position != Vec3(0, 0, 0) and not getattr(g, "shaking", False):
+            if mine and (camera.position != Vec3(0, 0, 0) or camera.rotation != Vec3(0, 0, 0)) \
+                    and not getattr(g, "shaking", False):
                 camera.position = Vec3(0, 0, 0)
+                camera.rotation = Vec3(0, 0, 0)
             return
         if self.owner is not g.versus or self.body is None:
             self.drop_body()
@@ -89,7 +97,7 @@ class ThirdPerson:
             b.stand()
         # 鏡頭：從頭往右後方拉，中間碰到東西就停在東西前面
         pivot = p.camera_pivot
-        want = Vec3(SIDE, UP, -BACK)
+        want = Vec3(SIDE, UP, -BACK) if self.mode == 1 else Vec3(0, UP + 0.15, BACK)
         start = pivot.world_position
         end = pivot.world_position + pivot.right * want.x + pivot.up * want.y + pivot.forward * want.z
         d = end - start
@@ -100,4 +108,5 @@ class ThirdPerson:
         # 往前縮要馬上（不然會穿牆一下），往後退慢慢來
         self.dist = k if k < self.dist else self.dist + (k - self.dist) * min(1, time.dt * 4)
         camera.position = want * self.dist
+        camera.rotation = (12 if self.mode == 2 else 0, 180 if self.mode == 2 else 0, 0)   # 前面那台轉過來看著自己、稍微往下
         b.root.visible = self.dist > 0.25      # 鏡頭擠到頭裡面就不畫自己
