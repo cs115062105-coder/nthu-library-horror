@@ -27,7 +27,8 @@ class ThirdPerson:
     def toggle(self):
         self.on = not self.on
         self.dist = 0.4
-        self.g.show_hint("第三人稱視角（V 切回）" if self.on else "第一人稱視角（V 切換）", 1.5)
+        self.g.show_hint("第三人稱視角（V 切回）　按住滑鼠右鍵＋移動滑鼠：看後面" if self.on
+                    else "第一人稱視角（V 切換）　按住滑鼠右鍵＋移動滑鼠：看後面", 1.5)
         return self.on
 
     # ---------- 自己的身體 ----------
