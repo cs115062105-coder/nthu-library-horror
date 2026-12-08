@@ -147,6 +147,20 @@ class Dialog:
         self.result = 0.8
         self.draw_panel()
 
+    def reset(self):
+        """回合被打斷（被抓、斷線、回大廳）：直接收掉對話框和答題卡，不跑任何答題結果。"""
+        self.root.enabled = False
+        self.panel.enabled = False
+        for e in self.box:
+            e.enabled = True
+        self.asking = False
+        self.picked = -1
+        self.result = 0.0
+        self.cb = {}
+        self.quiz = None
+        if self.player is not None:
+            self.player.look_locked = False
+
     def close(self, which):
         self.root.enabled = False
         if self.panel.enabled:
