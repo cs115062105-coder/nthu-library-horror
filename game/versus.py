@@ -2160,7 +2160,7 @@ class Versus:
         self.cover.enabled = self.cover_text.enabled = False
         self.book_screen.enabled = False
         self.doing = None
-        g.dialog.root.enabled = False
+        g.dialog.reset()
         self.task_bg.enabled = self.task_bar.enabled = self.task_text.enabled = False
         g.bang.enabled = False
         self.skill_text.enabled = self.skill_bg.enabled = False
@@ -2296,6 +2296,7 @@ class Versus:
         if self.cctv is not None:
             self.close_cctv()
         g = self.g
+        g.dialog.reset()
         if self.avatar and self.avatar is not g.librarian:
             fastops.bulk_destroy(fastops._descendants(self.avatar.root) + [self.avatar.root])
         self.avatar = None
