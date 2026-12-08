@@ -19,7 +19,7 @@ MARGIN = 0.25     # 碰到牆時離牆多遠
 class ThirdPerson:
     def __init__(self, game):
         self.g = game
-        self.mode = 0          # 0 第一人稱、1 背後看前面、2 前面往回看自己（像 Minecraft 的 F5）
+        self.mode = 0          # 0 第一人稱、2 前面往回看自己（使用者：背後看的那種不要，只留這兩種）
         self.body = None
         self.dist = BACK
         self.owner = None      # 身體是為哪一局做的（換局就重做）
@@ -29,11 +29,10 @@ class ThirdPerson:
         return self.mode > 0
 
     def toggle(self):
-        """V／F5：第一人稱 → 背後 → 前面看自己（不用轉頭就看得到後面）→ 第一人稱。"""
-        self.mode = (self.mode + 1) % 3
+        """V／F5：第一人稱 ↔ 從前面看自己（不用轉頭就看得到後面）。"""
+        self.mode = 0 if self.mode else 2
         self.dist = 0.4
-        self.g.show_hint(["第一人稱（V 切換視角）", "第三人稱：從背後看（V 切換）",
-                          "第三人稱：從前面看自己，看得到後面（V 切換）"][self.mode], 1.8)
+        self.g.show_hint("看後面：從前面看自己（V 切回）" if self.mode else "第一人稱（V 看後面）", 1.8)
         return self.mode
 
     # ---------- 自己的身體 ----------

@@ -82,8 +82,6 @@ def child_single():
         m.handle_input("v")                     # 第三人稱開、關一次
         _steps(app, 20)
         assert g.view3p.on and g.view3p.body is not None, "第三人稱沒有開"
-        m.handle_input("v")
-        _steps(app, 20)
         assert g.view3p.mode == 2, "沒有切到前面看自己"
         m.handle_input("v")
         _steps(app, 5)
@@ -160,8 +158,6 @@ def child_duo(side):
     m.handle_input("v")                          # 雙人也能開第三人稱（身體要跟對方螢幕上的自己一樣）
     _steps(app, 20)
     assert g.view3p.body is not None, "雙人第三人稱沒有身體"
-    m.handle_input("v")
-    _steps(app, 10)
     m.handle_input("v")
     _steps(app, 5)
     if v.role == "roommate":

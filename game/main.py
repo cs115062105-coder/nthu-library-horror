@@ -288,7 +288,7 @@ class Game:
                                 scale=0.03, enabled=False)
         self.dialog = Dialog()        # 跟路人、櫃臺對話和答題
         self.view3p = ThirdPerson(self)   # V：第三人稱
-        self.view3p.mode = int(load_setting("third_person", 0)) % 3
+        self.view3p.mode = 2 if int(load_setting("third_person", 0)) else 0
         Entity(update=self.view3p.update)
         self.dialog.font_path = self.font_path
         self.dialog.player = self.player
