@@ -173,3 +173,94 @@ void main() {
     color.rgb = mix(color.rgb, fog_color.rgb, t * fog_color.a);
 }
 """, default_input={})
+
+
+# ---------- Mac：把所有 shader 翻成 OpenGL 2.1 看得懂的舊寫法 ----------
+# Mac 的 Panda3D 只開 OpenGL 2.1（GLSL 1.20），#version 130／140 的 shader 會編譯失敗，
+# 整個退回沒有光影、沒有霧的畫面（使用者：Mac 比 Windows 灰、平）。
+# 這裡在任何東西用到 shader 之前，把我們的和 Ursina 內建的 shader 都翻成 1.20 的寫法；內容完全一樣，Windows/Linux 不受影響。
+import os as _os
+import re as _re
+import sys as _sys
+
+OLD_GLSL = _sys.platform == "darwin" or _os.environ.get("TJ_GLSL120") == "1"
+
+
+def to_glsl120(src, fragment):
+    if not src:
+        return src
+    src = _re.sub(r"#version\s+1[3-9]0\b", "#version 120", src)
+    if fragment:
+        src = _re.sub(r"^\s*in\s+", "varying ", src, flags=_re.M)
+        m = _re.search(r"^\s*out\s+vec4\s+(\w+)\s*;\s*\n", src, flags=_re.M)
+        if m:
+            src = src.replace(m.group(0), "")
+            src = _re.sub(r"\b%s\b" % m.group(1), "gl_FragColor", src)
+        src = _re.sub(r"\btexture\s*\(", "texture2D(", src)
+    else:
+        src = _re.sub(r"^\s*in\s+", "attribute ", src, flags=_re.M)
+        src = _re.sub(r"^\s*out\s+", "varying ", src, flags=_re.M)
+    return src.lstrip("\n")
+
+
+def downgrade_all():
+    from ursina.shader import imported_shaders
+    from ursina.shaders import unlit_shader
+    for sh in set(list(imported_shaders.values()) + [lit_shader, person_shader, _unlit, unlit_shader]):
+        if getattr(sh, "language", None) != Shader.GLSL or getattr(sh, "_tj120", False):
+            continue
+        object.__setattr__(sh, "vertex", to_glsl120(sh.vertex, False))
+        object.__setattr__(sh, "fragment", to_glsl120(sh.fragment, True))
+        object.__setattr__(sh, "_tj120", True)
+        if getattr(sh, "compiled", False):
+            sh.compile()
+
+
+def _patch_compile():
+    """之後才建立的 shader（其他檔案、Ursina 內建的）也一樣：編譯前先翻成 1.20。"""
+    original = Shader.compile
+
+    def compile(self, *a, **kw):
+        if self.language == Shader.GLSL and not getattr(self, "_tj120", False):
+            object.__setattr__(self, "vertex", to_glsl120(self.vertex, False))
+            object.__setattr__(self, "fragment", to_glsl120(self.fragment, True))
+            object.__setattr__(self, "_tj120", True)
+        return original(self, *a, **kw)
+    Shader.compile = compile
+
+
+def refresh_nodes():
+    """在翻譯之前就已經套上舊 shader 的東西（Ursina 一啟動就建的 scene、camera……）重新套一次。"""
+    if not OLD_GLSL:
+        return
+    downgrade_all()
+    from ursina import camera, scene
+    from panda3d.core import NodePath
+    from ursina.shader import Shader as _S
+    import gc
+    shaders = [o for o in gc.get_objects() if isinstance(o, _S) and getattr(o, "_tj120", False)]
+    by_vertex = {}
+    for sh in shaders:
+        if not sh.compiled:
+            sh.compile()
+        by_vertex[sh.name] = sh
+    for root in (scene, camera.ui, camera):
+        for np in [root] + list(NodePath.find_all_matches(root, "**")):
+            cur = np.get_shader()
+            if cur is None:
+                continue
+            try:
+                text = cur.get_text(cur.ST_vertex)
+            except Exception:
+                continue
+            if "#version 120" in text:
+                continue
+            for sh in shaders:
+                if to_glsl120(text, False).strip() == (sh.vertex or "").strip():
+                    np.set_shader(sh._shader, np.get_shader_priority() if hasattr(np, "get_shader_priority") else 0)
+                    break
+
+
+if OLD_GLSL:
+    downgrade_all()
+    _patch_compile()
