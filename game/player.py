@@ -62,7 +62,6 @@ class Player(FirstPersonController):
         self.skip = 2
         self.stuck_time = 0.0
         self.unstick = None      # 卡在東西裡面時要回到的位置（由遊戲設定）
-        self.free_yaw = 0.0       # 按住右鍵時鏡頭相對身體轉了幾度
         self.look_locked = False  # 答題時 True：滑鼠是游標，不轉視角
         self.people = None       # 回傳附近的人（路人、館員……）位置的函式，撞到會停（由遊戲設定）
         self.ray = Ray()
@@ -137,16 +136,7 @@ class Player(FirstPersonController):
         else:
             dx, dy = self.mouse_delta()
         k = DEG_PER_PIXEL * SENS * self.mouse_sensitivity[0] / 40
-        # 使用者（12/8）：不用轉頭就能看後面 → 按住滑鼠右鍵：滑鼠只轉鏡頭（繞著頭），人照原方向走；放開鏡頭轉回前面
-        if held_keys["right mouse"] and not self.look_locked:
-            self.free_yaw += dx * k
-        else:
-            self.rotation_y += dx * k
-            self.free_yaw *= max(0.0, 1 - time.dt * 10)
-            if abs(self.free_yaw) < 0.3:
-                self.free_yaw = 0.0
-        self.free_yaw = (self.free_yaw + 180) % 360 - 180
-        self.camera_pivot.rotation_y = self.free_yaw
+        self.rotation_y += dx * k
         self.camera_pivot.rotation_x = clamp(self.camera_pivot.rotation_x + dy * k, -85, 85)
 
         self.direction = Vec3(self.forward * (held_keys["w"] - held_keys["s"])
