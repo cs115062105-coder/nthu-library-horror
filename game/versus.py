@@ -67,7 +67,7 @@ CHARS = {
                             "室友走進 3.5 公尺：你收到通報、他的輪廓穿牆亮 3 秒、他變慢 2.5 秒。", 0)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。", 60),
                  "faker": ("騙子學弟", "栽贓", "先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會變成別的樓層（最多存一次）。", 60),
-                 "nerd": ("書呆子", "學霸模式", "全場翻書最快：平常翻書櫃 3 秒（別人 4 秒），答錯不用重翻、直接換一題；拿到考古題時，抓人的晚 4 秒才收到通報。按 Q 學霸模式：下一份只要 2 秒，題目剩 2 選 1。", 40),
+                 "nerd": ("書呆子", "學霸模式", "最會裝路人：坐著時埋頭苦讀，頭不會跟著你的視線轉，看起來跟路人一模一樣。翻書櫃 3 秒（別人 4 秒），答錯直接換一題；拿到考古題時，抓人的晚 4 秒才收到通報。按 Q 學霸模式：下一份只要 2 秒，題目剩 2 選 1。", 30),
                  "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60),
                  # 使用者（12/3）：不用走樓梯就能上下樓，防抓人的守樓梯口
                  # 使用者（12/3）：影分身——被追的時候讓鬼猜錯人；抓到分身不算抓錯，只會愣住
@@ -1859,9 +1859,17 @@ class Versus:
                 a.sit()
             a.root.position = spot[0]
             a.root.rotation_y = spot[2]
-            look = (s["y"] - spot[2] + 180) % 360 - 180      # 坐著時頭跟著真人的視線轉：這就是破綻
-            a.head.rotation = (max(-20, min(35, s["p"] + 10)), max(-70, min(70, look)), 0)
-            a.torso.rotation_x = 15 if s["p"] > 5 else 3
+            if self.their_char == "nerd" and hasattr(a, "update_glance"):
+                # 書呆子被動（使用者 12/9：還要再強）：坐著埋頭苦讀，頭不跟著真人視線轉，跟路人讀者一模一樣
+                a.t += time.dt
+                a.update_glance()
+                lift = min(1.0, abs(a.look_yaw) / 30)
+                a.torso.rotation_x = 15 - 9 * lift
+                a.head.rotation = (22 - 24 * lift + math.sin(a.t * 1.3) * 1.5, a.look_yaw * 0.65, 0)
+            else:
+                look = (s["y"] - spot[2] + 180) % 360 - 180      # 坐著時頭跟著真人的視線轉：這就是破綻
+                a.head.rotation = (max(-20, min(35, s["p"] + 10)), max(-70, min(70, look)), 0)
+                a.torso.rotation_x = 15 if s["p"] > 5 else 3
         else:
             target = Vec3(s["x"], 0, s["z"])
             d = target - a.root.position
