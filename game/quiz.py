@@ -4,6 +4,9 @@
 """
 import random
 
+NAMES = {"rule": "圖書館規則", "nthu": "清大常識", "riddle": "謎語", "calc": "微積分", "linalg": "線性代數",
+         "physics": "普通物理", "discrete": "離散數學", "prog": "程式設計"}
+
 BANK = {
     # 使用者：每類加到 10 題左右，題目要 5–10 秒答得完（答題時人停在原地，抓人的還在找你）
     "rule": [   # 館規（1F 櫃臺）

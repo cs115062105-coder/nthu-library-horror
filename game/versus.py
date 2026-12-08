@@ -698,7 +698,7 @@ class Versus:
         # 使用者：A+C → 找到考古題之後還要答對上面的一題；答錯就看不懂，塞回去後換到別格
         self.g.play("page")
         self.g.dialog.talk([("旁白", f"找到{t['label']}了！上面寫著一題：")],
-                           quiz=self.quiz_for(t["floor"]),
+                           quiz=self.quiz_for(t["floor"]), title=f"{t['floor']} {t['label']}",
                            on_right=lambda: self.complete_task(k), on_wrong=lambda: self.wrong_answer(k, j))
 
     def quiz_for(self, floor):

@@ -35,7 +35,7 @@ from crowd import BAGS, HATS, JACKETS, Crowd, dress_outfit, random_outfit
 from dialog import Dialog
 from intro import Intro
 from cutscene import Cutscene
-from quiz import LOCKER_RIDDLES, pick as pick_quiz
+from quiz import LOCKER_RIDDLES, NAMES as QUIZ_NAMES, pick as pick_quiz
 from minimap import Minimap, arrow_texture, bang_texture, close_texture, triangle
 from npc import Hunter, Librarian, Roommate, to_cell
 from player import Player
@@ -286,6 +286,8 @@ class Game:
         self.goal_bang = Entity(parent=self.ui_left, model="quad", texture=bang_texture(), position=(0.022, 0.413),
                                 scale=0.03, enabled=False)
         self.dialog = Dialog()        # 跟路人、櫃臺對話和答題
+        self.dialog.font_path = self.font_path
+        self.dialog.player = self.player
         self.crowd = Crowd(self)      # 每層樓的路人
         self.hunter = Hunter(self)    # 第二階段在 5F、6F 巡邏的室友
         self.outfit = ("紅色", "黑色棒球帽", "紅色")   # 室友今天的穿著，每局重抽
@@ -546,7 +548,8 @@ class Game:
             def wrong():
                 self.mistake()
                 self.dialog.talk([(n.who, "哈哈，答錯了。再想想，想好再來找我。")])
-            self.dialog.talk([(n.who, line) for line in intro], quiz=pick_quiz(kind), on_right=right, on_wrong=wrong)
+            self.dialog.talk([(n.who, line) for line in intro], quiz=pick_quiz(kind), on_right=right, on_wrong=wrong,
+                             title=QUIZ_NAMES.get(kind))
 
         if floor == "1F" and not phase2:
             out.append(dict(who="學生", anchor=self.anchor("locker", self.locker_no), label="跟同學說話",
@@ -668,7 +671,7 @@ class Game:
             self.mistake()
             self.noise = 1.0
             self.show_hint("算錯了！你翻書翻得太用力，整層都聽到了。（再讀一次）", 3)
-        self.dialog.talk([("旁白", f"《{BOOKS[name][0]}》的習題：")], quiz=pick_quiz(kind),
+        self.dialog.talk([("旁白", f"《{BOOKS[name][0]}》的習題：")], quiz=pick_quiz(kind), title=QUIZ_NAMES.get(kind),
                          on_right=right, on_wrong=wrong)
 
     def grab_wrong(self, npc):
@@ -1491,7 +1494,7 @@ class Game:
                               ("櫃臺館員", "逾期三天喔。好，已經還了。還有什麼事嗎？"),
                               ("你", "那個……可以幫我查我室友今天預約了什麼書嗎？我要找他。"),
                               ("櫃臺館員", "查別人的預約？不行喔……除非你先答對這題館規，證明你是好讀者。")],
-                             quiz=pick_quiz("rule"), on_right=right, on_wrong=wrong)
+                             quiz=pick_quiz("rule"), on_right=right, on_wrong=wrong, title=QUIZ_NAMES["rule"])
         elif kind == "exam_book":
             self.take_book(thing)
         elif kind == "locker":
