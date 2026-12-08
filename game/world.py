@@ -17,7 +17,7 @@ from ursina.models.procedural.cylinder import Cylinder
 import body
 import fastops
 import nav
-from shading import person_shader
+from shading import lit_shader, person_shader
 import textures as tx
 
 PHOTOS = Path(__file__).parent / "photos"     # 從組員拍的影片截下來的材質
@@ -939,6 +939,8 @@ class World:
         self.t["stripes6"] = t(tx.stripes((160, 158, 152), (72, 70, 70), 23))
         self.t["leaf"] = t(tx.leaf())
         self.t["mags"] = [t(tx.magazines(i)) for i in range(4)]
+        self.t["covers"] = [t(tx.mag_covers(i)) for i in range(6)]
+        self.t["stacks"] = [t(tx.mag_stacks(i)) for i in range(4)]
         self.t["screens"] = [t(tx.screen_hd(self.font_path, i)) for i in range(4)]
         self.t["keyboard"] = t(tx.keyboard())
         self.t["posters"] = [t(tx.library_poster(self.font_path, i)) for i in range(len(tx.LIB_POSTERS))]
@@ -1293,21 +1295,16 @@ class World:
                     Entity(model="cube", position=mid + Vec3(0, WALL_H - 0.08, 0), rotation_y=rot,
                            scale=(0.14, 0.16, d.length() + 0.02), color=color.rgb32(36, 30, 26))
                     continue
-                if spec["kind"] == "glow":   # 2F 校史展示區：發光的弧形燈箱牆，外面一片片印著校史，片跟片之間有細縫
-                    Entity(model="cube", position=mid + Vec3(0, h / 2, 0), rotation_y=rot, scale=(0.25, h, d.length() + 0.08),
-                           collider="box", color=color.rgb32(232, 232, 228))
-                    if "panels" not in self.t:
-                        self.t["panels"] = [Texture(tx.history_panel(i), filtering="mipmap") for i in range(6)]
-                    out = Vec3(d.z, 0, -d.x).normalized()
+                if spec["kind"] == "glow":   # 2F 校史展示區：會發光的白色大理石紋弧牆（影片 7_003～7_008），上面一圈白色天花收邊
+                    if "marble" not in self.t:
+                        self.t["marble"] = Texture(tx.marble(), filtering="mipmap")
                     k = getattr(self, "glow_k", 0); self.glow_k = k + 1
-                    for sgn in (1, -1):
-                        o = out * sgn
-                        Entity(model="quad", position=mid + o * 0.13 + Vec3(0, h * 0.47, 0),
-                               rotation_y=math.degrees(math.atan2(-o.x, -o.z)), scale=(d.length() - 0.03, h * 0.8),
-                               texture=self.t["panels"][(k * 5 + (sgn > 0)) % 6], color=color.rgb(1.15, 1.15, 1.12))
-                    for y in (0.05, h - 0.06):    # 上下一圈灰色收邊
-                        Entity(model="cube", position=mid + Vec3(0, y, 0), rotation_y=rot, scale=(0.3, 0.1, d.length() + 0.08),
-                               color=color.rgb32(150, 152, 156))
+                    seg = Entity(model="cube", position=mid + Vec3(0, h / 2, 0), rotation_y=rot, scale=(0.25, h, d.length() + 0.08),
+                                 collider="box", texture=self.t["marble"], color=color.rgb(1.08, 1.08, 1.08))
+                    seg.texture_scale = (d.length() / 4, h / 4)
+                    seg.texture_offset = (k * d.length() / 4, 0)
+                    Entity(model="cube", position=mid + Vec3(0, WALL_H - 0.25, 0), rotation_y=rot, scale=(0.6, 0.5, d.length() + 0.1),
+                           color=color.rgb32(244, 244, 242))
                     continue
                 seg = Entity(model="cube", position=mid + Vec3(0, h / 2, 0), rotation_y=rot,
                              scale=(0.2 if glass else 0.3, h, d.length() + 0.08), collider="box",
@@ -1464,13 +1461,34 @@ class World:
         self.collider(p + Vec3(0, 0.5, 0), (CELL, 1.0, 1.5), occludes=False)
 
     def magazine_wall(self, c, r, p):
-        """期刊區：靠牆的一整面長木櫃，斜板上立著一本本雜誌。"""
+        """期刊區靠牆的長木櫃（影片 5_012～5_027）：淺木色直立隔板、淺灰白背板，最上層斜板立著一本本雜誌封面，
+        下面四層平放一疊疊過期期刊。"""
         face = next((s for s in self.open_sides(c, r) if self.char(c + int(s.x), r - int(s.z)) not in BLOCKED), Vec3(0, 0, -1))
-        back = p - face * (CELL * 0.3)
-        self.box(back + Vec3(0, 1.1, 0), (CELL, 2.2, 0.8) if face.z else (0.8, 2.2, CELL), col=color.rgb32(196, 160, 112))
-        self.quad(back + face * 0.41 + Vec3(0, 1.1, 0), (CELL * 0.98, 2.1), self.t["mags"][(c + r) % 4],
-                  rot=(0, facing_y(face), 0))
-        self.collider(back + Vec3(0, 1.1, 0), (CELL, 2.2, 0.8) if face.z else (0.8, 2.2, CELL))
+        along = Vec3(face.z, 0, face.x)
+        fy = facing_y(face)
+        D, H = 0.48, 2.3
+        back = p - face * (CELL / 2 - 0.04)
+        mid = back + face * (D / 2)
+        wood, white = color.rgb32(226, 204, 164), color.rgb32(236, 238, 238)
+        sz = lambda a, y, f: (a, y, f) if face.z else (f, y, a)
+        self.box(back + face * 0.02 + Vec3(0, H / 2, 0), sz(CELL, H, 0.04), col=white)                    # 背板
+        for k in (-0.5, 0, 0.5):                                                                         # 直立木隔板
+            if k == -0.5 and self.char(c - int(along.x), r + int(along.z)) == "m":
+                continue
+            self.box(mid + along * (k * CELL) + Vec3(0, H / 2, 0), sz(0.04, H, D), col=wood)
+        self.box(mid + Vec3(0, H + 0.02, 0), sz(CELL, 0.04, D + 0.02), col=wood)                        # 頂板
+        self.box(mid + Vec3(0, 0.05, 0), sz(CELL, 0.1, D), col=wood)                                     # 踢腳
+        for k, y in enumerate((0.1, 0.48, 0.86, 1.24)):                                                  # 下面四層：平放的期刊
+            self.box(mid + Vec3(0, y, 0), sz(CELL, 0.025, D), col=wood if k == 0 else white)
+            self.quad(mid + face * (D / 2 - 0.06) + Vec3(0, y + 0.13, 0), (CELL * 0.96, 0.24),
+                      self.t["stacks"][(c * 3 + r + k) % 4], rot=(0, fy, 0))
+        self.box(mid + Vec3(0, 1.62, 0), sz(CELL, 0.03, D), col=wood)                                    # 斜板下面那層
+        for half in (-0.25, 0.25):                                                                       # 最上層：斜斜的雜誌封面
+            q = self.quad(mid + along * (half * CELL) + face * 0.05 + Vec3(0, 1.92, 0), (CELL * 0.47, 0.5),
+                          self.t["covers"][(c * 5 + r * 3 + int(half * 4)) % 6], rot=(0, fy, 0))
+            q.look_at(q.world_position - face * 1.0 - Vec3(0, 0.27, 0))     # quad 正面是 -z：朝外、微微朝上
+        self.box(mid + face * (D / 2 - 0.02) + Vec3(0, 1.68, 0), sz(CELL, 0.05, 0.03), col=wood)          # 擋雜誌的木條
+        self.collider(mid + Vec3(0, H / 2, 0), sz(CELL, H, D))
 
     def window_desk(self, c, r, p):
         """窗邊閱覽桌：面窗的長桌，前面一道白色隔板，兩邊側板，桌上一條燈；椅子在背窗那一邊，坐的人面向窗戶。"""
@@ -1586,35 +1604,58 @@ class World:
             self.collider(p + Vec3(0, 0.6, 0), (1.6, 1.2, 1.6), occludes=False)
             block(c, r)
 
+    _lounge_cache = {}
+
+    @classmethod
+    def lounge_mesh(cls, kind, col):
+        """2F 期刊區的單人椅（影片 5_001、5_019）。kind="facet"：有稜有角的扶手翼背椅；"tub"：圓圓的桶椅。
+        兩種都坐在一支鍍鉻旋轉柱、四爪腳上。椅背在 +z，坐的人面向 -z。"""
+        key = (kind, col)
+        if key not in cls._lounge_cache:
+            sh = body.Shape()
+            dark = tuple(int(v * 0.82) for v in col)
+            chrome = (196, 200, 206)
+            if kind == "facet":     # 影片 5_001：像一顆切面的寶石，八角形斷面，扶手從後往前斜斜往下
+                def cut(x, y, z):
+                    if z < 0.05 and y > 0.3:
+                        y = 0.3 + (y - 0.3) * (1 - 0.55 * min(1.0, (0.05 - z) / 0.4))
+                    return x, y, z
+                sh.loft([(0.2, 0.0, 0.0), (0.21, 0.3, 0.28), (0.38, 0.4, 0.36), (0.6, 0.42, 0.37), (0.92, 0.41, 0.35),
+                         (0.95, 0.35, 0.29), (0.9, 0.31, 0.25), (0.55, 0.3, 0.24)], col, seg=8, deform=cut)
+                sh.loft([(0.4, 0.0, 0.0), (0.4, 0.29, 0.25), (0.5, 0.29, 0.25), (0.5, 0.0, 0.0)], col, seg=8, at=(0, 0, -0.03))  # 坐墊
+            else:
+                def cut(x, y, z):     # 前面低、後面高：桶椅前面那一圈往下削
+                    if z < 0 and y > 0.32:
+                        y = 0.32 + (y - 0.32) * (1 - 0.62 * min(1.0, -z / 0.34))
+                    return x, y, z
+                sh.loft([(0.26, 0.0, 0.0), (0.27, 0.3, 0.28), (0.4, 0.36, 0.34), (0.62, 0.38, 0.36), (0.8, 0.37, 0.35),
+                         (0.83, 0.33, 0.31), (0.8, 0.3, 0.28), (0.6, 0.29, 0.27)], col, seg=20, deform=cut)
+                sh.ellipsoid((0, 0.46, -0.02), (0.29, 0.07, 0.27), tuple(min(255, int(v * 1.05)) for v in col), seg=16, rings=6)
+            sh.box((0, 0.16, 0), (0.06, 0.22, 0.06), chrome)                                       # 旋轉柱
+            for k in range(4):                                                                      # 四爪腳
+                a = math.radians(45 + 90 * k)
+                sh.box((math.sin(a) * 0.17, 0.035, math.cos(a) * 0.17), (0.05, 0.03, 0.36), chrome, rot=(0, 45 + 90 * k, 0))
+            cls._lounge_cache[key] = sh
+        return cls._lounge_cache[key].mesh()
+
     def tub_chairs(self, p):
-        """期刊區的白色桶狀單人椅，兩張對坐，中間一張鍍鉻小圓桌。2F 照影片換成白色／黃色的多角形扶手椅。"""
-        green = None
-        if self.spec.get("facet_chairs") and self.rng.random() < 0.35:     # 影片裡也有幾組綠色的桶椅
-            green = color.rgb32(96, 150, 92)
-        if self.spec.get("facet_chairs") and green is None:
-            for side in (1, -1):
-                col = color.rgb32(*self.rng.choice([(244, 244, 242), (240, 200, 40), (236, 128, 40)]))
-                ch = Entity(parent=self.group(None), position=p + Vec3(side * 0.62, 0, 0), rotation_y=90 * side + self.rng.uniform(-20, 20))
-                Entity(parent=ch, model="cube", position=(0, 0.36, 0), scale=(0.8, 0.22, 0.72), color=col)
-                back = Entity(parent=ch, model="cube", position=(0, 0.68, 0.3), scale=(0.84, 0.5, 0.16), color=col)
-                back.rotation_x = -12
-                for x in (-0.42, 0.42):
-                    arm = Entity(parent=ch, model="cube", position=(x, 0.52, 0.05), scale=(0.12, 0.3, 0.7), color=col)
-                    arm.rotation_z = 12 if x < 0 else -12
-                Entity(parent=ch, model="cube", position=(0, 0.12, 0), scale=(0.05, 0.24, 0.05), color=color.rgb32(190, 192, 196))
-            Entity(parent=self.group(None), model=fastops.cylinder(resolution=14, radius=0.3, height=0.03), position=p + Vec3(0, 0.55, 0),
-                   color=color.rgb32(246, 246, 246))
-            self.box(p + Vec3(0, 0.27, 0), (0.05, 0.55, 0.05), col=color.rgb32(246, 246, 246))
-            self.collider(p + Vec3(0, 0.4, 0), (CELL * 0.9, 0.8, 1.0), occludes=False)
-            return
+        """期刊區的單人椅兩張對坐，中間一張白色小圓桌。2F 照影片：黃色／白色的多角形扶手椅，幾組萊姆綠桶椅。"""
+        kind, cols = "tub", [(242, 242, 242)]
+        if self.spec.get("facet_chairs"):
+            if self.rng.random() < 0.35:
+                cols = [(170, 204, 110)]                     # 影片 5_019：萊姆綠的桶椅
+            else:
+                kind, cols = "facet", [(240, 206, 40), (240, 206, 40), (244, 244, 242)]
         for side in (1, -1):
-            ch = Entity(parent=self.group(None), position=p + Vec3(side * 0.6, 0, 0), rotation_y=90 * side + self.rng.uniform(-15, 15))
-            Entity(parent=ch, model=fastops.cylinder(resolution=12, radius=0.38, height=0.42), color=green or color.rgb32(242, 242, 242))
-            Entity(parent=ch, model="cube", position=(0, 0.6, 0.25), scale=(0.72, 0.36, 0.2), color=green or color.rgb32(242, 242, 242))
-            Entity(parent=ch, model="cube", position=(0, 0.44, 0), scale=(0.6, 0.06, 0.55), color=color.rgb32(210, 210, 212))
-        Entity(parent=self.group(None), model=fastops.cylinder(resolution=12, radius=0.25, height=0.03), position=p + Vec3(0, 0.5, 0),
-               color=color.rgb32(200, 202, 206))
-        self.box(p + Vec3(0, 0.25, 0), (0.04, 0.5, 0.04), col=color.rgb32(200, 202, 206))
+            col = self.rng.choice(cols)
+            e = self.soft_entity(self.lounge_mesh(kind, col), p + Vec3(side * 0.62, 0, 0), 90 * side + self.rng.uniform(-20, 20))
+            if kind == "facet":
+                e.shader = lit_shader      # 平面法線：看得出一面一面的切面
+        Entity(parent=self.group(None), model=fastops.cylinder(resolution=20, radius=0.3, height=0.03), position=p + Vec3(0, 0.55, 0),
+               color=color.rgb32(246, 246, 246))
+        self.box(p + Vec3(0, 0.27, 0), (0.05, 0.55, 0.05), col=color.rgb32(246, 246, 246))
+        Entity(parent=self.group(None), model=fastops.cylinder(resolution=20, radius=0.2, height=0.02), position=p,
+               color=color.rgb32(236, 236, 236))
         self.collider(p + Vec3(0, 0.4, 0), (CELL * 0.9, 0.8, 1.0), occludes=False)
 
     def slat_ceiling(self, c, r):
@@ -1701,6 +1742,7 @@ class World:
                          col=color.rgb32(240, 240, 238) if white else color.rgb32(90, 96, 100))
                 if self.spec.get("end_style") == "board":   # 2F 學位論文：側面一大塊紅色牌子，白字印區號
                     face = p + end * (CELL / 2 + 0.035)
+                    self.box(face + Vec3(0, 0.07, 0), (0.02, 0.1, 0.64), col=color.rgb32(196, 36, 40))     # 底下一條紅色踢腳（影片 6_008）
                     self.box(face + Vec3(0, H - 0.75, 0), (0.02, 0.9 if not low else 0.75, 0.62), col=color.rgb32(196, 36, 40))
                     code = f"{'TR'[run % 2]}{(run * 37 + c) % 400 + 1:03d}"
                     if r < 26:     # 北邊現期期刊區的架子：紅牌印 2001、2002…（影片裡的樣子）
@@ -2173,7 +2215,7 @@ class World:
     def orange_desks(self, spots):
         """3F 搖搖椅旁（IMG_1322）：淺木色圓弧桌、中間一片霧面隔板，兩邊是橘／駝色天鵝椅（十字星腳）。"""
         import body
-        from shading import person_shader
+        from shading import lit_shader, person_shader
         sh = body.Shape()
         wood, wood2, chrome = (226, 196, 150), (200, 166, 118), (190, 192, 198)
         tones = [(226, 108, 36), (204, 148, 88)]
@@ -2232,7 +2274,7 @@ class World:
     def lake_mural(self, c0, c1, row):
         """2F 電梯旁的拍照牆：一整面成功湖水墨照片，前面一段木地板和木頭拱橋欄杆（影片 0:10–0:13）。"""
         import body
-        from shading import person_shader
+        from shading import lit_shader, person_shader
         x0, x1 = (c0 - 0.5) * CELL, (c1 + 0.5) * CELL
         zf = -row * CELL - CELL / 2 - 0.03          # 牆的南面
         tex = Texture(Image.open(PHOTOS / "lake_mural.png"), filtering="bilinear")
@@ -2260,7 +2302,7 @@ class World:
     def olive_chairs(self, spots):
         """3F 東窗邊：橄欖綠的圓桶單人沙發（影片 3:03、3:22）。"""
         import body
-        from shading import person_shader
+        from shading import lit_shader, person_shader
         sh = body.Shape()
         olive, olive2 = (150, 160, 70), (170, 178, 88)
         for c, r in spots:
@@ -2302,7 +2344,7 @@ class World:
     def lounge6(self, bench, tables, chairs, sofa=None):
         """6F 樓梯口的休息區：圓滑的酒紅色單人椅（十字星腳）、白色小圓几、紅底白靠背圓沙發。"""
         import body
-        from shading import person_shader
+        from shading import lit_shader, person_shader
         sh = body.Shape()
         red, red2 = (122, 28, 36), (140, 36, 44)
         chrome = (196, 198, 204)
@@ -2547,8 +2589,12 @@ class World:
         mags = self.floor != "1F"      # 2F 以上是期刊架：兩面斜板上立著一本本雜誌（影片裡是白色的架子）
         for side in (1, -1):
             if mags:
-                self.quad(p + Vec3(0, 0.78, side * 0.255), (CELL * 0.86, 0.9), self.t["mags"][(c + r + side) % 4],
+                self.quad(p + Vec3(0, 0.92, side * 0.255), (CELL * 0.86, 0.46), self.t["covers"][(c * 3 + r + side) % 6],
                           rot=(0, 0 if side < 0 else 180, 0))
+                for y in (0.2, 0.5):      # 下面兩層平放的期刊
+                    self.quad(p + Vec3(0, y, side * 0.255), (CELL * 0.86, 0.22), self.t["stacks"][(c + r * 3 + side + int(y * 10)) % 4],
+                              rot=(0, 0 if side < 0 else 180, 0))
+                    self.box(p + Vec3(0, y - 0.12, side * 0.27), (CELL * 0.88, 0.02, 0.04), col=color.rgb32(246, 246, 244))
                 continue
             for i in range(4):
                 self.box(p + Vec3(-0.65 + i * 0.43, 1.0, side * 0.27), (0.36, 0.45, 0.02), col=color.rgb32(215, 210, 195))
@@ -2620,6 +2666,8 @@ class World:
         """還書車：灰色鐵架，兩層斜斜的書槽，四個輪子，上面堆著待上架的書。"""
         cart = Entity(parent=self.group(None), position=p, rotation_y=rot)
         steel, dark = color.rgb32(176, 180, 186), color.rgb32(70, 60, 58)
+        if self.spec.get("end_style") == "board":     # 2F 影片裡的還書車是白色的
+            steel, dark = color.rgb32(242, 242, 240), color.rgb32(236, 236, 234)
         for x in (-0.42, 0.42):
             self.box((x, 0.5, 0), (0.03, 0.9, 0.45), col=dark, parent=cart)          # 側板（深咖啡）
             for z in (-0.18, 0.18):
@@ -2913,7 +2961,7 @@ class World:
         """3F 的白色亮面波浪搖椅（使用者新影片 IMG_1322）：一整片彎成迴圈的板子，
         底下是貼地的弧形搖腳，前緣往上捲成座面，再往後升成高高的椅背；兩側是空的。尾端有兩張黑色的。"""
         import body
-        from shading import person_shader
+        from shading import lit_shader, person_shader
 
         def build():
             pts = [(-0.30, 0.05), (-0.05, 0.02), (0.22, 0.03), (0.40, 0.10), (0.46, 0.24), (0.40, 0.36),

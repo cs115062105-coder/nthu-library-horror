@@ -533,32 +533,38 @@ def timeline(seed):
     return _noise(img, 3, rng)
 
 
-def history_panel(seed):
-    """2F 校史區發光弧牆的一片燈箱：白底，上面一個大年份色塊、一張老照片、幾段字，下面一條細色帶。"""
-    rng = random.Random(900 + seed)
-    w, h = 96, 256
-    img = Image.new("RGB", (w, h), (250, 250, 246))
-    d = ImageDraw.Draw(img)
-    accent = [(120, 40, 60), (40, 70, 110), (150, 110, 40)][seed % 3]
-    d.rectangle([8, 28, 40, 40], fill=accent)                                   # 年份
-    d.line([(8, 46), (80, 46)], fill=accent, width=1)
-    y = 54
-    if seed % 2 == 0:                                                           # 老照片（褐色）
-        ph = rng.randint(40, 60)
-        d.rectangle([8, y, 88, y + ph], fill=(118, 104, 90))
-        for _ in range(6):
-            x0, y0 = rng.randint(10, 70), rng.randint(y + 4, y + ph - 14)
-            d.rectangle([x0, y0, x0 + rng.randint(6, 18), y0 + rng.randint(6, 12)], fill=rng.choice([(150, 136, 118), (84, 72, 62)]))
-        y += ph + 10
-    while y < h - 56:                                                           # 一段段字
-        for k in range(rng.randint(3, 6)):
-            d.line([(8, y + k * 5), (8 + rng.randint(50, 80), y + k * 5)], fill=(130, 130, 134))
-        y += 5 * 6 + 8
-    if seed % 2 == 1:                                                           # 小照片兩張
-        d.rectangle([8, h - 52, 44, h - 24], fill=(96, 96, 100)); d.rectangle([50, h - 52, 88, h - 24], fill=(140, 120, 100))
-    d.rectangle([0, h - 10, w, h - 6], fill=accent)
-    return _noise(img, 2, rng)
+def marble(seed=0, w=512, h=512):
+    """2F 校史區那道會發光的白色弧牆：白色大理石（影片 7_003～7_008）。淡淡的雲狀灰影，
+    加上幾條斜斜、會分岔的細灰紋（用隨機走的折線畫，再稍微糊一點）。"""
+    import numpy as np
+    from PIL import ImageFilter
+    rng = random.Random(1300 + seed)
+    cloud = _fnoise(rng, w, h, ((8, 0.6), (24, 0.4)))
+    base = (244 - cloud * 14).clip(0, 255)
+    layer = Image.new("L", (w, h), 0)
+    d = ImageDraw.Draw(layer)
 
+    def vein(x, y, ang, length, width, alpha, depth):
+        pts = [(x, y)]
+        for _ in range(length):
+            ang += rng.gauss(0, 0.22)
+            x += math.cos(ang) * 6
+            y += math.sin(ang) * 6
+            pts.append((x, y))
+            if depth < 2 and rng.random() < 0.04:       # 分岔
+                vein(x, y, ang + rng.choice([-1, 1]) * rng.uniform(0.5, 1.0), length // 3, max(1, width - 1), alpha * 0.7, depth + 1)
+        for dx in (-w, 0, w):                           # 左右接得起來
+            d.line([(px + dx, py) for px, py in pts], fill=int(alpha), width=width)
+
+    for _ in range(7):
+        vein(rng.uniform(-w * 0.3, w), rng.uniform(-h * 0.2, h * 0.4), rng.uniform(0.6, 1.1), rng.randint(60, 120),
+             rng.choice([1, 1, 2, 3]), rng.uniform(60, 150), 0)
+    for _ in range(18):                                 # 很淡的細紋
+        vein(rng.uniform(0, w), rng.uniform(0, h), rng.uniform(0.3, 1.3), rng.randint(10, 40), 1, rng.uniform(25, 60), 2)
+    v = np.asarray(layer.filter(ImageFilter.GaussianBlur(1.1)), np.float32) / 255
+    g = base - v * 95
+    img = np.stack([g, g + 1, g + 3], -1).clip(0, 255).astype("uint8")
+    return Image.fromarray(img)
 
 def leaf():
     """地上貼的淡藍綠色葉子貼紙（透明背景）。"""
@@ -686,6 +692,58 @@ def magazines(seed):
                 d.rectangle([x + 2, y + 2, x + 13, y + 5], fill=(250, 250, 250))
                 d.rectangle([x + 3, y + 8, x + 12, y + 15], fill=tuple(max(0, v - 50) for v in c))
     return _noise(img, 4, rng)
+
+
+def mag_covers(seed, n=4):
+    """2F 期刊牆最上層斜板上立著的雜誌封面（影片 5_012～5_027）：白底或照片底、上面一條刊名、中間一張圖、幾行標題。"""
+    import numpy as np
+    rng = random.Random(1500 + seed)
+    cw, ch = 64, 88
+    gap = 10
+    img = Image.new("RGB", (n * (cw + gap), ch + 6), (232, 234, 234))
+    d = ImageDraw.Draw(img)
+    for k in range(n):
+        x = gap // 2 + k * (cw + gap)
+        if rng.random() < 0.12:
+            continue                                    # 空著一格
+        photo = rng.random() < 0.55
+        muted = [(150, 120, 100), (90, 110, 130), (170, 160, 140), (60, 70, 80), (200, 180, 150), (120, 140, 110), (180, 90, 80)]
+        base = rng.choice(muted) if photo else (rng.randint(236, 250),) * 3
+        d.rectangle([x, 4, x + cw, 4 + ch], fill=base)
+        if photo:                                       # 整張照片：用雜訊畫一張有明暗的圖
+            nz = _fnoise(rng, cw, ch, ((40, 0.6), (120, 0.4)))
+            tint = np.array(base, np.float32)
+            ph = (tint[None, None, :] * (0.7 + nz[..., None] * 0.6)).clip(0, 255).astype("uint8")
+            img.paste(Image.fromarray(ph), (x, 4))
+        else:
+            c = tuple(rng.randint(40, 200) for _ in range(3))
+            d.rectangle([x + 6, 30, x + cw - 6, 66], fill=c)
+        tc = (250, 250, 250) if photo and sum(base) < 400 else rng.choice([(200, 30, 40), (20, 20, 24), (30, 70, 150)])
+        d.rectangle([x + 5, 9, x + cw - 5, 21], fill=tc)              # 刊名
+        for j in range(rng.randint(2, 4)):
+            d.line([(x + 6, 72 + j * 4), (x + 6 + rng.randint(20, 48), 72 + j * 4)], fill=(60, 60, 64) if not photo else (240, 240, 240))
+    return img
+
+
+def mag_stacks(seed):
+    """期刊牆下面幾層：一疊疊平放的過期期刊，側面看是一條條白色、淡色的細線，偶爾一本鮮豔的。"""
+    rng = random.Random(1600 + seed)
+    w, h = 256, 40
+    img = Image.new("RGB", (w, h), (214, 216, 216))
+    d = ImageDraw.Draw(img)
+    x = 2
+    while x < w - 10:
+        sw = rng.randint(30, 60)
+        top = rng.randint(4, 22)
+        y = h - 1
+        while y > top:
+            t = rng.randint(1, 3)
+            c = rng.choice([(246, 246, 244), (236, 236, 230), (250, 248, 240), (220, 222, 226)]) if rng.random() < 0.94 else \
+                tuple(rng.randint(120, 210) for _ in range(3))
+            d.rectangle([x, y - t, x + sw + rng.randint(-2, 2), y], fill=c)
+            y -= t + 1
+        x += sw + rng.randint(6, 14)
+    return img
 
 
 def blind():
