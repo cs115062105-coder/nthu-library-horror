@@ -16,7 +16,7 @@ import body
 import fastops
 import textures as tx
 from npc import Person
-from shading import light_scene
+from shading import light_scene, person_shader
 
 BASE = Vec3(-600, 0, -600)
 HALF_X = 5.0                         # 房間半寬（x）；半長照角色數量算（room_len）
@@ -92,74 +92,217 @@ def _mesh(build):
     return s.mesh()
 
 
+def ball_shape(r=0.12):
+    """籃球：橘色顆粒表面＋黑色溝紋（兩條大圓＋兩側的弧線）。原點在球心。"""
+    def make():
+        sh = body.Shape()
+
+        def pebble(x, y, z):        # 表面細細的顆粒：顏色微微深淺不一
+            n = math.sin(x * 420 + 1.3) * math.sin(y * 390 + 0.7) * math.sin(z * 450 + 2.1)
+            return (int(206 + 16 * n), int(98 + 8 * n), int(36 + 5 * n))
+        sh.ellipsoid((0, 0, 0), (r, r, r), (206, 98, 36), seg=40, rings=26, paint=pebble)
+        k, w, seam = r * 1.004, r * 0.028, (34, 24, 20)
+
+        def ring(fn, n=72):
+            return [fn(2 * math.pi * i / n) for i in range(n + 1)]
+        out = lambda q: q            # 溝紋的斷面扁扁地貼著球面
+        sh.path(ring(lambda a: (k * math.cos(a), k * math.sin(a), 0.0)), w, seam, seg=6, up=out, flat=0.45, caps=False)
+        sh.path(ring(lambda a: (0.0, k * math.sin(a), k * math.cos(a))), w, seam, seg=6, up=out, flat=0.45, caps=False)
+        c = 0.64
+        rr = math.sqrt(1 - c * c)
+        for side in (-1, 1):         # 兩側彎彎的那兩條
+            sh.path(ring(lambda a: (side * c * k, rr * k * math.sin(a), rr * k * math.cos(a))), w, seam, seg=6,
+                    up=out, flat=0.45, caps=False)
+        return sh
+    return body.cached(("basketball", r), make)
+
+
+def hanger_shape(col):
+    """變裝達人手上：衣架掛著一件外套。原點在掛鉤。"""
+    def make():
+        sh = body.Shape()
+        metal = (200, 200, 205)
+        sh.path([(0, 0, 0), (0.02, 0.03, 0), (0, 0.05, 0), (-0.02, 0.03, 0), (0, -0.03, 0)], 0.005, metal, seg=6)
+        sh.path([(-0.2, -0.1, 0), (0, -0.03, 0), (0.2, -0.1, 0)], 0.007, metal, seg=6)
+        dark = tuple(int(c * 0.7) for c in col)
+
+        def paint(x, y, z):          # 拉鍊、下擺羅紋、兩個口袋
+            if z > 0 and abs(x) < 0.008:
+                return (200, 200, 205)
+            if y < -0.58:
+                return dark
+            if z > 0 and -0.5 < y < -0.4 and 0.06 < abs(x) < 0.15:
+                return dark
+            return None
+        sh.loft([(-0.06, 0.04, 0.025), (-0.08, 0.12, 0.04), (-0.12, 0.2, 0.06), (-0.2, 0.2, 0.065),
+                 (-0.62, 0.185, 0.065), (-0.65, 0.17, 0.05), (-0.655, 0.0, 0.0)], col, seg=20, paint=paint)
+        sh.loft([(-0.06, 0.05, 0.035), (-0.1, 0.065, 0.05)], dark, seg=14)        # 領子
+        for side in (-1, 1):         # 兩隻袖子垂在身體兩側
+            sh.path([(side * 0.2, -0.12, 0), (side * 0.25, -0.32, 0.0), (side * 0.25, -0.56, 0.0)],
+                    [0.055, 0.05, 0.045], col, seg=12)
+            sh.path([(side * 0.25, -0.55, 0.0), (side * 0.25, -0.6, 0.0)], 0.047, dark, seg=12)
+        return sh
+    return body.cached(("hanger", tuple(col)), make)
+
+
+# 每個角色在台子上的姿勢：手臂、手肘是 (x, y, z) 旋轉，[左, 右]；head／torso 是 (x, y, z)。
+# （12/9 使用者：動作都不正常 → 照側面、正面截圖一個一個重擺：雙手抱胸、手插腰、轉籃球、低頭滑手機…）
+AKIMBO_L = ((10, 0, 45), (0, 0, -110))        # 左手插腰
+AKIMBO_R = ((10, 0, -45), (0, 0, 110))
+POSE = {
+    "senior":  dict(arms=[(4, 14, 6), (2, -18, -6)], elbows=[(-104, 0, 0), (-96, 0, 0)], head=(16, 0, 0)),
+    "athlete": dict(arms=[AKIMBO_L[0], (-125, 0, -12)], elbows=[AKIMBO_L[1], (-48, 0, 0)], head=(-10, 0, 0)),
+    "guard":   dict(arms=[(0, 90, 40), (0, -90, -40)], elbows=[(-100, 0, 0), (-100, 0, 0)], head=(-4, 0, 0)),
+    "stalker": dict(arms=[(2, 18, 5), (2, -18, -5)], elbows=[(-100, 0, 0), (-100, 0, 0)], head=(20, 0, 0),
+                    torso=(5, 0, 0)),
+    "dresser": dict(arms=[AKIMBO_L[0], (-70, 0, -35)], elbows=[AKIMBO_L[1], (-70, 0, 0)], head=(-4, -12, 0)),
+    "faker":   dict(arms=[(-3, 0, 3), (-10, -16, -4)], elbows=[(-16, 0, 0), (-112, 0, 0)], head=(20, 0, 0)),
+    "nerd":    dict(arms=[(-25, 0, 0), (-25, 0, 0)], elbows=[(-75, 0, 0), (-75, 0, 0)], head=(6, 0, 0)),
+    "shy":     dict(arms=[(14, 60, 40), (14, -60, -40)], elbows=[(-92, 0, 0), (-92, 0, 0)], head=(24, 0, 0),
+                    torso=(7, 0, 0)),
+    "twin":    dict(arms=[(40, 0, 6), (-55, 0, -6)], elbows=[(-70, 0, 0), (-85, 0, 0)], head=(-12, 0, 0),
+                    torso=(18, 0, 0), hip_y=0.83, legs=[(-38, 0, 2), (22, 0, -2)], knees=[50, 30]),
+    "worker":  dict(arms=[(-28, 0, 14), (-28, 0, -14)], elbows=[(-62, 0, 0), (-62, 0, 0)], head=(4, 0, 0)),
+}
+
+
 def add_prop(p, key):
     """手上的東西和姿勢。小人的正面是 +z。"""
+    _add_prop(p, key)
+    pose_anim(p, key, 0.0)
+
+
+def _add_prop(p, key):
     kind = LOOK[key]["prop"]
-    arms, elbows = p.arms, p.elbows
-
-    def hold(i, up=-25, bend=-75):
-        arms[i].rotation_x, arms[i].rotation_z = up, 0
-        elbows[i].rotation_x = bend
-
+    p.stand()
+    p.pick_key = key
+    p.anim = {}
+    pose_anim(p, key, 0.0)
     if kind == "books":          # 兩手抱一大疊書在胸前，疊到下巴（使用者 12/9：看起來要像學霸）
-        hold(0), hold(1)
         cols = [(170, 50, 45), (50, 90, 160), (230, 190, 70), (70, 130, 80), (120, 70, 140), (236, 236, 232),
                 (40, 40, 46)]
-        p._part(p.torso, _mesh(lambda s: [s.box((0.012 * ((k * 5) % 3 - 1), 0.27 + k * 0.052, 0.24),
-                                                (0.3 - (k % 3) * 0.03, 0.048, 0.22 - (k % 2) * 0.02), c,
-                                                rot=(0, (k * 7) % 11 - 5, 0))
-                                          for k, c in enumerate(cols)]))
-    elif kind == "ball":         # 體保生：運動頭帶、球衣白條紋，右手把籃球舉高、左手插腰（使用者 12/9：看起來要強）
-        hold(1, up=-70, bend=-45)
-        arms[0].rotation_z, arms[0].rotation_x = 25, 15
-        elbows[0].rotation_x = -100
-        p._part(p.hands[1], _mesh(lambda s: s.ellipsoid((0, -0.02, 0.1), (0.12, 0.12, 0.12), (220, 110, 40),
-                                                        seg=16, rings=10)))
+        p.anim["prop"] = p._part(p.torso, _mesh(lambda s: [s.box((0.012 * ((k * 5) % 3 - 1), 0.27 + k * 0.052, 0.24),
+                                                                 (0.3 - (k % 3) * 0.03, 0.048, 0.22 - (k % 2) * 0.02),
+                                                                 c, rot=(0, (k * 7) % 11 - 5, 0))
+                                                           for k, c in enumerate(cols)]))
+    elif kind == "ball":         # 體保生：運動頭帶、球衣白條紋，右手舉高用指尖轉籃球、左手插腰（使用者 12/9：籃球要有紋路）
+        p.anim["prop"] = p._part(p.hands[1], ball_shape(), position=(0, -0.16, 0.0))
         p._part(p.head, _mesh(lambda s: s.loft([(0.075, 0.136, 0.146), (0.12, 0.127, 0.139)], (245, 245, 245),
                                                seg=18)))
         p._part(p.torso, _mesh(lambda s: [s.loft([(y, rx + 0.006, rz + 0.006), (y + 0.03, rx + 0.006, rz + 0.006)],
                                                  (245, 245, 245), seg=18)
                                           for y, rx, rz in ((0.36, 0.166, 0.104), (0.42, 0.176, 0.11))]))
-    elif kind == "clipboard":    # 學長拿著板夾在看
-        hold(0, up=-30, bend=-80)
-        p._part(p.hands[0], _mesh(lambda s: (s.box((0, 0, 0.05), (0.24, 0.32, 0.02), (150, 110, 70), rot=(60, 0, 0)),
-                                            s.box((0, 0.01, 0.065), (0.2, 0.26, 0.004), (245, 245, 240),
-                                                  rot=(60, 0, 0)))))
-    elif kind == "armband":      # 糾察隊：左臂紅色臂章、手插腰
-        p._part(p.arms[0], _mesh(lambda s: s.loft([(-0.16, 0.062, 0.062), (-0.06, 0.064, 0.064)], (200, 40, 35),
+    elif kind == "clipboard":    # 學長左手拿板夾在看、右手拿筆
+        board = p._part(p.torso, _mesh(lambda s: (s.box((0, 0, 0), (0.22, 0.29, 0.012), (150, 110, 70)),
+                                                  s.box((0, -0.01, 0.008), (0.19, 0.24, 0.004), (245, 245, 240)),
+                                                  s.box((0, 0.13, 0.012), (0.08, 0.025, 0.02), (180, 180, 186)),
+                                                  *[s.box((0, 0.07 - j * 0.035, 0.011), (0.13 - (j % 2) * 0.04, 0.006,
+                                                                                         0.002), (80, 90, 120))
+                                                    for j in range(5)])))
+        p.anim["follow"] = [(board, 0, (0.07, 0.1, 0.02), (-55, -10, 0))]     # 板面朝上斜斜對著臉
+        p.anim["prop"] = p._part(p.hands[1], _mesh(lambda s: s.tube(-0.07, 0.07, 0.006, 0.006, (30, 60, 160))),
+                                 position=(0, -0.06, 0.03), rotation=(70, 0, 0))
+    elif kind == "armband":      # 糾察隊：左臂紅色臂章、雙手抱胸
+        p._part(p.arms[0], _mesh(lambda s: s.loft([(-0.16, 0.064, 0.064), (-0.06, 0.066, 0.066)], (200, 40, 35),
                                                   seg=14)))
-        for i in (0, 1):
-            arms[i].rotation_z = 35 if i == 0 else -35
-            elbows[i].rotation_x = -95
-    elif kind == "sensor":       # 埋伏者：手上一個閃紅燈的小感應器
-        hold(1, up=-40, bend=-55)
-        p._part(p.hands[1], _mesh(lambda s: (s.box((0, -0.02, 0.05), (0.1, 0.06, 0.1), (40, 40, 45)),
-                                            s.ellipsoid((0, 0.015, 0.05), (0.025, 0.02, 0.025), (255, 40, 40)))))
-    elif kind == "phone":        # 騙子學弟：低頭滑手機
-        hold(1, up=-30, bend=-90)
-        p.head.rotation_x = 14
-        p._part(p.hands[1], _mesh(lambda s: (s.box((0, 0, 0.04), (0.08, 0.15, 0.012), (25, 25, 28), rot=(70, 0, 0)),
-                                            s.box((0, 0.003, 0.048), (0.07, 0.13, 0.002), (120, 200, 255),
-                                                  rot=(70, 0, 0)))))
-    elif kind == "shy":          # 社恐：低頭、兩手抱胸
-        p.head.rotation_x = 18
-        for i in (0, 1):
-            arms[i].rotation_x, arms[i].rotation_z = -30, 15 if i == 0 else -15
-            elbows[i].rotation_x = -110
-    elif kind == "rack":         # 變裝達人：旁邊一個衣架，掛幾件外套
-        pass
-    elif kind == "smoke":        # 影分身：起跑的姿勢，腳邊一團煙
-        arms[0].rotation_x, arms[1].rotation_x = -45, 40
-        elbows[0].rotation_x = elbows[1].rotation_x = -70
-        p._part(p.root, _mesh(lambda s: [s.ellipsoid((x, y, z), (r, r * 0.8, r), (215, 215, 222), seg=12, rings=8)
-                                         for x, y, z, r in ((-0.35, 0.2, -0.1, 0.22), (0.3, 0.15, 0.05, 0.18),
-                                                            (-0.1, 0.12, -0.35, 0.16), (0.12, 0.35, -0.25, 0.14))]))
-    elif kind == "box":          # 工讀生：兩手抱一箱要上架的書
-        hold(0, up=-30, bend=-70), hold(1, up=-30, bend=-70)
-        p._part(p.torso, _mesh(lambda s: (s.box((0, 0.3, 0.27), (0.42, 0.28, 0.3), (190, 150, 100)),
-                                          s.box((0, 0.445, 0.27), (0.43, 0.012, 0.03), (220, 200, 150)),
-                                          s.box((-0.08, 0.47, 0.25), (0.07, 0.06, 0.2), (50, 90, 160)),
-                                          s.box((0.05, 0.47, 0.25), (0.07, 0.05, 0.2), (170, 50, 45)))))
+    elif kind == "sensor":       # 埋伏者：兩手捧著一個閃紅燈的小感應器，低頭在設定
+        p._part(p.hands[1], _mesh(lambda s: (s.box((0, 0, 0), (0.11, 0.06, 0.1), (226, 226, 230)),
+                                            s.tube(0.03, 0.09, 0.004, 0.004, (60, 60, 64), at=(0.04, 0, -0.03)))),
+                position=(0.07, -0.07, 0.03))
+        p.anim["led"] = p._part(p.hands[1], _mesh(lambda s: s.ellipsoid((0, 0, 0), (0.016, 0.012, 0.016),
+                                                                         (255, 40, 40))),
+                                position=(0.07, -0.035, 0.03))
+    elif kind == "phone":        # 騙子學弟：低頭滑手機（跟路人滑手機同一個姿勢）
+        p.anim["prop"] = p._part(p.torso, _mesh(lambda s: (
+            s.box((0, 0, 0), (0.072, 0.15, 0.009), (28, 28, 32)),
+            s.box((0, 0.002, 0.0048), (0.064, 0.136, 0.001), (120, 180, 240)),
+            s.box((0, 0, -0.006), (0.078, 0.156, 0.006), (240, 200, 60)))),     # 黃色手機殼：深色衣服前面才看得到
+            )
+        p.anim["follow"] = [(p.anim["prop"], 1, (0.0, 0.03, 0.02), (150, 0, 0))]   # 螢幕斜斜朝上對著臉
+    elif kind == "rack":         # 變裝達人：右手把一件外套舉起來給你看、左手插腰
+        hanger = p._part(p.torso, hanger_shape((60, 130, 200)))
+        p.anim["follow"] = [(hanger, 1, (0, -0.02, 0.0), (0, 0, 0))]      # 衣架勾在右手上、外套直直垂下來
+    elif kind == "smoke":        # 影分身：壓低身體準備衝出去，腳邊一團煙
+        p.anim["prop"] = p._part(p.root, _mesh(lambda s: [s.ellipsoid((x, y, z), (r, r * 0.8, r), (215, 215, 222),
+                                                                       seg=12, rings=8)
+                                                           for x, y, z, r in ((-0.35, 0.2, -0.3, 0.22),
+                                                                              (0.3, 0.15, -0.25, 0.18),
+                                                                              (-0.1, 0.12, -0.5, 0.16),
+                                                                              (0.12, 0.35, -0.42, 0.14))]))
+    elif kind == "box":          # 工讀生：兩手從兩側抱一箱要上架的書
+        p.anim["prop"] = p._part(p.torso, _mesh(lambda s: (s.box((0, 0.16, 0.25), (0.34, 0.26, 0.28), (190, 150, 100)),
+                                                           s.box((0, 0.292, 0.25), (0.35, 0.012, 0.03), (220, 200, 150)),
+                                                           s.box((-0.07, 0.31, 0.23), (0.07, 0.06, 0.2), (50, 90, 160)),
+                                                           s.box((0.05, 0.31, 0.23), (0.07, 0.05, 0.2), (170, 50, 45)))))
+
+
+def pose_anim(p, key, t):
+    """台子上的小人每幀的動作：照 POSE 擺好，再加呼吸和各自的小動作（轉球、滑手機、東張西望…）。"""
+    ps = POSE.get(key)
+    if not ps:
+        return
+    br = math.sin(t * 1.7)
+    look = math.sin(t * 0.45) * 0.7 + math.sin(t * 0.23) * 0.3
+    hx, hy, hz = ps.get("head", (0, 0, 0))
+    tx_, ty, tz = ps.get("torso", (0, 0, 0))
+    p.hip.y = ps.get("hip_y", npc_hip_y()) - 0.003 * (br + 1)
+    p.torso.rotation = (tx_ - 0.8 * br, ty, tz)
+    p.head.rotation = (hx + 0.5 * br, hy + 6 * look, hz)
+    for i in (0, 1):
+        p.arms[i].rotation = ps["arms"][i]
+        p.elbows[i].rotation = ps["elbows"][i]
+        if "legs" in ps:
+            p.legs[i].rotation = ps["legs"][i]
+            p.knees[i].rotation_x = ps["knees"][i]
+            p.feet[i].rotation = (-(ps["legs"][i][0] + ps["knees"][i]) * 0.6, 0, 0)
+    a = getattr(p, "anim", {})
+    _follow(p, a)
+    if key == "athlete":         # 籃球在指尖上轉，手跟著輕輕顛
+        p.elbows[1].rotation_x = -48 - 6 * max(0.0, math.sin(t * 5))
+        if a.get("prop"):
+            a["prop"].rotation = (0, t * 540 % 360, 12)
+    elif key == "guard":         # 抱胸、慢慢左右看（在巡）
+        p.head.rotation_y = 22 * math.sin(t * 0.6)
+    elif key == "senior":        # 拿筆在板夾上點
+        p.elbows[1].rotation_x = -96 - 5 * max(0.0, math.sin(t * 7)) * (math.sin(t * 0.8) > 0)
+    elif key == "faker":         # 拇指滑手機、偶爾偷笑抖一下
+        p.elbows[1].rotation_x = -112 + 2 * math.sin(t * 3.0)
+        p.torso.rotation_x += 1.5 * max(0.0, math.sin(t * 9)) * (math.sin(t * 0.5) > 0.6)
+    elif key == "stalker":       # 紅燈一閃一閃，偶爾抬頭看一下
+        if a.get("led"):
+            a["led"].enabled = (t * 2) % 1 < 0.5
+        p.head.rotation_x = hx - 16 * max(0.0, math.sin(t * 0.5)) ** 4
+    elif key == "shy":           # 低著頭，偶爾偷瞄你一眼又縮回去、手指在搓
+        p.head.rotation_x = hx - 16 * max(0.0, math.sin(t * 0.6)) ** 6
+        p.elbows[0].rotation_x = -92 + 3 * math.sin(t * 4)
+        p.elbows[1].rotation_x = -92 - 3 * math.sin(t * 4)
+    elif key == "dresser":       # 把外套左右晃給你看
+        p.arms[1].rotation_z = -35 + 8 * math.sin(t * 1.3)
+        p.torso.rotation_y = 4 * math.sin(t * 1.3)
+    elif key == "twin":          # 原地踮腳準備衝
+        p.hip.y += 0.018 * abs(math.sin(t * 3.2))
+        if a.get("prop"):
+            k = 1 + 0.08 * math.sin(t * 2.3)
+            a["prop"].scale = (k, k, k)
+    elif key == "worker":        # 箱子很重：偶爾往上顛一下重新抱好
+        bump = max(0.0, math.sin(t * 0.9)) ** 8
+        p.arms[0].rotation_x = p.arms[1].rotation_x = -28 - 8 * bump
+        if a.get("prop"):
+            a["prop"].y = 0.04 * bump
+    elif key == "nerd":          # 書太重，身體跟著晃
+        p.torso.rotation_z = 1.5 * math.sin(t * 1.1)
+
+
+def _follow(p, a):
+    """掛在身體上、但要跟著手走的東西（板夾、衣架）：每幀放到手的位置，方向保持不變（不會跟著手腕亂轉）。"""
+    for e, i, off, rot in a.get("follow", ()):
+        e.position = p.hands[i].getPos(p.torso) + Vec3(*off)
+        e.rotation = rot
+
+
+def npc_hip_y():
+    import npc
+    return npc.HIP_Y
 
 
 def rack(parent, x, z):
@@ -284,6 +427,45 @@ def note_image(font_path, lines, ink, bg, w=560, h=340):
     return img
 
 
+def glow(c, k=1.35):
+    """會發亮的顏色（超過 1 的顏色在光影 shader 裡看起來像燈）。"""
+    return color.rgb(c[0] / 255 * k, c[1] / 255 * k, c[2] / 255 * k)
+
+
+def pedestal_mesh():
+    """角色台：圓角的白色展示台，底下一圈深色腳、上緣倒角（不是一根平平的圓柱）。"""
+    def make():
+        sh = body.Shape()
+        sh.loft([(0.0, 0.0, 0.0), (0.0, 0.69, 0.69), (0.045, 0.69, 0.69), (0.05, 0.655, 0.655)], (60, 62, 70), seg=48)
+        sh.loft([(0.075, 0.655, 0.655), (0.08, 0.63, 0.63), (0.19, 0.615, 0.615), (0.21, 0.6, 0.6),
+                 (0.22, 0.575, 0.575), (0.222, 0.0, 0.0)], (238, 235, 228), seg=48)
+        sh.loft([(0.223, 0.5, 0.5), (0.224, 0.0, 0.0)], (226, 222, 214), seg=40)
+        return sh
+    return body.cached(("pedestal",), make)
+
+
+def pool_image(n=128):
+    """地上一圈柔柔的光（中間亮、往外淡掉）。"""
+    img = Image.new("RGBA", (n, n), (255, 255, 255, 0))
+    px = img.load()
+    for y in range(n):
+        for x in range(n):
+            r = math.hypot(x - n / 2 + 0.5, y - n / 2 + 0.5) / (n / 2)
+            px[x, y] = (255, 255, 255, int(255 * max(0.0, 1 - r) ** 1.6))
+    return img
+
+
+def runner_image(accent, n=256):
+    """走道地毯：陣營顏色、兩邊一條淺色滾邊。"""
+    img = Image.new("RGB", (n, n), tuple(int(c * 0.75) for c in accent))
+    d = ImageDraw.Draw(img)
+    for x0 in (10, n - 22):
+        d.rectangle([x0, 0, x0 + 12, n], fill=(225, 215, 190))
+    for y in range(0, n, 4):     # 細細的織紋
+        d.line([(24, y), (n - 26, y)], fill=tuple(int(c * 0.7) for c in accent))
+    return img
+
+
 def tex(img):
     return Texture(img, filtering="bilinear")
 
@@ -336,16 +518,25 @@ class PickRoom:
         for x in (-W, W):
             box((x, H / 2, 0), (0.2, H, 2 * L), wall)
             box((x - math.copysign(0.11, x), 0.5, 0), (0.02, 1.0, 2 * L), trim, solid=False)
-        box((0, H, 0), (2 * W, 0.1, 2 * L), color.rgb32(244, 242, 236), solid=False)
-        for x in (-2.2, 2.2):              # 天花板燈條
-            z = -L + 2.0
-            while z < L - 1:
-                Entity(parent=root, model="quad", rotation_x=-90, position=(x, H - 0.06, z), scale=(1.8, 0.35),
-                       color=color.rgb(1.5, 1.5, 1.45))
-                z += 3.2
+        box((0, H, 0), (2 * W, 0.1, 2 * L), color.rgb32(196, 194, 190), solid=False)
+        for k in range(1, int(2 * W / 1.2) + 1):    # 天花板的方格板
+            Entity(parent=root, model="quad", rotation_x=-90, position=(-W + k * 1.2, H - 0.052, 0),
+                   scale=(0.025, 2 * L), color=color.rgb32(170, 168, 164))
+        for k in range(1, int(2 * L / 1.2) + 1):
+            Entity(parent=root, model="quad", rotation_x=-90, position=(0, H - 0.052, -L + k * 1.2),
+                   scale=(2 * W, 0.025), color=color.rgb32(170, 168, 164))
+        for z in (-L + 0.06, L - 0.06):          # 天花板邊的線板
+            box((0, H - 0.05, z), (2 * W, 0.1, 0.12), color.rgb32(235, 233, 228), solid=False)
+        for x in (-W + 0.06, W - 0.06):
+            box((x, H - 0.05, 0), (0.12, 0.1, 2 * L), color.rgb32(235, 233, 228), solid=False)
+        z = -L + 2.0                        # 走道上方一排圓形吸頂燈
+        while z < L - 1:
+            Entity(parent=root, model=fastops.cylinder(radius=0.32, height=0.05, resolution=32), position=(0, H - 0.1, z),
+                   color=color.rgb(1.45, 1.43, 1.35))
+            z += 3.2
         # 中間走道一條陣營顏色的地毯
-        Entity(parent=root, model="quad", rotation_x=90, position=(0, 0.006, 0), scale=(2.2, 2 * L - 1.0),
-               color=color.rgba32(*SIDE_COL[role], 70))
+        Entity(parent=root, model="quad", rotation_x=90, position=(0, 0.006, 0), scale=(2.3, 2 * L - 1.0),
+               texture=tex(runner_image(SIDE_COL[role])), texture_scale=(1, (2 * L - 1.0) / 2.3))
         # 門：北面牆中間一扇雙開門，上面是房間名字
         box((0, 1.15, L - 0.12), (2.0, 2.3, 0.06), color.rgb32(110, 80, 55), solid=False)
         for x in (-0.5, 0.5):
@@ -372,10 +563,15 @@ class PickRoom:
             name, skill, desc, cd = CHARS[role][key]
             pos, face = slot_pos(i, n)
             sx, z = pos.x, pos.z
-            ped = Entity(parent=root, model=fastops.cylinder(radius=0.62, height=0.22, resolution=24),
-                         position=(sx, 0, z), color=color.rgb32(230, 226, 218), collider="box")
-            ring = Entity(parent=root, model=fastops.cylinder(radius=0.7, height=0.05, resolution=24),
-                          position=(sx, 0, z), color=color.rgb32(*SIDE_COL[role]))
+            ped = Entity(parent=root, model=pedestal_mesh(), position=(sx, 0, z), collider="box")
+            ped.shader = person_shader
+            ring = Entity(parent=root, model=fastops.cylinder(radius=0.668, height=0.026, resolution=48),
+                          position=(sx, 0.05, z), color=glow(SIDE_COL[role]))
+            # 天花板一盞投射燈、地上一圈光（背後牆上的看板拿掉了：使用者 12/9 覺得不好看）
+            Entity(parent=root, model=fastops.cylinder(radius=0.26, height=0.03, resolution=24),
+                   position=(sx, 3.36, z), color=color.rgb(1.7, 1.65, 1.5))
+            Entity(parent=root, model="quad", rotation_x=90, position=(sx, 0.008, z), scale=2.4,
+                   texture=tex(pool_image()), color=color.rgba(1, 0.96, 0.85, 0.55))
             p = make_person(key) if key in LOOK else Person(shirt=color.rgb32(*SIDE_COL[role]))
             if key in LOOK:
                 add_prop(p, key)
@@ -534,9 +730,13 @@ class PickRoom:
         if self.note.enabled:
             self.note_t -= time.dt
             self.note.enabled = self.note_t > 0
-        for s in self.stands:
+        self.anim_t = getattr(self, "anim_t", 0.0) + time.dt
+        for k, s in enumerate(self.stands):
             mine = s["role"] == duo.pick_role and s["key"] == duo.char and self.chosen
-            s["ring"].color = (color.rgb32(255, 200, 90) if mine else color.rgb32(*SIDE_COL[s["role"]]))
+            s["ring"].color = glow((255, 200, 90), 1.6) if mine else glow(SIDE_COL[s["role"]])
+            if (me - s["pos"]).length() < 9:          # 遠的角色不用動（省一點）
+                pose_anim(s["person"], s["key"], self.anim_t + k * 1.7)
+                s["person"].tick()
         near = self.nearest()
         for st in self.stands:          # 站在角色前面時，他頭上的名牌收起來，不擋視線
             st["plate"].enabled = st is not near
