@@ -12,7 +12,7 @@ import random
 from collections import deque
 
 from panda3d.core import BoundingSphere, LMatrix4f, Point3, PTA_LMatrix4f
-from ursina import Entity, Texture, Vec3, application, color, destroy, raycast, scene, time
+from ursina import Entity, Texture, Vec3, application, camera, color, destroy, raycast, scene, time
 
 import body
 from shading import person_shader, person_skin_shader
@@ -229,12 +229,20 @@ def _skin_weights(mesh, kind, side):
     return out
 
 
+LOD_NEAR, LOD_FAR = 6.0, 7.0          # 離鏡頭幾公尺內用細的頭、頭髮、手；超過就換簡化版（中間留一段免得來回跳）
+
+
 def _skin_task(task):
+    cam = camera.getPos(scene)
     for p in list(_LIVE):
         if p.skin_np.is_empty():
             _LIVE.discard(p)
         elif p.root.enabled:
             p.skin_update()
+            if p._lods:
+                d = (p.root.getPos(scene) - cam).length()
+                if p._far != (d > (LOD_NEAR if p._far else LOD_FAR)):
+                    p._set_far(not p._far)
     return task.cont
 
 
@@ -264,10 +272,11 @@ class Person:
         self.inner = self._part(self.torso, body.inner_shape(build), tint(inner)) if top == "jacket" else None
         self._part(self.torso, body.trunk_shape(skin, pants, build, belt))
         self.head = Entity(parent=self.torso, y=B["head_y"], scale=body.HEAD_SCALE)     # 頭（含頭髮）約身高的 1/7
-        self._part(self.head, body.head_shape(skin, body.shade(hair, 0.8), build))
-        self.hair_part = self._part(self.head, body.hair_shape(style), tint(hair))
-        self.glasses = self._part(self.head, body.glasses_shape(build))
-        self.glasses.enabled = glasses
+        self._lods, self._far = [], False
+        self._part(self.head, body.head_shape(skin, body.shade(hair, 0.8), build), lod=True)
+        self.hair_part = self._part(self.head, body.hair_shape(style), tint(hair), lod=True)
+        self.glasses = self._part(self.head, body.glasses_shape(build), lod=True)
+        self.set_glasses(glasses)
         self.lids = self._part(self.head, body.lid_shape(skin, build))      # 眨眼用的眼皮，平常關著
         self.lids.enabled = False
         self.top = top
@@ -290,7 +299,8 @@ class Person:
                     self._part(elbow, body.forearm_skin_shape(skin, build))
                 else:
                     self.shirt_parts.append(self._part(elbow, body.fore_sleeve_shape(top, build), tint(shirt)))
-            self.hand_parts.append(self._part(elbow, body.hand_shape(skin, side, build)))      # 掌心朝身體
+            hand = self._part(elbow, body.hand_shape(skin, side, build), lod=True)      # 掌心朝身體
+            self.hand_parts += [hand, hand._lod] if hand._lod else [hand]
             self.arms.append(arm)
             self.elbows.append(elbow)
             self.hands.append(Entity(parent=elbow, y=-0.34))           # 手上拿東西就掛在這裡
@@ -355,13 +365,29 @@ class Person:
         for i, j in enumerate(self._bones):
             self._pta[i] = self._unbind[i] * j.getMat(sk)
 
-    def _part(self, parent, mesh, tint=None, **kw):
-        """掛一塊人物 mesh 上去，換成人物用的 shader。"""
+    def _part(self, parent, mesh, tint=None, lod=False, **kw):
+        """掛一塊人物 mesh 上去，換成人物用的 shader。
+        lod=True：另外掛一份簡化版（body.lod）在 e._lod，離鏡頭遠時換那份畫（細的頭、頭髮、手點很多）。"""
         e = Entity(parent=parent, model=mesh, color=tint if tint is not None else color.white,
                    add_to_scene_entities=False, **kw)      # 身體零件不用每幀被引擎掃（跟著關節動就好）
         e.shader = person_shader          # 霧和相機位置從場景根節點繼承（shading.set_fog）
         self.parts.append(e)
+        e._lod = None
+        if lod and SKIN:
+            e._lod = Entity(parent=parent, model=body.lod(mesh), color=e.color, add_to_scene_entities=False, **kw)
+            e._lod.shader = person_shader
+            e._lod._lod = None
+            self.parts.append(e._lod)
+            self._lods.append(e)
+            (e if self._far else e._lod).hide()
         return e
+
+    def _set_far(self, far):
+        """遠近切換：用 hide/show（不是 enabled），跟插口袋藏手、戴不戴眼鏡那些開關互不干擾。"""
+        self._far = far
+        for e in self._lods:
+            (e._lod if far else e).show()
+            (e if far else e._lod).hide()
 
     def _drop(self, e):
         if e is not None:
@@ -384,6 +410,8 @@ class Person:
 
     def set_glasses(self, on):
         self.glasses.enabled = on
+        if self.glasses._lod:
+            self.glasses._lod.enabled = on
 
     def hoodie(self):
         """外套加一頂放下來的帽子（帽T 本身已經有帽子）。"""
@@ -401,6 +429,8 @@ class Person:
         self._drop(self.bag)
         self.hat = self.bag = None
         self.hair_part.model = body.hair_shape(self.style, hat[0] if hat else None)    # 帽子底下露出來的頭髮
+        if self.hair_part._lod:
+            self.hair_part._lod.model = body.lod(self.hair_part.model)
         if hat:
             shape = body.cap_shape(hat[1]) if hat[0] == "cap" else body.beanie_shape(hat[1])
             self.hat = self._part(self.head, shape)

@@ -380,6 +380,66 @@ def cached(key, build):
     return m
 
 
+def lod(mesh, cell=0.025, tones=3):
+    """遠處用的簡化版（頂點聚類）：同一小格、差不多顏色、朝同一邊的點併成一個點。
+    頭、頭髮、手這些細的東西點最多；離鏡頭遠的時候看不出差別，畫起來卻省很多（npc.Person 用 LODNode 切換）。"""
+    key = getattr(mesh, "shape_key", None)
+    src = _cache.get(key)
+    if src is None:
+        return mesh
+    lk = ("lod", key, cell, tones)
+    low = _cache.get(lk)
+    if low is None:
+        src.mesh()                       # 先讓三角形轉成朝外
+        low = _cache[lk] = _cluster(src, cell, tones)
+    m = low.mesh()
+    m.shape_key = lk
+    return m
+
+
+def _cluster(src, cell, tones):
+    groups, remap = {}, []
+    acc = []
+    for p, n, c in zip(src.v, src.n, src.c):
+        ax = max(range(3), key=lambda i: abs(n[i]))
+        k = (math.floor(p[0] / cell), math.floor(p[1] / cell), math.floor(p[2] / cell),
+             round(c[0] * tones), round(c[1] * tones), round(c[2] * tones), ax, n[ax] > 0)
+        g = groups.get(k)
+        if g is None:
+            g = groups[k] = len(acc)
+            acc.append([0.0] * 10)
+        a = acc[g]
+        for i in range(3):
+            a[i] += p[i]
+            a[3 + i] += n[i]
+            a[6 + i] += c[i]
+        a[9] += 1
+        remap.append(g)
+    out = Shape()
+    for a in acc:
+        k = a[9]
+        nl = math.sqrt(a[3] ** 2 + a[4] ** 2 + a[5] ** 2) or 1.0
+        out.v.append((a[0] / k, a[1] / k, a[2] / k))
+        out.n.append((a[3] / nl, a[4] / nl, a[5] / nl))
+        out.c.append((a[6] / k, a[7] / k, a[8] / k, 1.0))
+    seen = set()
+    for t in src.t:
+        a, b, c = (remap[i] for i in t)
+        if a == b or b == c or a == c:
+            continue
+        key = (a, b, c) if a < b and a < c else (b, c, a) if b < c else (c, a, b)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.t.append((a, b, c))
+    used = sorted({i for t in out.t for i in t})        # 丟掉沒用到的點
+    idx = {o: i for i, o in enumerate(used)}
+    out.v, out.n, out.c = [out.v[i] for i in used], [out.n[i] for i in used], [out.c[i] for i in used]
+    out.t = [(idx[a], idx[b], idx[c]) for a, b, c in out.t]
+    out._oriented = True
+    return out
+
+
 def limb(s, rows, col, seg=12, at=(0, 0, 0), rot=(0, 0, 0), top=True, bottom=True, paint=None, paint_pre=False,
          top_h=1.0):
     """四肢：rows = [(y, 半徑x, 半徑z[, cx, cz]), ...] 從上到下，兩端自動補半球。
