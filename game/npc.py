@@ -235,7 +235,7 @@ LOD_NEAR, LOD_FAR = 6.0, 7.0          # 離鏡頭幾公尺內用細的頭、頭�
 def _skin_task(task):
     cam = camera.getPos(scene)
     for p in list(_LIVE):
-        if p.skin_np.is_empty():
+        if p.skin_np.is_empty() or p.root.is_empty():      # 人被拆掉了（換樓層、遊戲結束）
             _LIVE.discard(p)
         elif p.root.enabled:
             p.skin_update()
