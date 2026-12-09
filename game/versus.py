@@ -2,7 +2,7 @@
 
 【躲貓貓】偷卷室友 vs 抓人的
 · 室友（真人）今天的穿著隨機，每層樓都有幾個同學穿得一模一樣。室友一開始坐在 2F–6F 隨便一層，
-  要混在他們裡面偷卷：每層有一份考古題藏在某排書櫃（一格格翻，找到要答對題目），拿到 3 份再從 1F 閘門溜出去就贏；
+  要混在他們裡面偷卷：每層有一份考古題藏在某排書櫃（一格格翻，找到要答對題目），拿到 3 份再從出口溜出去就贏（出口每局隨機在 1F–6F 某處，做完才知道在哪）；
   撐到閉館也算贏。每完成一個任務，抓人的會知道是哪一層。路人也會到任務點前面站一下，當室友的掩護。
 · 抓人的從 1F 大門進來，前 10 秒閉眼，之後要一層一層找出「動作怪怪的」真人，靠近按 E 抓住他。抓錯 2 次就輸（抓錯後 5 秒不能再抓）。
 · 道具（兩格，1、2 鍵使用）：飲水機裝水倒在地上讓對方滑倒、桌上的腎上腺素加速、書櫃拿書丟人（對方滿畫面都是書）。
@@ -47,7 +47,7 @@ LOOK_READERS, LOOK_WALKERS = 2, 1     # 躲貓貓：每層跟室友穿一樣的�
 ROLE_NAME = {"catcher": "抓人的", "roommate": "偷卷室友", "librarian": "館員"}
 ITEM_NAME = {"water": "一瓶水", "boost": "腎上腺素", "book": "一本書", "ask": "問館員", "cover": "同學罩我"}
 TOILET_USES = 2
-# 躲貓貓的偷卷任務：每層一個，室友做完 NEED 個再從 1F 閘門溜出去就贏（使用者：改室友的獲勝機制，每層放任務）
+# 躲貓貓的偷卷任務：每層一個，室友做完 NEED 個再從出口溜出去就贏（使用者：改室友的獲勝機制，每層放任務）
 # 使用者：任務不要做成站點（太像第五人格）→ 改成「翻書櫃找考古題」：每層只知道大概哪一排，要一格一格翻
 # 使用者（12/2）：第一次玩的看不懂「找錯格」→ 改回站點：驚嘆號那格書櫃按 E 翻 4 秒，直接答題
 TASKS = {"1F": "別人忘在閱覽桌上的普物考古題", "2F": "夾在期刊裡的考古題", "3F": "離散數學的考古題",
@@ -106,7 +106,7 @@ HELP = {
              "另一台按「自動找房間」或輸入對方的 IP。整棟 1F–6F 都能跑。\n\n"
              "偷卷室友：每層都有同學跟你穿得一模一樣。每層有一份考古題藏在\n"
              "　驚嘆號那格書櫃，按 E 翻 4 秒，找到要答對上面的題目（答錯要再翻一次）；\n"
-             "　拿到 3 份從 1F 閘門溜出去就贏；撐到 22:00（5 分鐘）沒被抓算和局。\n"
+             "　拿到 3 份從出口溜出去就贏（出口每局隨機在 1F–6F，做完才會標出來）；撐到 22:00（5 分鐘）沒被抓算和局。\n"
              "抓人的：前 10 秒閉眼，之後一層層找出動作怪怪的人按 E 抓。抓錯 2 次輸（抓錯後 5 秒不能再抓）。\n"
              "道具（1、2 鍵）：水倒地上讓人滑倒、腎上腺素加速、丟書擋視線。"),
     "patrol": ("兩台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」，\n"
@@ -757,7 +757,8 @@ class Versus:
                 msg["as"] = random.choice(others)
         self.net.send(msg)
         if n >= NEED:
-            self.g.show_hint(f"答對了！考古題都到手了，快去 1F 閘門溜出去！抓人的也知道了……", 4, level="good")
+            self.g.show_hint(f"答對了！考古題都到手了，快去 {self.exit_floor()} 的出口溜出去！抓人的也知道了……", 4,
+                             level="good")
         else:
             if "as" in msg:
                 self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）栽贓成功：抓人的會以為是在 "
@@ -766,11 +767,33 @@ class Versus:
                 self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）抓人的會知道這層有人在偷卷，快離開。", 3, level="good")
 
     def escape(self):
-        self.finish("roommate", "室友抱著考古題從 1F 閘門溜出去了，偷卷成功！")
+        self.finish("roommate", f"室友抱著考古題從 {self.exit_floor()} 的出口溜出去了，偷卷成功！")
+
+    # 使用者：出口固定在 1F 閘門，鬼（抓人的）可以直接守門 → 每局隨機一層、一個離樓梯電梯遠的角落。
+    # 兩台用同一個 seed 算，結果一樣，不用另外同步。
+    def exit_floor(self):
+        return self._exit()[0]
 
     def exit_spot(self):
-        w = self.world_of("1F")
-        return min(w.reach(), key=lambda k: (cell_pos(*k) - w.start).length())
+        return self._exit()[1]
+
+    def _exit(self):
+        if getattr(self, "_exit_at", None) is None:
+            rng = random.Random(self.seed + 31)
+            f = rng.choice(FLOORS)
+            w = self.world_of(f)
+            cells = sorted(w.reach())
+            away = [st["pos"] for st in (w.stairs or {}).values()]
+            door = self.car_door(f)
+            if door:
+                away.append(door[0])
+            if f == "1F":
+                away.append(w.start)            # 不要又是原本的閘門
+            far = lambda k: min(((cell_pos(*k) - p).length() for p in away), default=99)
+            walled = lambda k: any(w.char(k[0] + dc, k[1] + dr) in "#W" for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            pick = [k for k in cells if far(k) >= 14 and walled(k)] or [k for k in cells if far(k) >= 10] or cells
+            self._exit_at = (f, rng.choice(pick))
+        return self._exit_at
 
     def lure_npcs(self, dt):
         """開房間那台：路人偶爾走去任務點前面站一下，室友在那邊做任務才不會太明顯。"""
@@ -1061,9 +1084,9 @@ class Versus:
                             sec = f"{self.task_need():g} 秒"
                             label = f"翻桌上的考古題（{sec}）" if self.floor == "1F" else f"翻書櫃找考古題（{sec}）"
                             out.append((look, stand, label, lambda k=k, j=j: self.start_task(k, j)))
-            if len(self.done) >= NEED and self.floor == "1F":
+            if len(self.done) >= NEED and self.floor == self.exit_floor():
                 p = cell_pos(*self.exit_spot())
-                out.append((p + Vec3(0, 1.0, 0), p, "從閘門溜出去！", self.escape))
+                out.append((p + Vec3(0, 1.0, 0), p, "從出口溜出去！", self.escape))
             for i in self.free_seats():
                 s = self.spots[self.floor][i]
                 # 使用者：1F 考古題在閱覽桌上，旁邊的「坐下」會搶走 E → 站點那張桌子旁的位子先不給坐
@@ -1390,11 +1413,11 @@ class Versus:
         return None
 
     def mark_task(self):
-        """室友自己看得到：這層還沒做的任務（場景裡的驚嘆號＋小地圖）；做完了就標 1F 閘門。"""
+        """室友自己看得到：這層還沒做的任務（場景裡的驚嘆號＋小地圖）；做完了就標出口（這局隨機的那層）。"""
         g = self.g
         spot = None
         if len(self.done) >= NEED:
-            if self.view == "1F":
+            if self.view == self.exit_floor():
                 spot = cell_pos(*self.exit_spot())
         else:
             todo = [t for k, t in enumerate(self.tasks) if k not in self.done and t["floor"] == self.view]
@@ -1941,14 +1964,14 @@ class Versus:
             n = len(self.done)
             if self.role == "roommate":
                 if n >= NEED:
-                    g.goal_text.text = "目標：任務完成！去 1F 閘門溜出去（驚嘆號）"
+                    g.goal_text.text = f"目標：任務完成！去 {self.exit_floor()} 的出口溜出去（驚嘆號）"
                 else:
                     left = "、".join(t["floor"] for k, t in enumerate(self.tasks) if k not in self.done)
-                    g.goal_text.text = f"目標：找考古題 {n}/{NEED}（還有：{left}，到驚嘆號那格書櫃按 E），再從 1F 溜出去"
+                    g.goal_text.text = f"目標：找考古題 {n}/{NEED}（還有：{left}，到驚嘆號那格書櫃按 E），再從出口溜出去"
                 g.look_text.text = (f"你今天穿：{wear(self.outfit)}（每層都有幾個人跟你一樣）　E 坐下假裝讀書"
                                     if self.disguise <= 0 else f"變裝中（還有 {int(self.disguise) + 1} 秒）：抓人的認不出你")
             else:
-                g.goal_text.text = ("目標：室友任務做完了，他要從 1F 閘門溜出去，快去堵！" if n >= NEED else
+                g.goal_text.text = (f"目標：室友任務做完了，他要從 {self.exit_floor()} 的出口溜出去，快去堵！" if n >= NEED else
                                     f"目標：室友在偷卷（做完 {NEED} 個任務就會溜走），找出動作怪怪的人按 E 抓住他")
                 g.look_text.text = f"室友穿：{wear(self.outfit)}（每層都有幾個人穿這樣）"
         elif self.role == "catcher":
@@ -1969,7 +1992,7 @@ class Versus:
         left = max(0, int(self.time_left))
         n = len(self.done)
         if self.role == "roommate":
-            note = "去 1F 閘門溜出去！" if n >= NEED else "驚嘆號那格書櫃按 E"
+            note = f"去 {self.exit_floor()} 出口溜出去！" if n >= NEED else "驚嘆號那格書櫃按 E"
             rows = [("考古題", n, NEED, "circle", note), ("對手抓錯", self.their, self.warn_limit, "cross", "")]
             look = (f"你穿：{wear(self.outfit)}" if self.disguise <= 0 else "變裝中：抓人的認不出你") + "　E 坐下假裝讀書"
             marks = {t["floor"]: ("done" if k in self.done else "todo") for k, t in enumerate(self.tasks)}
@@ -2113,8 +2136,9 @@ class Versus:
             if 0 <= k < len(self.tasks):
                 tk = self.tasks[m.get("as", k)]          # 栽贓：通報報成別層
                 if m.get("n", 0) >= NEED:
-                    g.show_hint("室友的偷卷任務全做完了！他要從 1F 閘門溜出去，快去堵他！", 5, level="danger")
-                    self.ping("1F", cell_pos(*self.exit_spot()), 10)     # 平衡：原本 30 秒，抓人的守門就贏
+                    g.show_hint(f"室友的偷卷任務全做完了！他要從 {self.exit_floor()} 的出口溜出去，快去堵他！", 5,
+                                level="danger")
+                    self.ping(self.exit_floor(), cell_pos(*self.exit_spot()), 10)     # 平衡：原本 30 秒，抓人的守門就贏
                 else:     # 不說進度：栽贓才騙得到人；晚幾秒、只說哪一層，不在小地圖標位置
                     self.alerts.append([m.get("d", ALERT_DELAY), f"有人在 {tk['floor']} 翻到了{tk['label']}！"])
         elif t == "hit":
