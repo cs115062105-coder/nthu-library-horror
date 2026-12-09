@@ -1849,8 +1849,8 @@ class Versus:
                 n.t += time.dt
                 n.update_glance(lo=10, hi=45, every=(3, 12))       # 走路時轉頭看旁邊（兩台各自算）
                 n.head.rotation_y = n.look_yaw
-            elif last != 0:
-                n.stand()
+            else:
+                n.idle()
             n.net_pose = pose
 
     def update_avatar(self):
@@ -1888,8 +1888,8 @@ class Versus:
             a.root.rotation_y = angle_lerp(a.root.rotation_y, s["y"], k)
             if s["m"] in (1, 2, 3):
                 a.walk_anim({1: 6, 2: 11, 3: 4}[s["m"]])
-            elif a.net_pose != 0:
-                a.stand()
+            else:
+                a.idle()
             a.head.rotation = (max(-25, min(25, s["p"])), 0, 0)
         a.net_pose = s["m"] if s["m"] in (0, 4) else 1
 
