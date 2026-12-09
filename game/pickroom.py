@@ -7,6 +7,7 @@
   兩邊都站上去才開始。門旁邊有一張「對手角色一覽」海報，按 E 看對方陣營有哪些技能。
 · 角色卡、名牌、狀態列的字都先用 PIL 畫成圖片再貼上去，字不會糊掉或疊在一起。
 """
+import lang
 import math
 
 from PIL import Image, ImageDraw
@@ -206,6 +207,8 @@ def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w
 
 
 def wrap(s, n):
+    if lang.en():
+        return lang.wrap_words(lang.tr(s), int(n * 1.8)).split("\n")
     return [s[i:i + n] for i in range(0, len(s), n)] or [""]
 
 

@@ -3,6 +3,7 @@
 背景是真的遊戲場景：鏡頭在 1F 大廳裡慢慢晃，遠處站著巡館的館員。
 介面用 PIL 畫成整張圖疊上去（字清楚、樣式跟示意圖一樣）。
 """
+import lang
 import math
 
 from ursina import Button, Entity, Slider, Text, camera, color, time, window
@@ -144,6 +145,8 @@ class Painter:
         return self.d.textlength(s, font=self.f(n)) / self.k
 
     def wrap(self, s, n, width):
+        if lang.en():
+            return lang.wrap_words(lang.tr(s), width, lambda t: self.tw(t, n)).split("\n")
         out, cur = [], ""
         for ch in s:
             if self.tw(cur + ch, n) > width and cur and ch not in "，。、！？）」…；：":
@@ -157,7 +160,9 @@ class Painter:
     def title(self, xy, n, anchor="la"):
         """大標題（描邊大字很花時間）：第一次畫好存起來，之後直接貼上。"""
         from PIL import Image, ImageDraw
-        key = ("title", self.font_path, n, self.k, anchor)
+        if lang.en():       # 英文標題比較長：縮到畫面放得下
+            n = min(n, n * (self.W - 120) / max(1, self.tw("痛扁偷卷室友", n)))
+        key = ("title", self.font_path, n, self.k, anchor, lang.LANG)
         if key not in TITLE_CACHE:
             big = Painter.__new__(Painter)
             big.font_path, big.k, big.fonts = self.font_path, self.k, FONT_CACHE
@@ -238,6 +243,10 @@ class Painter:
         self.d = ImageDraw.Draw(self.img)
 
 
+LANG_NAMES = ("中文", "English")
+# 選語言畫面兩種語言都要看得懂：用 lang 沒翻過的「原文」直接寫兩種
+LANG_PROMPT = "選擇語言 / Choose language"
+LANG_HINT = "← → 選擇　Enter 確定 / Arrows to choose, Enter to confirm"
 SHADE_CACHE = {}
 TITLE_CACHE = {}
 FONT_CACHE = {}
@@ -325,8 +334,8 @@ class Lobby:
         self.duo = None                   # 雙人連線（versus.DuoPanel）
         self.difficulty = "普通"
         self.t = 0.0
-        self.screen = "title"
-        self.sel = {"main": 0, "diff": 1, "settings": 0, "duo_mode": 0, "duo_room": 0}
+        self.screen = "title" if lang.saved() else "lang"      # 第一次開遊戲：先選語言
+        self.sel = {"main": 0, "diff": 1, "settings": 0, "duo_mode": 0, "duo_room": 0, "lang": 0}
         self.tab = 0
         self.board_tab = 1
         self.clock_sig = None
@@ -392,8 +401,20 @@ class Lobby:
                 ("走路鏡頭晃動", "toggle", bool(g and g.head_bob)),
                 ("全螢幕", "toggle", bool(window.fullscreen)),
                 ("顯示提示箭頭", "toggle", bool(g is None or g.show_guide)),
-                ("開局新手教學", "toggle", bool(g is None or g.tutorial_on))]
+                ("開局新手教學", "toggle", bool(g is None or g.tutorial_on)),
+                ("語言", "lang", int(lang.en()))]
         return rows
+
+    def set_lang(self, code):
+        """換語言：快取的畫面、標題、閃爍字都要重畫。"""
+        lang.set_lang(code)
+        self.render_cache.clear()
+        TITLE_CACHE.clear()
+        self.show_gen += 1
+        self.blink.texture = self.Texture(self._chip_img("按任意鍵開始", 30), filtering="bilinear")
+        if self.game and hasattr(self.game, "relang"):
+            self.game.relang()
+        self.dirty = True
 
     def set_row(self, i, value):
         g = self.game
@@ -418,6 +439,8 @@ class Lobby:
             g.set_show_guide(value)
         elif g and name == "開局新手教學":
             g.set_tutorial(value)
+        elif name == "語言":
+            self.set_lang("en" if value else "zh")
         self.dirty = True
 
     def nudge(self, i, step):
@@ -426,6 +449,8 @@ class Lobby:
             self.set_row(i, max(0.0, min(1.0, round(v + 0.05 * step, 2))))
         elif kind == "choice":
             self.set_row(i, max(0, min(2, v + step)))
+        elif kind == "lang":
+            self.set_row(i, max(0, min(1, v + step)))
         else:
             self.set_row(i, not v)
 
@@ -454,7 +479,7 @@ class Lobby:
         self.show_gen += 1           # 回到大廳（可能剛打完一局，上一局卡片會變）：主選單快取作廢
         if screen:
             self.screen = screen
-        elif self.screen not in ("title",):
+        elif self.screen not in ("title", "lang"):
             self.screen = "main"
         self.dirty = True
 
@@ -536,6 +561,24 @@ class Lobby:
         p.text((24, 52), f"離閉館還有 {left // 60} 分 {left % 60:02d} 秒" if left else "閉館了！快回家", 18,
                fill=(230, 230, 235))
         return p.img.crop((0, 0, int(306 * p.k), int(80 * p.k)))
+
+    def draw_lang(self, p):
+        """第一次開遊戲：選語言（之後在設定裡也能改）。兩種語言並列寫，誰都看得懂。"""
+        p.shade(dim=150, warm=True)
+        self.blink.enabled = False
+        p.text((p.W / 2, 200), LANG_PROMPT, 40, anchor="mm", stroke=2)
+        for j, (code, name) in enumerate((("zh", "中文"), ("en", "English"))):
+            x = p.W / 2 + (j - 0.5) * 340
+            box = (x - 140, 300, x + 140, 420)
+            sel = j == self.sel["lang"]
+            p.rrect(box, 22, fill=YEL if sel else (52, 54, 64), outline=(255, 255, 255) if sel else None, width=3)
+            p.text((x, 360), name, 44, fill=INK if sel else WHITE, anchor="mm")
+            self.hit(box, lambda code=code: self.pick_lang(code), ("lang", j))
+        p.text((p.W / 2, 500), LANG_HINT, 22, fill=GRY, anchor="mm")
+
+    def pick_lang(self, code):
+        self.set_lang(code)
+        self.go("title")
 
     def leave_title(self):
         self.sound("page")
@@ -653,7 +696,7 @@ class Lobby:
             self.draw_controls(p, x0, x1)
             p.text((x1 - 30, 650), "← → 切換分頁　Esc 返回", 18, fill=GRY, anchor="rm")
             return
-        text = [GOAL, STORY, CONTROLS][self.tab]
+        text = lang.tr([GOAL, STORY, CONTROLS][self.tab])
         n, lh = (20, 30) if self.tab != 1 else (23, 36)
         lines = []
         for ln in text.split("\n"):
@@ -698,7 +741,7 @@ class Lobby:
         p.panel((x0, 100, x1, 660), a=220)
         p.text((p.W / 2, 145), "設定", 40, anchor="mm")
         for i, (name, kind, v) in enumerate(self.setting_rows()):
-            y = 200 + i * 52
+            y = 190 + i * 48
             sel = i == self.sel["settings"]
             if sel:
                 p.panel((x0 + 30, y - 14, x1 - 30, y + 40), a=40, r=10, col=(255, 255, 255), outline=(0, 0, 0, 0))
@@ -713,6 +756,14 @@ class Lobby:
                 self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))    # 整列先登記，滑桿才點得到
                 self.hit((sx0 - 14, y - 10, sx1 + 14, y + 38), lambda i=i, a=sx0, b=sx1: self.start_drag(i, a, b),
                          ("settings", i))
+            elif kind == "lang":
+                self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))
+                for j, lname in enumerate(LANG_NAMES):
+                    bx = x0 + 450 + j * 150
+                    on = j == v
+                    p.rrect((bx, y + 1, bx + 130, y + 31), 14, fill=YEL if on else (70, 72, 84))
+                    p.text((bx + 65, y + 16), lname, 20, fill=INK if on else (200, 200, 210), anchor="mm")
+                    self.hit((bx, y - 6, bx + 130, y + 38), lambda i=i, j=j: self.set_row(i, j), ("settings", i))
             elif kind == "choice":
                 # 整列的點擊區要先登記：點擊時是從最後登記的往前找，按鈕登記在後面才點得到（之前反過來，按鈕點不動）
                 self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))
@@ -937,7 +988,12 @@ class Lobby:
         right = key in ("right arrow", "d")
         ok = key in ("enter", "space", "e")
         esc = key in ("escape", "backspace") and not (sc == "duo_room" and key == "backspace")
-        if sc == "title":
+        if sc == "lang":
+            if left or right or up or down:
+                self.move("lang", -1 if (left or up) else 1, 2)
+            elif ok:
+                self.pick_lang(("zh", "en")[self.sel["lang"]])
+        elif sc == "title":
             self.leave_title()
         elif sc == "board":
             if left or right:

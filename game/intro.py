@@ -6,6 +6,7 @@
 空白鍵／Enter／滑鼠左鍵：下一句（字還在跑的話先整句跑完）
 Esc：整段跳過
 """
+import lang
 import math
 
 from PIL import Image, ImageDraw
@@ -404,8 +405,8 @@ class Intro:
 
     def next(self):
         line = SCRIPT[self.i] if 0 <= self.i < len(SCRIPT) else None
-        if line and self.shown < len(line[1]):     # 字還在跑：先整句顯示
-            self.shown = len(line[1])
+        if line and self.shown < len(lang.tr(line[1])):     # 字還在跑：先整句顯示
+            self.shown = len(lang.tr(line[1]))
             return
         self.i += 1
         if self.i >= len(SCRIPT):
@@ -415,7 +416,7 @@ class Intro:
         self.shown, self.t = 0.0, 0.0
         self.name.text = who or "旁白"
         self.name_bg.color = color.rgb32(*NAMES[who])
-        self.name_bg.scale_x = 0.05 + 0.045 * len(self.name.text)
+        self.name_bg.scale_x = 0.05 + 0.045 * (len(self.name.text) / 2 if lang.en() else len(self.name.text))
         self.shot, self.act = shot, act
         self.phone.enabled = shot == "phone"
         if act == "mate_gone":
@@ -434,6 +435,7 @@ class Intro:
     def update(self):
         self.t += time.dt
         who, words, shot, act = SCRIPT[self.i]
+        words = lang.tr(words)
         self.shown = min(len(words), self.shown + time.dt * 28)
         self.text.text = self.wrap(words[:int(self.shown)])
         self.animate(act)
@@ -441,6 +443,8 @@ class Intro:
 
     @staticmethod
     def wrap(s, width=30):
+        if lang.en():
+            return lang.wrap_words(s, width * 2)
         return "\n".join(s[i:i + width] for i in range(0, len(s), width))
 
     def animate(self, act):

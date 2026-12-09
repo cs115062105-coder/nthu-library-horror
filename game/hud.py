@@ -6,6 +6,7 @@
 - 準心下方狀態倒數條；危險時畫面邊緣泛紅
 - 按住 Tab 看事件紀錄
 圖示都是 PIL 畫的，不靠字型（字型缺字會變方塊）。"""
+import lang
 import math
 import re
 
@@ -27,6 +28,8 @@ def text_w(msg, scale):
 
 
 def wrap(msg, limit):
+    if lang.en():
+        return lang.wrap_words(lang.tr(msg), limit)
     out = []
     for line in msg.split("\n"):
         cur, n = "", 0

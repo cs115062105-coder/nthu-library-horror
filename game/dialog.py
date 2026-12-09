@@ -4,6 +4,7 @@ talk(lines, quiz=None, on_right=None, on_wrong=None, on_done=None)
 · lines：[(說話的人, 台詞), ...]，空白鍵／E／Enter／點一下 下一句
 · quiz：(題目, [選項], 正確索引)，最後一句講完出題，按 1–4 作答
 """
+import lang
 from ursina import Entity, Text, application, camera, color, mouse, time, window
 
 import quizpanel
@@ -19,6 +20,8 @@ def text_width(s):
 
 def wrap(s, width=64):
     """照畫面寬度換行（中文算 2 格）；英文程式碼盡量在空白處斷，不切在字中間。"""
+    if lang.en():
+        return lang.wrap_words(lang.tr(s), width, text_width)
     out = []
     for line in s.split("\n"):
         cur = ""
@@ -69,7 +72,7 @@ class Dialog:
 
     def talk(self, lines, quiz=None, on_right=None, on_wrong=None, on_done=None, lock=0.6, title=None):
         self.title = title       # 答題卡左上角：科目（例：普通物理、離散數學的考古題）
-        self.lines, self.i, self.shown = list(lines), 0, 0.0
+        self.lines, self.i, self.shown = [(w, lang.tr(x)) for w, x in lines], 0, 0.0
         self.quiz, self.asking = quiz, False
         self.cb = dict(right=on_right, wrong=on_wrong, done=on_done)
         self.lock = lock         # 剛打開的一下子不吃按鍵：狂按 E 痛扁時不會不小心跳過對話
@@ -80,7 +83,7 @@ class Dialog:
         who, _ = self.lines[self.i]
         self.name.text = who
         self.name_bg.color = color.rgb32(*COLORS.get(who, (90, 90, 96)))
-        self.name_bg.scale_x = 0.05 + 0.045 * len(who)
+        self.name_bg.scale_x = 0.05 + 0.045 * text_width(lang.tr(who)) / 2
         self.tip.text = "空白鍵／E：下一句"
         self.shown = 0.0
 

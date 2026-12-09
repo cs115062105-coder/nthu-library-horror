@@ -9,6 +9,7 @@
   在 4F 找到正在偷卷的他，抓住他、痛扁他。
   22:00 閉館（或被館員警告三次請出去）就是隔天重來，但你會記得找到過的線索。
 """
+import lang
 import math
 import os
 import random
@@ -135,6 +136,8 @@ FONT_CANDIDATES = [
 
 def wrap(s, width=20):
     """中文沒有空白可以斷行，固定每幾個字換一行（原本的換行保留）。"""
+    if lang.en():
+        return lang.wrap_words(lang.tr(s), width * 2)
     return "\n".join(line[i:i + width] for line in s.split("\n") for i in range(0, max(len(line), 1), width))
 
 
@@ -219,6 +222,7 @@ class Game:
         self.dot = Entity(parent=camera.ui, model="circle", scale=0.006, color=color.rgba32(255, 255, 255, 200),
                           enabled=False)
         self.hint = Text(position=(-0.3, -0.33), scale=1.1, color=color.white)
+        self.hint_msg = ""
         self.hint_bg = Entity(parent=camera.ui, model="quad", color=color.rgba32(0, 0, 0, 140), origin=(-0.5, 0.5),
                               position=(-0.31, -0.32), z=0.6, enabled=False)
         self.note_text = Text(position=(-0.6, 0.12), scale=1.3, color=color.rgb32(240, 230, 200))
@@ -1241,12 +1245,16 @@ class Game:
             self.hud.push(msg, level, seconds)
             return
         self.hint.text = msg
-        self.hint_bg.enabled = bool(msg)
-        lines = msg.count("\n") + 1
-        self.hint_bg.scale = (min(1.2, max(len(l) for l in msg.split("\n")) * 0.026 + 0.04), lines * 0.042 + 0.02)
+        self.hint_msg = msg
+        shown = self.hint.text
+        self.hint_bg.enabled = bool(shown)
+        lines = shown.count("\n") + 1
+        cw = 0.014 if lang.en() else 0.026
+        self.hint_bg.scale = (min(1.2, max(len(l) for l in shown.split("\n")) * cw + 0.04), lines * 0.042 + 0.02)
 
         def clear():
-            if self.hint.text == msg:   # 只清掉自己這則，後來的提示不要被提早清掉
+            if self.hint_msg == msg:   # 只清掉自己這則，後來的提示不要被提早清掉
+                self.hint_msg = ""
                 self.hint.text = ""
                 self.hint_bg.enabled = False
         invoke(clear, delay=seconds)
@@ -1795,7 +1803,9 @@ class Game:
         self.show_hint("你縮到桌子底下。館員和室友都看不到你。（C 出來）", 3)
 
 
-app = Ursina(title="痛扁偷卷室友", borderless=False, development_mode=False)
+lang.set_lang(os.environ.get("TJ_LANG") or lang.saved() or "zh", save=False)
+lang.install()
+app = Ursina(title="痛扁偷卷室友" if not lang.en() else "Beat Up Your Sneaky Roommate", borderless=False, development_mode=False)
 refresh_shader_nodes()     # Mac：啟動時就套上的舊 shader 換成翻譯過的版本
 font_path = find_font()
 setup_font(font_path)
