@@ -160,6 +160,9 @@ def child_duo(side):
     assert g.view3p.body is not None, "雙人第三人稱沒有身體"
     m.handle_input("v")
     _steps(app, 5)
+    g.dialog.talk([("旁白", "答題中被抓")], quiz=("1+1=?", ["1", "2", "3", "4"], 1))   # 12/8：答題時回合結束，答題卡卡到下一場
+    g.dialog.ask()
+    _steps(app, 3)
     if v.role == "roommate":
         v.done = set(range(versus.NEED))        # 假裝考古題都拿齊了：1F 要出現「從閘門溜出去」
         for _ in range(30):
@@ -171,6 +174,10 @@ def child_duo(side):
     _wait(app, lambda: v.over, 60, "這局結束")
     _steps(app, 60)
     assert v.winner == "roommate", f"室友逃出去應該是室友贏（{v.winner}）"
+    assert not g.dialog.panel.enabled and not g.dialog.asking, "回合結束了答題卡還在"
+    g.to_lobby()
+    _steps(app, 5)
+    assert not g.dialog.panel.enabled and not g.dialog.active, "回大廳了答題卡還在"
     print(f"SMOKE-OK duo {side}", flush=True)
 
 

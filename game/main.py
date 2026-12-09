@@ -913,7 +913,7 @@ class Game:
         self.hint_bg.enabled = False
         self.note_bg.enabled = False
         self.hide_help()
-        self.dialog.root.enabled = False
+        self.dialog.reset()
         self.crowd.clear()
         self.hunter.hide()
         self.look_text.text = ""
