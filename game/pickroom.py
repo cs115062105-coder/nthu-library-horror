@@ -444,28 +444,6 @@ def pedestal_mesh():
     return body.cached(("pedestal",), make)
 
 
-def backdrop_image(font_path, name, accent, w=380, h=580):
-    """角色後面牆上的背板：陣營顏色漸層、圓角、上面淡淡的大字名字。"""
-    img = Image.new("RGB", (w, h), (30, 30, 36))
-    top = tuple(int(c * 0.55) for c in accent)
-    bot = (24, 24, 30)
-    d = ImageDraw.Draw(img)
-    for y in range(h):
-        k = y / h
-        d.line([(0, y), (w, y)], fill=tuple(int(top[i] * (1 - k) + bot[i] * k) for i in range(3)))
-    for k in range(6):          # 斜斜的光條
-        x = -120 + k * 110
-        d.polygon([(x, h), (x + 40, h), (x + 240, 0), (x + 200, 0)], fill=tuple(min(255, int(c * 0.62)) for c in accent)
-                  if k % 2 else None)
-    f = _font_img(font_path, 96)
-    y = 60
-    for ch in name[:4]:
-        d.text(((w - d.textlength(ch, font=f)) / 2, y), ch, font=f, fill=tuple(min(255, int(c * 0.9) + 20) for c in accent))
-        y += 110
-    d.rectangle([0, 0, w - 1, h - 1], outline=accent, width=6)
-    return img
-
-
 def pool_image(n=128):
     """地上一圈柔柔的光（中間亮、往外淡掉）。"""
     img = Image.new("RGBA", (n, n), (255, 255, 255, 0))
@@ -589,10 +567,7 @@ class PickRoom:
             ped.shader = person_shader
             ring = Entity(parent=root, model=fastops.cylinder(radius=0.668, height=0.026, resolution=48),
                           position=(sx, 0.05, z), color=glow(SIDE_COL[role]))
-            # 每個角色後面牆上一塊陣營顏色的背板，天花板一盞投射燈、地上一圈光
-            wx = math.copysign(W - 0.115, sx)
-            Entity(parent=root, model="quad", position=(wx, 1.75, z), rotation_y=90 if sx > 0 else -90,
-                   scale=(1.9, 2.9), texture=tex(backdrop_image(self.font, name, SIDE_COL[role])))
+            # 天花板一盞投射燈、地上一圈光（背後牆上的看板拿掉了：使用者 12/9 覺得不好看）
             Entity(parent=root, model=fastops.cylinder(radius=0.26, height=0.03, resolution=24),
                    position=(sx, 3.36, z), color=color.rgb(1.7, 1.65, 1.5))
             Entity(parent=root, model="quad", rotation_x=90, position=(sx, 0.008, z), scale=2.4,
