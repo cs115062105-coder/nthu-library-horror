@@ -1797,6 +1797,11 @@ class Game:
 
 app = Ursina(title="痛扁偷卷室友", borderless=False, development_mode=False)
 refresh_shader_nodes()     # Mac：啟動時就套上的舊 shader 換成翻譯過的版本
+# 開遊戲的頭幾秒（選單、場景還在蓋）先蓋一張全黑，不要露出白底和還沒上色的東西（使用者 12/9）
+boot_cover = Entity(parent=camera.ui, model="quad", scale=(4, 2), z=-0.99, color=color.black)
+window.color = color.black
+for _ in range(2):
+    app.step()
 font_path = find_font()
 setup_font(font_path)
 window.color = SKY
@@ -1941,6 +1946,23 @@ def handle_input(key):
 
 # 用一個空 Entity 掛每幀更新與按鍵處理，不依賴 __main__ 裡的全域函式
 driver = Entity(update=game.update, input=handle_input, ignore_paused=True)   # 暫停時還要收得到 Esc
+
+
+def _boot_fade():
+    """選單畫好幾幀之後，黑幕 0.4 秒淡出再拿掉。"""
+    _boot_fade.n += 1
+    if _boot_fade.n < 4:
+        return
+    a = boot_cover.color.a - time.dt / 0.4
+    if a <= 0:
+        destroy(boot_cover)
+        destroy(boot_driver)
+    else:
+        boot_cover.color = color.rgba(0, 0, 0, a)
+
+
+_boot_fade.n = 0
+boot_driver = Entity(update=_boot_fade, ignore_paused=True)
 
 
 if __name__ == "__main__":
