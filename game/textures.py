@@ -780,58 +780,85 @@ def mag_stacks(seed):
     return img
 
 
-def _tile_noise(rng, w, h, gw, gh):
-    """可以無縫重複的平滑雜訊：週期 gw × gh 的隨機格子，三倍大放大後取中間那一塊。值 0～1。"""
+def _wrap_lerp(vals, n):
+    """vals 每一列是幾個隨機控制點，沿著橫向平滑內插成 n 格，頭尾接得起來（可以無縫重複）。"""
     import numpy as np
-    g = np.array([[rng.random() for _ in range(gw)] for _ in range(gh)], np.float32)
-    big = Image.fromarray((np.tile(g, (3, 3)) * 255).astype("uint8")).resize((w * 3, h * 3), Image.BICUBIC)
-    return np.asarray(big, np.float32)[h:2 * h, w:2 * w] / 255
+    k = vals.shape[1]
+    x = np.arange(n) * k / n
+    i0 = np.floor(x).astype(int) % k
+    f = x - np.floor(x)
+    f = f * f * (3 - 2 * f)
+    return vals[:, i0] * (1 - f) + vals[:, (i0 + 1) % k] * f
 
 
-def carpet_patch(seed=3, S=2048, cells=8):
-    """2F 期刊區的地毯（影片 clip5 4–10s、clip9 12s）：大片米白偏灰的條紋地毯上，一大塊一大塊直角的深炭灰區、
-    幾塊中灰區，再點綴幾條小長方形（深的嵌在淺的裡、淺的嵌在深的裡）。每塊都是順著同一個方向的細條紋。
-    整張 = cells × cells 格（每格 2 m），四邊無縫。"""
+def carpet_lines(base, dark, light, seed=1, S=1024, period=4.0, plank=(1.0, 0.25), stagger=0.5, drift=0.45,
+                 segs=48, speck=4.0, tile_var=0.008, seam=0.04, continuous=False, width=(0.25, 0.5, 0.25)):
+    """總圖的細條紋方塊地毯（照 2F／3F／6F 影片近拍）：一片片長條地毯磚錯縫排，每片上面是順著同一方向的細線，
+    線有深有淺、有長有短；磚跟磚之間顏色差一點點、線接不起來，看得出是一片一片的。
+    S 像素 = period 公尺，四邊無縫；條紋沿著 u（世界的 x 方向）。
+    dark／light = (線的顏色, 門檻（幾個標準差，越小線越多）, 最多蓋掉底色幾成)。
+    continuous=True：線一路連過去、看不到磚縫（6F 的毛圈地毯）。"""
     import numpy as np
-    rng = random.Random(seed)
     nr = np.random.default_rng(seed)
-    px_m = S / (cells * 2.0)
-    zone = np.full((S, S), 2, np.uint8)                  # 2 = 米白、1 = 中灰、0 = 深炭灰
+    ppm = S / period
+    pw, ph = int(round(plank[0] * ppm)), int(round(plank[1] * ppm))
+    nx, ny = S // pw, S // ph
+    base = np.array(base, np.float32)
+    kern = np.asarray(width, np.float32)
+    r = len(kern) // 2
 
-    def rect(w_m, h_m, k):
-        snap = px_m * 0.25                               # 對齊 25 公分（一片長條地毯的寬）
-        x = int(rng.uniform(0, S) // snap * snap)
-        y = int(rng.uniform(0, S) // snap * snap)
-        w, h = int(w_m * px_m // snap * snap), int(h_m * px_m // snap * snap)
-        for dx in (0, -S):                               # 超出邊界的部分從另一邊接回來
-            for dy in (0, -S):
-                x0, y0 = max(0, x + dx), max(0, y + dy)
-                x1, y1 = min(S, x + dx + w), min(S, y + dy + h)
-                if x1 > x0 and y1 > y0:
-                    zone[y0:y1, x0:x1] = k
+    def field(h, w):
+        prof = nr.normal(0, 1, h)
+        prof = np.convolve(np.concatenate([prof[-r:], prof, prof[:r]]), kern, "valid")    # 線的粗細（一兩個像素）
+        prof /= prof.std()
+        along = _wrap_lerp(nr.normal(0, 1, (h, max(2, w // segs))), w)    # 同一條線沿路變深變淺、斷斷續續
+        return prof[:, None] + drift * along
 
-    for _ in range(6):
-        rect(rng.uniform(4.0, 9.0), rng.uniform(1.5, 4.5), 0)      # 大塊深炭灰
-    for _ in range(4):
-        rect(rng.uniform(3.0, 6.0), rng.uniform(1.0, 3.0), 1)      # 中灰
-    for _ in range(16):
-        rect(rng.uniform(0.75, 2.5), rng.choice((0.25, 0.5, 0.75)), rng.choice((0, 0, 1, 2, 2)))   # 小長方形點綴
-    tones = np.array(((66, 66, 68), (124, 122, 116), (172, 168, 155)), np.float32)
-    stripes = (nr.normal(0, 1, (S, 1)) * 7                           # 順著同一個方向的細條紋
-               + np.repeat(nr.normal(0, 1, (S, S // 16)), 16, axis=1) * 4
-               + nr.normal(0, 1, (S, S)) * 3)
-    img = tones[zone] + stripes[..., None]
+    def paint(img, f):
+        for (col, t, a), sgn in ((dark, -1), (light, 1)):
+            x = np.clip((sgn * f - t) / 0.9, 0, 1)
+            m = (x * x * (3 - 2 * x) * a)[..., None]
+            img = img * (1 - m) + np.array(col, np.float32) * m
+        return img
+
+    if continuous:
+        tv = np.repeat(np.repeat(1 + nr.normal(0, tile_var, (ny, nx)), ph, 0), pw, 1)[..., None]
+        img = paint(base * tv, field(S, S))
+    else:
+        img = np.zeros((S, S, 3), np.float32)
+        for j in range(ny):
+            cols = (np.arange(pw) + int(round(stagger * pw * (j % 2)))) % S
+            for i in range(nx):
+                tile = paint(np.broadcast_to(base * (1 + nr.normal(0, tile_var)), (ph, pw, 3)), field(ph, pw))
+                tile[0] *= 1 - seam
+                tile[:, 0] *= 1 - seam
+                img[j * ph:(j + 1) * ph, (cols + i * pw) % S] = tile
+    if speck:      # 毛圈的顆粒感
+        sp = np.kron(nr.normal(0, 1, (S // 2, S // 2)), np.ones((2, 2))) * 0.6 + nr.normal(0, 1, (S, S)) * 0.4
+        img = img + sp[..., None] * speck
     return Image.fromarray(img.clip(0, 255).astype("uint8"))
 
 
-def carpet_dark(seed=5, S=512):
-    """2F 校史區和論文區的深炭灰地毯（影片 clip4、clip6 14s、clip8）：幾乎全黑的灰，很細的橫條紋。一張 = 2 m。"""
-    import numpy as np
-    nr = np.random.default_rng(seed)
-    rows = nr.normal(0, 1, (S, 1)) * 5
-    img = 54 + rows + nr.normal(0, 1, (S, S)) * 4
-    img = np.repeat(img[..., None], 3, axis=2) * np.array((1.0, 1.0, 1.04), np.float32)
-    return Image.fromarray(img.clip(0, 255).astype("uint8"))
+# 各樓層的地毯磚（顏色從影片量的；遊戲裡地板的光大約是 1 倍，所以這裡就是畫面上的顏色）
+CARPETS = {
+    # 3F（影片 IMG_5325）：米白底灰細線、暖灰、炭黑底淺灰細線三種長條磚，25 × 100 公分錯縫
+    "f3_light": dict(base=(222, 221, 217), dark=((150, 150, 148), 0.35, 0.8), light=((240, 240, 238), 0.9, 0.4), seed=11),
+    "f3_mid": dict(base=(124, 122, 113), dark=((82, 81, 77), 0.5, 0.7), light=((170, 168, 160), 0.6, 0.6), seed=12),
+    "f3_dark": dict(base=(46, 46, 49), dark=((30, 30, 32), 0.8, 0.5), light=((132, 132, 134), 0.45, 0.65), seed=13),
+    # 2F（影片 IMG_5326 clip5、clip9）：同一款條紋磚，米灰／中灰／深炭灰，色調偏暖
+    "f2_light": dict(base=(174, 169, 150), dark=((126, 122, 106), 0.45, 0.7), light=((198, 194, 178), 0.8, 0.5), seed=21),
+    "f2_mid": dict(base=(120, 118, 108), dark=((82, 80, 74), 0.5, 0.65), light=((162, 160, 150), 0.6, 0.55), seed=22),
+    "f2_dark": dict(base=(62, 62, 61), dark=((40, 40, 40), 0.9, 0.5), light=((140, 140, 136), 0.5, 0.55), seed=23),
+    # 4F–6F（影片 IMG_5323）：走道是淺灰毛圈地毯配深灰細線，書架底下一條深灰；50 × 50 公分方塊、線連過去
+    "f6_light": dict(base=(144, 140, 131), dark=((84, 82, 78), 0.9, 0.9), light=((168, 165, 156), 1.5, 0.3), seed=31, plank=(0.5, 0.5),
+                     stagger=0, drift=0.7, segs=24, speck=9.0, tile_var=0.006, seam=0, continuous=True, width=(0.3, 0.4, 0.3)),
+    "f6_dark": dict(base=(88, 86, 82), dark=((58, 57, 55), 0.9, 0.8), light=((118, 116, 110), 1.2, 0.4), seed=32, plank=(0.5, 0.5),
+                    stagger=0, drift=0.7, segs=24, speck=7.0, tile_var=0.006, seam=0, continuous=True, width=(0.3, 0.4, 0.3)),
+}
+
+
+def carpet_tile(name):
+    return carpet_lines(**CARPETS[name])
 
 
 def _old_photo(rng, w, h, kind=None, tone=None):
@@ -1330,11 +1357,6 @@ def books_hd(seed, light=True, rows=6, palette=None):
         d.rectangle([0, bottom, S, int((s + 1) * rh)], fill=(150, 150, 150))   # 層板（3D 層板會蓋在上面）
     img = img.resize((512, 512), Image.LANCZOS)
     return _noise(img, 3, rng)
-
-
-def photo_tile(path, size=512):
-    """讀一張從影片截下來的材質。"""
-    return Image.open(path).convert("RGB").resize((size, size), Image.LANCZOS)
 
 
 def tile_hd():

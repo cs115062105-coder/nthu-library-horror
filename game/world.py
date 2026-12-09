@@ -340,6 +340,9 @@ def ellipse_pts(center, a, b, rot, a0, a1, n=14):
     return pts
 
 
+# 4F–6F 的地毯（6F 影片 IMG_5323）：走道是淺灰毛圈地毯，每排書架底下鋪一條深灰（書架前後各多出半公尺）
+CARPET_UPPER = dict(tones=["f6_light", "f6_dark"], zones=[("shelves", 1, 0.5, 0.25)])
+
 FLOORS = {
     "1F": dict(level=LEVEL_1F, floor="tile", banks=[], safe=set(),
                hanging={(3, 6): ("聯合櫃臺", "Service Counter"), (13, 4): ("自助取書區", "Smart Bookshelves · Self Pick-up"),
@@ -386,7 +389,7 @@ FLOORS = {
                        {'kind': 'exhibit', 'h': 2.3, 'pts': [(15.78, 9.79), (16.28, 10.2), (16.63, 10.74), (16.8, 11.36), (16.78, 12.01), (16.55, 12.61), (16.15, 13.12), (15.61, 13.48), (14.99, 13.66), (14.35, 13.64), (13.74, 13.42), (13.22, 13.03), (12.86, 12.5), (12.67, 11.88), (12.68, 11.23)]},
                        {'kind': 'low', 'h': 1.0, 'pts': [(8.22, 17.48), (7.95, 17.22), (7.84, 16.86), (7.9, 16.48), (8.13, 16.19), (8.48, 16.03), (8.86, 16.06), (9.18, 16.26), (9.37, 16.59), (9.38, 16.96), (9.21, 17.3)]}]),
     "2F": dict(big_history=True, glass_view="atrium",  # 使用者：玻璃外面是旺宏館內部（圖書館在旺宏館裡）
-               level=LEVEL_2F, floor="carpet_patch", floor_rep=0.125, floor_shade=1.0, pillar_benches={(23, 26), (18, 16), (28, 21), (33, 16), (28, 16)}, island=((17.1, 15.75), 2.5, 1.6, -29), stools=8, carts=3, banks=[], safe=set(), lift_doors=[(19, 11), (20, 11)],
+               level=LEVEL_2F, pillar_benches={(23, 26), (18, 16), (28, 21), (33, 16), (28, 16)}, island=((17.1, 15.75), 2.5, 1.6, -29), stools=8, carts=3, banks=[], safe=set(), lift_doors=[(19, 11), (20, 11)],
                wall_tex="wallw", ceiling_tex="plaster", white=True, band_windows=True,
                sign_colors=((236, 236, 246), (72, 58, 128)),
                shelf_labels=["學位論文 Theses"],
@@ -405,9 +408,13 @@ FLOORS = {
                slat_band=1.3,    # 影片 clip7 10–16s：深咖啡木條天花板只在「校史展示區」長櫃上方那一帶，其他地方是白色天花板
                ceiling_regions=[("ceiling", 5.5, 0.5, 12.5, 5.5)],
                grid_ceilings=[(34.5, 11.5, 39, 30.5), (25, 27, 33, 31), (28.5, 16.6, 34.5, 19.6), (19, 16.6, 23.5, 19.6)],   # 論文區、矮書架上方黑色格柵（影片 clip6、clip9）
-               # 地毯（影片）：校史區沿著玻璃那一帶、論文區是深炭灰，其他地方是米白／中灰／深灰拼塊
-               floor_regions=[("carpet_dark", 25, 27, 33, 31, 1)],
-               dark_band=dict(inner=[(5.5, 16.6), (13.0, 16.6), (13.24, 16.19), (17.22, 19.26), (18.87, 20.85), (21.47, 23.9), (22.79, 25.78), (25.46, 30.79), (25.6, 30.6)]),
+               # 地毯（影片 clip4–9）：一片片條紋長條磚。走道米灰；每組沙發、矮書架、論文區、沿著玻璃的校史區底下是深炭灰；
+               # 電腦區和東邊窗前閱覽桌那一帶中灰；期刊牆前的走道嵌一條深色長條
+               carpet=dict(tones=["f2_light", "f2_dark", "f2_mid"], zones=[
+                   ("rect", 2, 3.5, 0.5, 13.5, 16.5), ("rect", 2, 35.6, 11.5, 39.5, 31.5), ("cells", 1, "x", (0, 0)),
+                   ("band", 1, [(5.5, 16.6), (13.0, 16.6), (13.24, 16.19), (17.22, 19.26), (18.87, 20.85), (21.47, 23.9), (22.79, 25.78), (25.46, 30.79), (25.6, 30.6)]),
+                   ("rect", 1, 24.5, 26.5, 32.5, 30.5), ("shelves", 1, 0.5, 0.25), ("cells", 1, "c", (0.9, 0.75)),
+                   ("rect", 1, 23.5, 13.25, 29.5, 13.5)]),
                tri_lights=[(6, 8), (10, 8), (6, 12), (10, 12), (8, 14)],
                label_counter=dict(a=(7.6, 18.0), b=(11.6, 19.6), lines=("校史展示區", "University History")),
                # 影片 0:20–0:34 電腦共學區：一排排白色電腦長桌、鋪綠格子桌巾的圓桌、海報板、左手邊一道霧面玻璃牆
@@ -427,7 +434,7 @@ FLOORS = {
                        {'kind': 'low', 'h': 1.0, 'pts': ellipse_pts((17.1, 15.75), 2.5, 1.6, -29, 215, 325)}]),
     "3F": dict(av_line=dict(center=(-1.35, 44.0), R=31.0, mid=-43.0, modules=5),   # 雙人聆賞席：沿著落地窗排一直線（R 30.2→31 讓後面柱子旁留得出走道）
                # 排法（使用者說的）：沙發 玻璃 沙發 電視電視 沙發 玻璃 沙發 …
-               level=LEVEL_3F, floor="carpet_3f", island=((21.08, 15.79), 2.3, 1.4, 25), stools=8, carts=3, banks=[], safe=set(), lift_doors=[(23, 10), (24, 10)],
+               level=LEVEL_3F, island=((21.08, 15.79), 2.3, 1.4, 25), stools=8, carts=3, banks=[], safe=set(), lift_doors=[(23, 10), (24, 10)],
                wall_tex="wallw", ceiling_tex="plaster", white=True, band_windows=True, white_shelves=True,
                sign_colors=((236, 236, 246), (72, 58, 128)), blind_col=(58, 58, 64, 240),
                shelf_labels=["DVD 影片", "CD 音樂"], shelf_fill="dvd", label_colors=((232, 104, 30), (255, 255, 255)),
@@ -455,13 +462,23 @@ FLOORS = {
                         (16, 6): ("團體室 · 紅氣球", "Group Room"), (28, 13): ("服務台", "Information Desk"),
                         (21, 13): ("資訊島", "Information Retrieval")},
                posters=[((1, 13), (-1, 0), "missing"), ((20, 12), (0, -1), "notice"), ((30, 30), (0, 1), "missing")],
-               # 照 3F 實景照片：深咖啡條紋地毯、白色天花板、整面窗配深色捲簾、小舞台是木地板
+               # 地毯（影片 IMG_5325）：米白、暖灰、炭黑三色條紋長條磚。走道和開放區米白；膠囊區、服務台、書庫炭黑，
+               # 書庫東邊每條走道的炭黑往窗邊伸出去、長短不一；聆賞席底下暖灰，前面一條米白再一大條炭黑；電視區波浪椅那塊炭黑，
+               # 南邊木條牆前留一條米白走道
+               carpet=dict(tones=["f3_light", "f3_dark", "f3_mid"], zones=[
+                   ("cells", 1, "x", (0, 0)),
+                   ("rect", 1, 0.5, 12.6, 17.5, 16.5), ("rect", 1, 28.6, 12.6, 32.4, 16.6), ("rect", 1, 26.6, 16.6, 39.6, 25.6),
+                   *[("rect", 1, 39.6, r + 0.2, 39.6 + n, r + 0.8) for r, n in ((16, 0.75), (17, 1.75), (18, 1.0), (19, 2.25),
+                                                                              (21, 1.25), (22, 2.0), (23, 0.75), (24, 1.5))],
+                   ("ring", 2, (-1.35, 44.0), 28.0, 32.3, (16.6, 30.6)), ("ring", 1, (-1.35, 44.0), 33.1, 35.6, (16.6, 29.75)),
+                   ("rect", 1, 27.4, 26.9, 35.0, 29.75)]),
+               # 白色天花板、整面窗配深色捲簾、小舞台是木地板
                floor_regions=[("wood", 8, 7, 12, 11)], practice_room=(8, 7, 11, 10),
                bell_lights=[],     # 吊燈改掛在聆賞席每座電視櫃上方（av_line）
                curves=[{'kind': 'glass', 'pts': [(10.5, 16.5), (10.53, 17.98), (11.82, 18.61), (13.07, 19.3), (14.29, 20.05), (15.47, 20.87), (16.61, 21.74), (17.7, 22.66), (18.75, 23.64), (19.74, 24.67), (20.68, 25.75), (21.57, 26.88), (22.39, 28.05), (23.16, 29.25), (23.87, 30.5)]},
                        {'kind': 'low', 'h': 1.0, 'pts': ellipse_pts((21.08, 15.79), 2.3, 1.4, 25, 35, 145)},    # 資訊島
                        {'kind': 'low', 'h': 1.0, 'pts': ellipse_pts((21.08, 15.79), 2.3, 1.4, 25, 215, 325)}]),
-    "4F": dict(level=LEVEL_4F, floor="carpet_6f", stools=14, carts=4, banks=[], safe=set(), lift_doors=[(23, 11), (24, 11)],
+    "4F": dict(level=LEVEL_4F, carpet=CARPET_UPPER, stools=14, carts=4, banks=[], safe=set(), lift_doors=[(23, 11), (24, 11)],
                # 使用者：4F、5F 整層跟 6F 差不多，只差書櫃跟電梯後面的空間 → 外觀照 6F
                shelf_fill="light", end_style="blue", label_colors=((40, 110, 190), (245, 248, 252)), grid_ceilings=[(24.5, 12.6, 34.5, 17.5, "slats"), (16.5, 12.5, 24.5, 18.5, "grid")], bay_prefix="40",
                wall_tex="wallw", ceiling_tex="plaster", white=True, band_windows=True, white_shelves=True,
@@ -499,7 +516,7 @@ _UPPER = dict(banks=[], safe=set(), wall_tex="wallw", white=True, band_windows=T
               # 使用者：電梯就在樓梯間左邊（核心南面），兩部銀灰色電梯，左邊黑色亮面牆掛樓層指引
               lift_doors=[(23, 11), (24, 11)],
               spiral=(31.5, 39.5))    # 南邊研究小間旁的螺旋梯
-FLOORS["5F"] = dict(_UPPER, level=LEVEL_5F, floor="carpet_6f", stools=14, carts=4, ceiling_tex="plaster",
+FLOORS["5F"] = dict(_UPPER, level=LEVEL_5F, carpet=CARPET_UPPER, stools=14, carts=4, ceiling_tex="plaster",
                     shelf_fill="light", end_style="blue", label_colors=((40, 110, 190), (245, 248, 252)), grid_ceilings=[(24.5, 12.6, 34.5, 17.5, "slats"), (16.5, 12.5, 24.5, 18.5, "grid")], bay_prefix="50",
                     shelf_labels=["500 社會科學類", "510 統計", "520 教育", "550 經濟", "570 政治", "580 法律",
                                   "600 中國史地類", "700 世界史地類", "800 語言文學類", "850 中國文學", "900 藝術類"],
@@ -511,7 +528,7 @@ FLOORS["5F"] = dict(_UPPER, level=LEVEL_5F, floor="carpet_6f", stools=14, carts=
                              (36, 38): ("研究小間", "Individual Study Rooms"), (15, 7): ("中文圖書", "Oriental Language Books")},
                     posters=[((5, 17), (0, -1), "missing"), ((26, 11), (0, 1), "notice"), ((36, 34), (1, 0), "missing")],
                     art=dict(cells=[28, 29, 31, 32], row=11, title=(30, ("藝想空間 I", "Art Wall I"))))
-FLOORS["6F"] = dict(_UPPER, level=LEVEL_6F, floor="carpet_6f", dark_stacks=True, ceiling_tex="plaster", shelf_fill="light", end_style="blue",
+FLOORS["6F"] = dict(_UPPER, level=LEVEL_6F, carpet=CARPET_UPPER, dark_stacks=True, ceiling_tex="plaster", shelf_fill="light", end_style="blue",
                     stools=14, carts=4,
                     # 照 6F 實拍影片：灰色條紋地毯、白色書架配藍色分類牌、酒紅色單人沙發
                     label_colors=((40, 110, 190), (245, 248, 252)), bay_prefix="60",
@@ -976,15 +993,11 @@ class World:
         self.t["light_books"] = [t(tx.books_hd(i, rows=6)) for i in range(4)]
         self.t["light_books5"] = [t(tx.books_hd(i + 4, rows=5)) for i in range(3)]   # 3F：跟 DVD 架一樣五層
         self.t["theses"] = [t(tx.books_hd(i + 30, rows=6, palette=tx.THESIS)) for i in range(2)]   # 2F 學位論文
-        for f in sorted(PHOTOS.glob("carpet_*.png")):     # 從各樓層影片截下來的地毯
-            self.t[f.stem] = t(tx.photo_tile(f, 1024))
         self.t["stripes6"] = t(tx.stripes((160, 158, 152), (72, 70, 70), 23))
         self.t["leaf"] = t(tx.leaf())
         self.t["mags"] = [t(tx.magazines(i)) for i in range(4)]
         self.t["covers"] = [t(tx.mag_covers(i)) for i in range(6)]
         self.t["stacks"] = [t(tx.mag_stacks(i)) for i in range(4)]
-        self.t["carpet_patch"] = t(tx.carpet_patch())     # 2F 期刊區：米白／中灰／深灰長條拼塊地毯
-        self.t["carpet_dark"] = t(tx.carpet_dark())       # 2F 校史區、論文區：深炭灰地毯
         self.t["screens"] = [t(tx.screen_hd(self.font_path, i)) for i in range(4)]
         self.t["keyboard"] = t(tx.keyboard())
         self.t["posters"] = [t(tx.library_poster(self.font_path, i)) for i in range(len(tx.LIB_POSTERS))]
@@ -1024,9 +1037,10 @@ class World:
     def build(self):
         w, d = self.cols * CELL, self.rows * CELL
         center = Vec3((self.cols - 1) * CELL / 2, 0, -(self.rows - 1) * CELL / 2)
-        Entity(model="quad", position=center, scale=(w, d), rotation_x=90, texture=self.t[self.spec["floor"]],
-               texture_scale=(self.cols * self.spec.get("floor_rep", 1), self.rows * self.spec.get("floor_rep", 1)),
-               color=color.rgb(*[SHADE * self.spec.get("floor_shade", 1.0)] * 3))
+        if "carpet" not in self.spec:     # 地毯樓層等書架擺好再鋪（書架底下的顏色不一樣），見 carpet_floor
+            Entity(model="quad", position=center, scale=(w, d), rotation_x=90, texture=self.t[self.spec["floor"]],
+                   texture_scale=(self.cols * self.spec.get("floor_rep", 1), self.rows * self.spec.get("floor_rep", 1)),
+                   color=color.rgb(*[SHADE * self.spec.get("floor_shade", 1.0)] * 3))
         ceiling = self.spec.get("ceiling_tex", "ceiling")
         k = 1 if ceiling in ("plaster", "slats") else 3    # 嵌燈兩公尺一盞；礦纖板 60 公分一塊
         Entity(model="quad", position=center + Vec3(0, WALL_H, 0), scale=(w, d), rotation_x=-90,
@@ -1133,11 +1147,10 @@ class World:
             self.island_terminals(*self.spec["island"])
         if "circle" in self.spec:
             self.circle(self.spec["circle"])
+        if "carpet" in self.spec:
+            self.carpet_floor(self.spec["carpet"])
         for name, *rect in self.spec.get("floor_regions", []):
             self.floor_region(name, *rect)
-        if "dark_band" in self.spec:     # 2F 校史區：沿著弧形玻璃的深炭灰地毯
-            outer = next(s["pts"] for s in self.spec["curves"] if s["kind"] == "glass")
-            self.floor_band("carpet_dark", outer, self.spec["dark_band"]["inner"])
         if "practice_room" in self.spec:
             self.practice_room(*self.spec["practice_room"])
         for cell in self.spec.get("bell_lights", []):
@@ -3495,32 +3508,122 @@ class World:
         Entity(model="quad", position=Vec3((x0 + x1) / 2, 0.006, (z0 + z1) / 2), scale=(w, d), rotation_x=90,
                texture=self.t[name], texture_scale=(w / CELL * rep, d / CELL * rep), color=color.rgb(SHADE, SHADE, SHADE))
 
-    def floor_band(self, name, outer, inner, n=48):
-        """沿著弧形玻璃的一條地板（2F 校史區的深色地毯）：內外兩條折線照長度各取 n 個點，接成一條四邊形帶子。"""
-        def resample(pts):
-            P = [Vec3(c * CELL, 0, -r * CELL) for c, r in pts]
+    def carpet_tex(self, name):
+        """地毯磚貼圖第一次用到才做（textures.CARPETS），做好留著給之後的樓層。"""
+        key = ("carpet", name)
+        if key not in self.t:
+            self.t[key] = Texture(tx.carpet_tile(name), filtering="mipmap")
+        return self.t[key]
+
+    def carpet_floor(self, spec):
+        """照影片鋪地毯：整層切成 25 公分一格（地毯磚的寬），先填好每一格是哪一種顏色（走道淺、書架和座位底下深…），
+        同色的格子併成長方形，每種顏色一個 mesh。貼圖座標直接用世界座標（一張 4 m），所以磚縫和條紋在色塊之間接得起來，
+        整層也看不出每幾公尺重複一次的花紋（原本照片小塊每 2 m 重複，3F 變成黑白斑馬紋、4–6F 一條條淺色線）。
+        沿著弧形落地窗的那幾圈（ring、band）不切格子，直接做成平滑的弧形薄片鋪在上面，邊緣才不會變成鋸齒。
+        zones 依序蓋上去（格子座標，可以有小數）：
+          ("rect", 顏色, c0, r0, c1, r1)            長方形，c0／c1 是左右邊、r0／r1 是上下邊
+          ("cells", 顏色, 字元們, (往左右擴, 往上下擴)) 格子圖裡這些字元的格子（例如沙發 c）往外擴幾格
+          ("shelves", 顏色, 前後多幾公尺, 兩端多幾公尺)  每排書架底下
+          ("ring", 顏色, (圓心 c, r), 半徑0, 半徑1, 第幾列到第幾列)  沿著弧形落地窗的一圈（只留這幾列之間）
+          ("band", 顏色, 內緣折線)                    弧形玻璃（curves 的 glass）跟內緣折線之間那一帶"""
+        import numpy as np
+        k = 8                                    # 一格 2 m 切成 8 × 8 塊 25 公分
+        W, H = self.cols * k, self.rows * k
+        Z = np.zeros((H, W), np.uint8)
+        smooth = {}                              # 顏色 → 一塊塊凸多邊形（格子座標），鋪在格子地毯上面
+
+        def ij(c, r):
+            return int(round((c + 0.5) * k)), int(round((r + 0.5) * k))
+
+        def rect(t, c0, r0, c1, r1):
+            (i0, j0), (i1, j1) = ij(min(c0, c1), min(r0, r1)), ij(max(c0, c1), max(r0, r1))
+            Z[max(0, j0):max(0, j1), max(0, i0):max(0, i1)] = t
+
+        def clip(poly, a, b, d):                 # 只留 a·c + b·r + d ≥ 0 那一邊
+            out = []
+            for p, q in zip(poly, poly[1:] + poly[:1]):
+                fp, fq = a * p[0] + b * p[1] + d, a * q[0] + b * q[1] + d
+                if fp >= 0:
+                    out.append(p)
+                if (fp >= 0) != (fq >= 0):
+                    s = fp / (fp - fq)
+                    out.append((p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s))
+            return out
+
+        def resample(pts, n):                    # 折線照長度平均取 n 個點
+            P = [Vec3(c, 0, r) for c, r in pts]
             seg = [(q - p).length() for p, q in zip(P, P[1:])]
             total, out, i, acc = sum(seg), [], 0, 0.0
-            for k in range(n):
-                s = total * k / (n - 1)
+            for m in range(n):
+                s = total * m / (n - 1)
                 while i < len(seg) - 1 and acc + seg[i] < s:
                     acc += seg[i]
                     i += 1
-                t = min(1.0, max(0.0, (s - acc) / seg[i])) if seg[i] else 0.0
-                out.append(P[i] + (P[i + 1] - P[i]) * t)
+                f = min(1.0, max(0.0, (s - acc) / seg[i])) if seg[i] else 0.0
+                out.append(P[i] + (P[i + 1] - P[i]) * f)
             return out
-        O, I = resample(outer), resample(inner)
-        verts, tris, uvs = [], [], []
-        for o, q in zip(O, I):
-            o = o + (o - q).normalized() * 0.5          # 外緣往玻璃外推一點，塞到玻璃底下
-            for v in (o, q):
-                verts.append(Vec3(v.x, 0.005, v.z))
-                uvs.append((v.x / CELL, v.z / CELL))
-        for k in range(n - 1):
-            a, b, c, d = 2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 3
-            tris += [a, b, c, b, d, c]
-        Entity(model=Mesh(vertices=verts, triangles=tris, uvs=uvs), texture=self.t[name], double_sided=True,
-               color=color.rgb(SHADE, SHADE, SHADE))
+
+        for op, t, *a in spec["zones"]:
+            if op == "rect":
+                rect(t, *a)
+            elif op == "cells":
+                chars, (pc, pr) = a
+                for r, row in enumerate(self.level):
+                    for c, ch in enumerate(row):
+                        if ch in chars:
+                            rect(t, c - 0.5 - pc, r - 0.5 - pr, c + 0.5 + pc, r + 0.5 + pr)
+            elif op == "shelves":
+                mz, mx = a[0] / CELL, a[1] / CELL
+                for cells in self.shelf_runs.values():
+                    cs = [c for c, _ in cells]
+                    r = cells[0][1]
+                    rect(t, min(cs) - 0.5 - mx, r - mz, max(cs) + 0.5 + mx, r + mz)
+            elif op == "ring":
+                (cc, rc), R0, R1, (rmin, rmax) = a
+                for deg in range(0, 90):         # 圓心在樓層西南邊外面，這一圈只會經過東北那四分之一
+                    q = []
+                    for R, d in ((R0, deg), (R1, deg), (R1, deg + 1), (R0, deg + 1)):
+                        q.append((cc + R * math.cos(math.radians(d)), rc - R * math.sin(math.radians(d))))
+                    q = clip(clip(clip(clip(q, 0, 1, -rmin), 0, -1, rmax), 1, 0, 0.5), -1, 0, self.cols - 0.5)
+                    if len(q) >= 3:
+                        smooth.setdefault(t, []).append(q)
+            elif op == "band":
+                outer = next(s["pts"] for s in self.spec["curves"] if s["kind"] == "glass")
+                O, I = resample(outer, 48), resample(a[0], 48)
+                O = [o + (o - i).normalized() * 0.25 for o, i in zip(O, I)]     # 外緣往玻璃外推一點，塞到玻璃底下
+                for m in range(47):
+                    smooth.setdefault(t, []).append([(v.x, v.z) for v in (O[m], I[m], I[m + 1], O[m + 1])])
+
+        P = 4.0          # 一張地毯貼圖 = 4 m（textures.carpet_lines 的 period）
+        shade = SHADE * self.spec.get("floor_shade", 1.0)
+        for t, name in enumerate(spec["tones"]):
+            verts, tris, uvs = [], [], []
+
+            def add(pts, y=0.0):                 # 一塊凸多邊形（格子座標）→ 扇形三角形
+                n = len(verts)
+                for c, r in pts:
+                    x, z = c * CELL, -r * CELL
+                    verts.append(Vec3(x, y, z))
+                    uvs.append((x / P, z / P))
+                for m in range(1, len(pts) - 1):
+                    tris.extend((n, n + m, n + m + 1))
+
+            growing = {}         # 同一段 (i0, i1) 一列一列往下長，長不下去就收成一個長方形
+            for j in range(H + 1):
+                runs = set()
+                if j < H:
+                    edge = np.diff(np.concatenate(([0], (Z[j] == t).astype(np.int8), [0])))
+                    runs = set(zip(np.flatnonzero(edge == 1).tolist(), np.flatnonzero(edge == -1).tolist()))
+                for key in [key for key in growing if key not in runs]:
+                    (c0, r0), (c1, r1) = [(i / k - 0.5, jj / k - 0.5) for i, jj in ((key[0], growing.pop(key)), (key[1], j))]
+                    add([(c0, r0), (c1, r0), (c1, r1), (c0, r1)])
+                for key in runs:
+                    growing.setdefault(key, j)
+            for q in smooth.get(t, []):
+                add(q, 0.004)
+            if verts:
+                Entity(model=Mesh(vertices=verts, triangles=tris, uvs=uvs), texture=self.carpet_tex(name),
+                       double_sided=True, color=color.rgb(shade, shade, shade))
 
     def practice_room(self, c0, r0, c1, r1):
         """3F 小舞台：木紋牆板、北牆一面投影布幕，南邊兩排弧形的咖啡色軟墊階梯。"""
