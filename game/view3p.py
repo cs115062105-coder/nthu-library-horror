@@ -93,7 +93,7 @@ class ThirdPerson:
         elif g.moving:
             b.walk_anim(10 if g.running else 6)
         else:
-            b.stand()
+            b.idle()
         # 鏡頭：從頭往右後方拉，中間碰到東西就停在東西前面
         pivot = p.camera_pivot
         want = Vec3(SIDE, UP, -BACK) if self.mode == 1 else Vec3(0, UP + 0.15, BACK)

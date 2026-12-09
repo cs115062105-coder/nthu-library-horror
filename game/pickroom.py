@@ -81,9 +81,7 @@ def dress_char(p, key):
 def make_person(key):
     lk = LOOK[key]
     p = Person(shirt=color.rgb32(*lk["shirt"]), pants=lk["pants"], hair=lk["hair"], style=lk["style"],
-               glasses=lk["glasses"])
-    if lk.get("hood"):
-        p.hoodie()
+               glasses=lk["glasses"], top="hoodie" if lk.get("hood") else "jacket")
     dress_char(p, key)
     return p
 

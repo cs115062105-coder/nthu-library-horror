@@ -175,6 +175,37 @@ void main() {
 """, default_input={})
 
 
+# ---------- 人物蒙皮：身體是連續的一層皮，關節附近的點同時跟兩根骨頭動（像 Mixamo 角色那樣彎起來是順的） ----------
+# 每個點的 uv 存骨頭：u = 主骨頭編號，v = 第二根骨頭編號 + 權重 × 0.5；bones[] 每幀由 npc.Person 算好送進來。
+person_skin_shader = Shader(name="person_skin", language=Shader.GLSL, vertex="""\
+#version 140
+uniform mat4 p3d_ModelViewProjectionMatrix;
+uniform mat4 p3d_ModelMatrix;
+uniform mat4 bones[12];
+uniform vec3 bind_off;
+in vec4 p3d_Vertex;
+in vec3 p3d_Normal;
+in vec4 p3d_Color;
+in vec2 p3d_MultiTexCoord0;
+out vec4 vertex_color;
+out vec3 world_pos;
+out vec3 world_normal;
+
+void main() {
+    int a = int(p3d_MultiTexCoord0.x + 0.5);
+    float vb = p3d_MultiTexCoord0.y + 0.0001;
+    int b = int(floor(vb));
+    float w = (vb - float(b)) * 2.0;
+    mat4 m = bones[a] * (1.0 - w) + bones[b] * w;
+    vec4 p = m * vec4(p3d_Vertex.xyz + bind_off, 1.0);
+    gl_Position = p3d_ModelViewProjectionMatrix * p;
+    vertex_color = p3d_Color;
+    world_pos = (p3d_ModelMatrix * p).xyz;
+    world_normal = normalize(mat3(p3d_ModelMatrix) * (mat3(m) * p3d_Normal));
+}
+""", fragment=person_shader.fragment, default_input={})
+
+
 # ---------- Mac：把所有 shader 翻成 OpenGL 2.1 看得懂的舊寫法 ----------
 # Mac 的 Panda3D 只開 OpenGL 2.1（GLSL 1.20），#version 130／140 的 shader 會編譯失敗，
 # 整個退回沒有光影、沒有霧的畫面（使用者：Mac 比 Windows 灰、平）。
@@ -206,7 +237,7 @@ def to_glsl120(src, fragment):
 def downgrade_all():
     from ursina.shader import imported_shaders
     from ursina.shaders import unlit_shader
-    for sh in set(list(imported_shaders.values()) + [lit_shader, person_shader, _unlit, unlit_shader]):
+    for sh in set(list(imported_shaders.values()) + [lit_shader, person_shader, person_skin_shader, _unlit, unlit_shader]):
         if getattr(sh, "language", None) != Shader.GLSL or getattr(sh, "_tj120", False):
             continue
         object.__setattr__(sh, "vertex", to_glsl120(sh.vertex, False))

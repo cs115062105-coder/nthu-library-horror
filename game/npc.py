@@ -6,13 +6,16 @@
       趁他低頭讀書時躡手躡腳靠近按 E，或在他逃跑時追上去碰到他，就抓到了。
 """
 import math
+import os
+import weakref
 import random
 from collections import deque
 
-from ursina import Entity, Texture, Vec3, color, destroy, raycast, scene, time
+from panda3d.core import BoundingSphere, LMatrix4f, Point3, PTA_LMatrix4f
+from ursina import Entity, Texture, Vec3, application, color, destroy, raycast, scene, time
 
 import body
-from shading import person_shader
+from shading import person_shader, person_skin_shader
 
 import nav
 import textures as tx
@@ -99,44 +102,255 @@ def bubble(text, font_path, fg, bg=(255, 255, 255)):
     return Texture(tx.sign([text], font_path, w=128, h=64, bg=bg, fg=fg, sizes=[40]), filtering="bilinear")
 
 
+TAU = 2 * math.pi
+
+
+def _periodic(keys, t):
+    """keys = [(t, 值), ...]（t 從 0 開始、首尾相接）→ 平滑內插（Catmull-Rom）。"""
+    n = len(keys)
+    i = max(j for j in range(n) if keys[j][0] <= t)
+    t0, v0 = keys[i]
+    t1, v1 = keys[(i + 1) % n]
+    tm, vm = keys[i - 1]
+    t2, v2 = keys[(i + 2) % n]
+    if i == n - 1:
+        t1 += 1.0
+    if i == 0:
+        tm -= 1.0
+    if i + 2 >= n:
+        t2 += 1.0
+    u = (t - t0) / (t1 - t0)
+    m0 = (v1 - vm) / (t1 - tm) * (t1 - t0)
+    m1 = (v2 - v0) / (t2 - t0) * (t1 - t0)
+    u2, u3 = u * u, u * u * u
+    return (2 * u3 - 3 * u2 + 1) * v0 + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * v1 + (u3 - u2) * m1
+
+
+# 步態（一隻腳一個週期：0 = 腳跟著地，0.6 左右腳尖離地，之後往前擺）。度數：髖往前彎、膝蓋彎、腳掌仰角（腳尖往上為正）
+GAIT_KEYS = {
+    "walk": dict(hip=[(0.0, 24), (0.12, 21), (0.3, 6), (0.5, -11), (0.6, -7), (0.75, 16), (0.88, 27)],
+                 knee=[(0.0, 4), (0.12, 16), (0.3, 6), (0.45, 7), (0.6, 36), (0.72, 60), (0.85, 30), (0.95, 6)],
+                 pitch=[(0.0, 18), (0.07, 2), (0.1, 0), (0.25, 0), (0.42, 0), (0.52, -12), (0.62, -34), (0.7, -24),
+                        (0.8, -6), (0.9, 10)]),
+    "run": dict(hip=[(0.0, 32), (0.15, 16), (0.32, -14), (0.42, -18), (0.55, 5), (0.75, 50), (0.88, 42)],
+                knee=[(0.0, 22), (0.12, 40), (0.3, 24), (0.42, 22), (0.55, 70), (0.7, 110), (0.85, 70), (0.95, 30)],
+                pitch=[(0.0, 10), (0.1, -2), (0.25, -5), (0.38, -25), (0.48, -40), (0.6, -20), (0.8, 0), (0.92, 12)]),
+}
+GAIT_N = 96
+GAIT = {name: [tuple(_periodic(k[part], i / GAIT_N) for part in ("hip", "knee", "pitch")) for i in range(GAIT_N)]
+        for name, k in GAIT_KEYS.items()}
+THIGH, SHIN, ANKLE = 0.42, 0.355, 0.075
+HEEL, TOE = (-0.07, -0.075), (0.212, -0.07)       # 鞋底兩端相對腳踝 (z, y)
+
+
+def _gait(u, run):
+    """週期上 u（0~1）的 (髖, 膝, 腳掌仰角)，走路和跑步照 run 混合。"""
+    f = u * GAIT_N
+    i = int(f) % GAIT_N
+    j = (i + 1) % GAIT_N
+    t = f - int(f)
+    w = [a + (b - a) * t for a, b in zip(GAIT["walk"][i], GAIT["walk"][j])]
+    if run <= 0:
+        return w
+    r = [a + (b - a) * t for a, b in zip(GAIT["run"][i], GAIT["run"][j])]
+    return [a + (b - a) * run for a, b in zip(w, r)]
+
+
+def _sole_low(h, k, p):
+    """腿照 (髖, 膝, 腳掌仰角) 擺好時，鞋底最低點比髖關節低多少（負的）。"""
+    a1, a2, ap = math.radians(h), math.radians(h - k), math.radians(p)
+    ay = -THIGH * math.cos(a1) - SHIN * math.cos(a2)
+    cp, sp = math.cos(ap), math.sin(ap)
+    return min(ay + HEEL[0] * sp + HEEL[1] * cp, ay + TOE[0] * sp + TOE[1] * cp)
+
+
+def _ss(a, b, x):
+    t = min(1.0, max(0.0, (x - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+
+UPPER = 0.33                 # 肩膀到手肘
+HIP_B, TORSO_B, ARM_B, ELBOW_B, LEG_B, KNEE_B, FOOT_B = 0, 1, 2, 4, 6, 8, 10     # 骨頭編號（左右各一根的 +side）
+_SKIN_UV = {}
+_LIVE = weakref.WeakSet()
+_task = None
+SKIN = os.environ.get("TJ_NOSKIN") != "1"     # TJ_NOSKIN=1：退回一節一節的舊做法（比較、除錯用）
+
+
+def _skin_weights(mesh, kind, side):
+    """每個點跟哪兩根骨頭、各佔多少：關節上下幾公分內慢慢從上一根換到下一根，彎起來皮膚是連續拉過去的。"""
+    key = (getattr(mesh, "shape_key", None), kind, side)
+    if key[0] is not None and key in _SKIN_UV:
+        return _SKIN_UV[key]
+    out = []
+    for v in mesh.vertices:
+        y = v[1]
+        d = -y                       # 從這節的關節往下量多遠
+        if kind == "torso":
+            x, z = v[0], v[2]
+            sd = 0 if x < 0 else 1
+            if y < -0.03:            # 下擺、褲子屁股：跟著骨盆，前面和兩側的布被大腿帶著走（坐下時下擺蓋在大腿上）
+                a, b = HIP_B, LEG_B + sd
+                w = _ss(-0.03, -0.1, y) * _ss(0.01, 0.06, abs(x)) * (0.45 + 0.25 * _ss(-0.02, 0.06, z))
+            elif y > 0.42 and abs(x) > 0.13:     # 肩膀：衣服跟著手臂動一點，袖子接上去才順
+                a, b = TORSO_B, ARM_B + sd
+                w = 0.45 * _ss(0.13, 0.2, abs(x)) * _ss(0.42, 0.53, y)
+            else:                    # 腰：越往下越跟著骨盆
+                a, b, w = TORSO_B, HIP_B, _ss(0.14, -0.05, y)
+        elif kind == "arm":          # 整條袖子／手臂：肩膀 → 手肘
+            if d < UPPER / 2:
+                a, b, w = ARM_B + side, TORSO_B, 0.85 * (1 - _ss(-0.05, 0.12, d))
+            else:
+                a, b, w = ARM_B + side, ELBOW_B + side, _ss(UPPER - 0.075, UPPER + 0.075, d)
+        elif kind == "elbow":        # 手
+            a, b, w = ELBOW_B + side, ARM_B + side, 1 - _ss(-0.055, 0.055, d)
+        elif kind == "leg":          # 整條褲管：髖 → 膝蓋 → 腳踝
+            if d < THIGH / 2:
+                a, b, w = LEG_B + side, HIP_B, 1 - _ss(-0.02, 0.12, d)
+            elif d < THIGH + SHIN / 2:
+                a, b, w = LEG_B + side, KNEE_B + side, _ss(THIGH - 0.07, THIGH + 0.07, d)
+            else:
+                a, b, w = KNEE_B + side, FOOT_B + side, _ss(THIGH + SHIN - 0.035, THIGH + SHIN + 0.035, d)
+            if w > 0.5 and b != HIP_B:   # 主骨頭換成權重大的那根（只是編碼，結果一樣）
+                a, b, w = b, a, 1 - w
+        elif kind == "knee":
+            a = KNEE_B + side
+            if d < SHIN / 2:
+                b, w = LEG_B + side, 1 - _ss(-0.06, 0.06, d)
+            else:
+                b, w = FOOT_B + side, _ss(SHIN - 0.035, SHIN + 0.035, d)
+        else:                        # foot：腳踝上面的襪口跟著小腿
+            a, b, w = FOOT_B + side, KNEE_B + side, 1 - _ss(-0.035, 0.035, d)
+        out.append((a, b + 0.5 * min(w, 0.998)))
+    if key[0] is not None:
+        _SKIN_UV[key] = out
+    return out
+
+
+def _skin_task(task):
+    for p in list(_LIVE):
+        if p.skin_np.is_empty():
+            _LIVE.discard(p)
+        elif p.root.enabled:
+            p.skin_update()
+    return task.cont
+
+
 class Person:
-    """小人：hip 底下掛身體、頭、手腳（模型在 body.py 捏），坐下時只要調 hip 高度和腳、膝蓋的角度。"""
+    """小人：hip 底下掛身體、頭、手腳（模型在 body.py 捏），動作都是轉關節。
+    top：上衣（"jacket" 敞開的外套、"hoodie" 帽T、"tee" T 恤、"shirt" 襯衫）；build："m"／"f" 體型；
+    fit：褲型（"loose" 寬褲、"jogger" 縮口棉褲、"slim" 窄管）；style：髮型（body.HAIR_STYLES）。"""
 
     def __init__(self, shirt, pants, hair, skin=color.rgb32(235, 200, 170), style="short", glasses=True,
-                 shoes=(60, 50, 45)):
+                 shoes=(60, 50, 45), top="jacket", build=None, fit="loose", inner=(44, 44, 50), sleeves="long",
+                 hood=False, belt=None, shoe_kind="sneaker", sole=None, sock=(236, 236, 236)):
         rgb = lambda c: c if isinstance(c, tuple) else (int(round(c[0] * 255)), int(round(c[1] * 255)), int(round(c[2] * 255)))
-        skin, pants, hair = rgb(skin), rgb(pants), rgb(hair)
-        self.skin = skin
+        tint = lambda c: color.rgb32(*c) if isinstance(c, tuple) else c
+        skin, pants, hair, shoes = rgb(skin), rgb(pants), rgb(hair), rgb(shoes)
+        build = build or ("f" if style in ("long", "bun", "ponytail", "bob") else "m")
+        if belt is None:
+            belt = top == "shirt"
+        if sole is None:
+            sole = (236, 236, 232) if max(shoes) < 200 else (220, 220, 216)
+        B = body.BUILDS[build]
+        self.skin, self.style, self.build = skin, style, build
         self.root = Entity()
         self.hip = Entity(parent=self.root, y=0.85)
         self.torso = Entity(parent=self.hip)
         self.parts = []
-        self.shirt_parts = [self._part(self.torso, body.shirt_shape(), shirt)]
-        self._part(self.torso, body.body_shape(skin, pants))
-        self.head = Entity(parent=self.torso, y=0.79, scale=0.8)     # 頭約身高的 1/7
-        self._part(self.head, body.head_shape(skin, hair, style))
-        self.glasses = self._part(self.head, body.glasses_shape())
+        self.shirt_parts = [self._part(self.torso, body.top_shape(top, build, hood), tint(shirt))]
+        self.inner = self._part(self.torso, body.inner_shape(build), tint(inner)) if top == "jacket" else None
+        self._part(self.torso, body.trunk_shape(skin, pants, build, belt))
+        self.head = Entity(parent=self.torso, y=0.79, scale=body.HEAD_SCALE)     # 頭（含頭髮）約身高的 1/7
+        self._part(self.head, body.head_shape(skin, body.shade(hair, 0.8), build))
+        self.hair_part = self._part(self.head, body.hair_shape(style), tint(hair))
+        self.glasses = self._part(self.head, body.glasses_shape(build))
         self.glasses.enabled = glasses
-        self.arms, self.elbows, self.hands, self.legs, self.knees = [], [], [], [], []
+        self.lids = self._part(self.head, body.lid_shape(skin, build))      # 眨眼用的眼皮，平常關著
+        self.lids.enabled = False
+        self.top = top
+        self.arms, self.elbows, self.hands, self.legs, self.knees, self.feet = [], [], [], [], [], []
         for side in (-1, 1):
-            arm = Entity(parent=self.torso, position=(side * 0.2, 0.56, 0))
-            self.shirt_parts.append(self._part(arm, body.upper_sleeve_shape(), shirt))
-            elbow = Entity(parent=arm, y=-0.33)
-            self.shirt_parts.append(self._part(elbow, body.fore_sleeve_shape(), shirt))
-            self._part(elbow, body.hand_shape(skin, side))      # 掌心朝身體
+            arm = Entity(parent=self.torso, position=(side * B["arm"][0], B["arm"][1], 0))
+            short = sleeves == "short"
+            if SKIN:
+                self.shirt_parts.append(self._part(arm, body.sleeve_shape(top, build, short), tint(shirt)))
+                if short:
+                    self._part(arm, body.bare_arm_shape(skin, build))
+                elbow = Entity(parent=arm, y=-UPPER)
+            else:
+                self.shirt_parts.append(self._part(arm, body.upper_sleeve_shape(top, build, short), tint(shirt)))
+                if short:
+                    self._part(arm, body.arm_skin_shape(skin, build))
+                elbow = Entity(parent=arm, y=-UPPER)
+                if short:
+                    self._part(elbow, body.forearm_skin_shape(skin, build))
+                else:
+                    self.shirt_parts.append(self._part(elbow, body.fore_sleeve_shape(top, build), tint(shirt)))
+            self._part(elbow, body.hand_shape(skin, side, build))      # 掌心朝身體
             self.arms.append(arm)
             self.elbows.append(elbow)
             self.hands.append(Entity(parent=elbow, y=-0.34))           # 手上拿東西就掛在這裡
-        for x in (-0.088, 0.088):
-            leg = Entity(parent=self.hip, position=(x, 0, 0))
-            self._part(leg, body.thigh_shape(pants))
-            knee = Entity(parent=leg, y=-0.42)
-            self._part(knee, body.shin_shape(pants, shoes))
+        for side in (-1, 1):
+            leg = Entity(parent=self.hip, position=(side * B["leg"], 0, 0))
+            self._part(leg, (body.leg_shape if SKIN else body.thigh_shape)(fit, build), tint(pants))   # 整條褲管掛在髖關節
+            knee = Entity(parent=leg, y=-THIGH)
+            if not SKIN:
+                self._part(knee, body.shin_shape(fit, build), tint(pants))
+            foot = Entity(parent=knee, y=-SHIN)
+            self._part(foot, body.foot_shape(shoes, shoe_kind, sole, sock, build))
             self.legs.append(leg)
             self.knees.append(knee)
-        self.rest()
+            self.feet.append(foot)
         self.walk_t = 0.0
         self.hat = self.bag = None
+        self.habit = None              # 走路的小習慣：None 自然擺手／"pockets" 插口袋／"strap" 抓書包帶／"phone" 滑手機
+        self.phone = self.held_book = None
+        self._seed = random.uniform(0, 100)            # 每個人呼吸、換腳、眨眼的節奏不一樣
+        self._mode, self._anim_t = None, -9.0
+        self._blink_at = time.time() + random.uniform(1, 5)
+        self._blend = 0.0
+        if SKIN:
+            self._build_skin()
+        self.stand()
+
+    def _build_skin(self):
+        """把身體、四肢的零件換成蒙皮：零件搬到 self.skin_np 底下，點的位置交給 shader 照骨頭算。
+        頭（含頭髮、眼鏡）和之後才掛上去的東西（書包、領帶、手上拿的）照舊硬硬地跟著關節。"""
+        global _task
+        self.skin_np = Entity(parent=self.root)
+        self._bones = [self.hip, self.torso] + [j for grp in (self.arms, self.elbows, self.legs, self.knees, self.feet)
+                                                for j in grp]
+        self._unbind = [LMatrix4f.translate_mat(-j.getPos(self.skin_np)) for j in self._bones]
+        self._pta = PTA_LMatrix4f.empty_array(len(self._bones))
+        kinds = {id(self.torso): ("torso", 0)}
+        for side in (0, 1):
+            for grp, kind in ((self.arms, "arm"), (self.elbows, "elbow"), (self.legs, "leg"), (self.knees, "knee"),
+                              (self.feet, "foot")):
+                kinds[id(grp[side])] = (kind, side)
+        for e in self.parts:
+            kind = kinds.get(id(e.parent))
+            if kind is None:
+                continue
+            off = e.parent.getPos(self.skin_np)
+            m = e.model
+            m.uvs = _skin_weights(m, *kind)
+            m.generate()
+            e.parent = self.skin_np
+            e.shader = person_skin_shader
+            e.set_shader_input("bind_off", Vec3(off))
+        self.skin_np.setShaderInput("bones", self._pta)
+        # 點的位置是 shader 算的，引擎看到的範圍不對（近拍時手腳會被當成在畫面外剪掉）→ 整個人給一顆夠大的球，底下不用再檢查
+        self.skin_np.node().setBounds(BoundingSphere(Point3(0, 0.9, 0), 1.35))
+        self.skin_np.node().setFinal(True)
+        _LIVE.add(self)
+        if _task is None:
+            _task = application.base.taskMgr.add(_skin_task, "person_skin", sort=45)
+
+    def skin_update(self):
+        sk = self.skin_np
+        for i, j in enumerate(self._bones):
+            self._pta[i] = self._unbind[i] * j.getMat(sk)
 
     def _part(self, parent, mesh, tint=None, **kw):
         """掛一塊人物 mesh 上去，換成人物用的 shader。"""
@@ -145,6 +359,12 @@ class Person:
         e.shader = person_shader          # 霧和相機位置從場景根節點繼承（shading.set_fog）
         self.parts.append(e)
         return e
+
+    def _drop(self, e):
+        if e is not None:
+            if e in self.parts:
+                self.parts.remove(e)
+            destroy(e)
 
     def add_bruise(self):
         """痛扁時臉上多一塊傷（瘀青、黑眼圈、腫包、流鼻血……）。"""
@@ -156,79 +376,225 @@ class Person:
 
     def clear_bruises(self):
         for e in getattr(self, "bruises", []):
-            if e in self.parts:
-                self.parts.remove(e)
-            destroy(e)
+            self._drop(e)
         self.bruises = []
 
     def set_glasses(self, on):
         self.glasses.enabled = on
 
     def hoodie(self):
-        self.shirt_parts.append(self._part(self.torso, body.hood_shape(), self.shirt_parts[0].color))
+        """外套加一頂放下來的帽子（帽T 本身已經有帽子）。"""
+        if self.top != "hoodie" and not getattr(self, "_hood", None):
+            self._hood = self._part(self.torso, body.hood_shape(self.build, self.top if self.top in ("hoodie", "jacket")
+                                                                 else "jacket"), self.shirt_parts[0].color)
+            self.shirt_parts.append(self._hood)
 
     def dress(self, jacket=None, hat=None, bag=None):
-        """換穿著：外套顏色、帽子（"cap" 棒球帽／"beanie" 毛帽／None）、書包顏色（None 就不背）。"""
+        """換穿著：外套顏色、帽子（("cap", 顏色) 棒球帽／("beanie", 顏色) 毛帽／None）、書包顏色（None 就不背）。"""
         if jacket is not None:
             for part in self.shirt_parts:
                 part.color = color.rgb32(*jacket)
-        for e in (self.hat, self.bag):
-            if e:
-                e.enabled = False
+        self._drop(self.hat)
+        self._drop(self.bag)
         self.hat = self.bag = None
+        self.hair_part.model = body.hair_shape(self.style, hat[0] if hat else None)    # 帽子底下露出來的頭髮
         if hat:
             shape = body.cap_shape(hat[1]) if hat[0] == "cap" else body.beanie_shape(hat[1])
             self.hat = self._part(self.head, shape)
         if bag:
-            self.bag = self._part(self.torso, body.backpack_shape(bag), z=-0.17, y=0.1)
+            self.bag = self._part(self.torso, body.backpack_shape(bag, self.build))
+        elif self.habit == "strap":
+            self.set_habit(None)
+
+    def set_habit(self, habit):
+        """走路／站著的小習慣（沒背書包就不會抓書包帶）。"""
+        if habit == "strap" and not self.bag:
+            habit = None
+        self.habit = habit
+        self._drop(self.phone)
+        self.phone = None
+        if habit == "phone":      # 右手拿著，螢幕朝臉
+            self.phone = self._part(self.hands[1], body.phone_shape(), position=(-0.02, 0.07, 0.0),
+                                    rotation=(0, -90, 0))
+
+    def _props(self, sitting=False, book=False):
+        if self.phone:
+            self.phone.enabled = not sitting
+        if book and self.held_book is None:
+            self.held_book = self._part(self.torso, body.open_book_shape((150, 50, 45)), position=(0, 0.33, 0.27),
+                                        rotation=(-48, 0, 0))
+        if self.held_book is not None:
+            self.held_book.enabled = book
+
+    def _habit_arms(self, swing=(0.0, 0.0)):
+        """把習慣的手勢蓋在擺手上（swing = 兩手原本的擺幅，習慣的手只留一點點）。"""
+        h = self.habit
+        if not h:
+            return
+        for i, arm in enumerate(self.arms):
+            out = 1 if i == 0 else -1
+            if h == "pockets":       # 上臂往後一點、往內轉，前臂往前插進前面的口袋
+                arm.rotation = (-5 - 0.1 * swing[i], out * 18, -out * 2)
+                self.elbows[i].rotation = (-24, 0, 0)
+            elif h == "strap":       # 手肘彎起來，手抓在胸前的書包背帶上
+                arm.rotation = (2 - 0.1 * swing[i], out * 30, out * 8)
+                self.elbows[i].rotation = (-132, 0, 0)
+            elif h == "phone" and i == 1:    # 手肘靠在腰邊、前臂往上，手機在胸口前面
+                arm.rotation = (2 - 0.05 * swing[i], -16, -4)
+                self.elbows[i].rotation = (-100, 0, 0)
+        if h == "phone":
+            self.head.rotation_x += 16
+
+    # ------------------------------------------------------------ 動作
+    def tick(self):
+        """每幀呼叫：眨眼（每 2～6 秒眨一次，0.12 秒）。"""
+        now = time.time()
+        if now >= self._blink_at:
+            self.lids.enabled = True
+            if now >= self._blink_at + 0.12:
+                self.lids.enabled = False
+                self._blink_at = now + random.uniform(2.0, 6.0)
 
     def rest(self):
-        """手自然垂下：稍微離開身體、手肘微彎。"""
+        """手自然垂下：稍微離開身體、往前一點、手肘微彎。"""
         for i, arm in enumerate(self.arms):
-            arm.rotation_z = 7 if i == 0 else -7
-            self.elbows[i].rotation_x = -12
-
-    def walk_anim(self, rate):
-        self.walk_t += time.dt * rate
-        swing = math.sin(self.walk_t) * 30
-        for i, leg in enumerate(self.legs):
-            leg.rotation_x = swing if i else -swing
-            self.knees[i].rotation_x = max(0.0, leg.rotation_x) * 1.3 + 5     # 往後擺的那隻腳膝蓋彎
-        for i, arm in enumerate(self.arms):
-            arm.rotation_x = -swing * 0.65 if i else swing * 0.65
-            self.elbows[i].rotation_x = -12 - max(0.0, -arm.rotation_x) * 0.8     # 手往前擺時手肘彎多一點
-        self.hip.y = 0.85 - abs(math.cos(self.walk_t)) * 0.025 + 0.012       # 走路時身體上下輕輕晃
-        self.hip.rotation_y = swing * 0.18                                   # 臀部跟著腳轉
-        self.torso.rotation_y = -swing * 0.42                                # 肩膀反方向轉
-        self.torso.rotation_z = math.sin(self.walk_t) * 1.5
+            arm.rotation_x = -3
+            arm.rotation_z = 6 if i == 0 else -6
+            self.elbows[i].rotation_x = -14
 
     def stand(self):
-        self.hip.y = 0.85
-        self.hip.rotation_y = 0
+        """站好（馬上換成這個姿勢；劇情動畫先叫這個再擺手）。"""
+        self._mode = "stand"
+        self.hip.position = (0, 0.85, 0)
+        self.hip.rotation = (0, 0, 0)
         self.torso.rotation = (0, 0, 0)
         self.head.rotation = (0, 0, 0)
-        for part in self.legs + self.arms + self.knees:
-            part.rotation_x = 0
+        for i, leg in enumerate(self.legs):
+            leg.rotation = (0, 0, 2.0 if i == 0 else -2.0)          # 兩腳稍微打開
+            self.knees[i].rotation_x = 0
+            self.feet[i].rotation = (0, -7 if i == 0 else 7, 0)     # 腳尖稍微朝外
         self.rest()
+        self._props()
+        self._habit_arms()
 
-    def sit(self):
-        self.hip.y = 0.5
-        self.hip.rotation_y = 0
-        self.torso.rotation_y = self.torso.rotation_z = 0
-        for leg in self.legs:
-            leg.rotation_x = -85      # 大腿往前平放
-        for knee in self.knees:
-            knee.rotation_x = 85      # 小腿垂下來
+    def _pose(self):
+        return [self.hip.y, self.hip.x, self.hip.rotation_y, self.hip.rotation_z, self.torso.rotation_x,
+                self.torso.rotation_y, self.torso.rotation_z] + \
+               [v for i in (0, 1) for v in (self.legs[i].rotation_x, self.knees[i].rotation_x, self.feet[i].rotation_x,
+                                            self.arms[i].rotation_x, self.elbows[i].rotation_x)]
+
+    def _set_pose(self, v):
+        self.hip.y, self.hip.x, self.hip.rotation_y, self.hip.rotation_z = v[:4]
+        self.torso.rotation_x, self.torso.rotation_y, self.torso.rotation_z = v[4:7]
+        for i in (0, 1):
+            a, b, c, d, e = v[7 + 5 * i: 12 + 5 * i]
+            self.legs[i].rotation_x, self.knees[i].rotation_x, self.feet[i].rotation_x = a, b, c
+            self.arms[i].rotation_x, self.elbows[i].rotation_x = d, e
+
+    def idle(self):
+        """站著不動時每幀呼叫：慢慢呼吸、偶爾把重心換到另一隻腳；剛停下來的那一下從走路姿勢收回來。"""
+        now = time.time()
+        if self._mode == "walk" and now - self._anim_t < 0.3:
+            self._from, self._blend = self._pose(), 1.0
+        elif self._mode not in ("idle", "walk"):
+            self._blend = 0.0
+            self._props()
+        self._mode, self._anim_t = "idle", now
+        self.tick()
+        t = now + self._seed
+        breathe = math.sin(t * 1.6)
+        shift = math.sin(t * 0.42) * 0.7 + math.sin(t * 0.17) * 0.3        # 換腳：慢、不規則
+        pose = [0.85 - 0.006 * abs(shift), 0.012 * shift, 1.5 * shift, -2.4 * shift, -0.5 * breathe, -1.2 * shift,
+                1.6 * shift]
+        for i in (0, 1):
+            relax = max(0.0, shift if i == 0 else -shift)                   # 沒踩重心那隻腳膝蓋微彎
+            pose += [-2 * relax, 5 * relax, -3 * relax, -3 - 0.6 * breathe, -14 - 1.5 * breathe]
+        if self._blend > 0:
+            self._blend = max(0.0, self._blend - time.dt / 0.28)
+            k = self._blend * self._blend * (3 - 2 * self._blend)
+            pose = [a + (b - a) * k for a, b in zip(pose, self._from)]
+        self._set_pose(pose)
+        self.head.rotation = (0.4 * breathe, 0, -0.8 * shift)
+        for i, leg in enumerate(self.legs):
+            leg.rotation_z = (2.0 if i == 0 else -2.0) + 2.4 * shift
+            self.feet[i].rotation_y = -7 if i == 0 else 7
         for i, arm in enumerate(self.arms):
-            arm.rotation_x = -25      # 上臂往前、前臂放在桌上
-            arm.rotation_z = 0
-            self.elbows[i].rotation_x = -60
+            arm.rotation_z = (6 + 0.5 * breathe) if i == 0 else -(6 + 0.5 * breathe)
+            arm.rotation_y = self.elbows[i].rotation_y = self.elbows[i].rotation_z = 0
+        self._habit_arms()
+
+    def walk_anim(self, rate):
+        """走路／跑步（rate = 每秒走過多少弧度的步伐週期；7 以下是走路，10 以上是跑步）。
+        腳照步態曲線擺，髖關節的高度算到「最低的那隻鞋剛好踩在地上」，身體自然一上一下；
+        骨盆跟著腳轉、肩膀反方向轉、手跟另一邊的腳一起往前擺。"""
+        now = time.time()
+        if self._mode != "walk" or now - self._anim_t > 0.3:
+            self.walk_t = 0.3 * TAU          # 從兩腳差不多併攏的那一刻開始走，不會一開始就劈腿
+            if self._mode not in ("walk", "idle"):
+                self._props()
+        self._mode, self._anim_t = "walk", now
+        self.tick()
+        self.walk_t += time.dt * rate
+        run = min(1.0, max(0.0, (rate - 7.5) / 2.5))
+        u = (self.walk_t / TAU) % 1.0
+        hs, low = [], 0.0
+        for i in (0, 1):                     # 0 = 左腳（晚半個週期），1 = 右腳
+            ui = (u + 0.5 * (i == 0)) % 1.0
+            h, k, p = _gait(ui, run)
+            hs.append(h)
+            self.legs[i].rotation = (-h, 0, 0)
+            self.knees[i].rotation_x = k
+            self.feet[i].rotation = (-(p - (h - k)), 0, 0)
+            low = min(low, _sole_low(h, k, p))
+        sway = math.sin(TAU * (u - 0.55))
+        self.hip.position = (-0.012 * sway * (1 - 0.5 * run), -low + 0.03 * run * (1 - math.cos(2 * TAU * (u - 0.2))) / 2, 0)
+        diff = hs[1] - hs[0]                 # 正的 = 右腳在前
+        self.hip.rotation = (0, -0.12 * diff, 3.0 * sway * (1 - 0.4 * run))
+        self.torso.rotation = (3 + 8 * run, 0.22 * diff, -2.0 * sway * (1 - 0.4 * run))
+        self.head.rotation = (-(3 + 8 * run) * 0.6, -0.1 * diff, 0.5 * sway)
+        sw = []
+        for i, arm in enumerate(self.arms):
+            s = -(0.62 + 0.45 * run) * (hs[i] - (6 + 4 * run))         # 手跟同一邊的腳反著擺
+            arm.rotation = (-s, 0, (6 if i == 0 else -6) * (1 - 0.3 * run))
+            self.elbows[i].rotation = (-((14 + 0.5 * max(0.0, s)) * (1 - run) + (85 + 0.25 * s) * run), 0, 0)
+            sw.append(s)
+        if run < 0.3:
+            self._habit_arms(sw)
+
+    def sit(self, table=True, book=False):
+        """坐下：大腿往前微微向下、小腿垂直、腳掌平貼地板；有桌子就前臂放桌上，沒桌子就手放大腿上；
+        book=True 就是兩手把書捧在胸前、低頭看。"""
+        self._mode = "sit"
+        self.hip.position = (0, 0.5, 0)
+        self.hip.rotation = (0, 0, 0)
+        self.torso.rotation = (0, 0, 0)
+        self.head.rotation = (0, 0, 0)
+        for i, leg in enumerate(self.legs):
+            leg.rotation = (-80, 0, 5 if i == 0 else -5)            # 膝蓋稍微打開
+            self.knees[i].rotation_x = 76
+            self.feet[i].rotation = (4, -6 if i == 0 else 6, 0)
+        for i, arm in enumerate(self.arms):
+            if book:
+                arm.rotation = (-16, 0, 7 if i == 0 else -7)        # 上臂貼著身體、手肘彎起來捧書
+                self.elbows[i].rotation = (-112, 0, 0)
+            elif table:
+                arm.rotation = (-24, 0, 6 if i == 0 else -6)        # 上臂往前、前臂放在桌上
+                self.elbows[i].rotation_x = -62
+            else:
+                arm.rotation = (-14, 0, 9 if i == 0 else -9)        # 手放在大腿上
+                self.elbows[i].rotation_x = -52
+        if book:
+            self.head.rotation_x = 14
+        self._props(sitting=True, book=book)
+        if book:          # 書放在兩手中間，手指從下面托著
+            a, b = (h.getPos(self.torso) for h in self.hands)
+            self.held_book.position = Vec3((a + b) / 2) + Vec3(0, 0.07, 0.01)
 
 
 class Librarian(Person):
     def __init__(self, game):
         super().__init__(shirt=color.rgb32(240, 240, 236), pants=(50, 52, 60), hair=(70, 68, 66), style="side",
-                         skin=(228, 192, 160), shoes=(30, 28, 28))
+                         skin=(228, 192, 160), shoes=(30, 28, 28), top="shirt", fit="slim", shoe_kind="dress")
         self.game = game
         self._part(self.torso, body.tie_shape((30, 80, 60)))
         self._part(self.torso, body.vest_shape((40, 110, 80)))          # 圖書館的綠色背心、名牌
@@ -273,7 +639,7 @@ class Librarian(Person):
         if self.pause > 0:          # 站著東張西望
             self.pause -= time.dt
             self.root.rotation_y += math.sin(self.pause * 2) * 40 * time.dt
-            self.stand()
+            self.idle()
         else:
             goal = self.lookout or self.target
             if goal is None:
@@ -401,6 +767,7 @@ class Roommate(Person):
                     self.state, self.timer = "look", random.uniform(1.3, 2.0)
                 else:
                     self.state, self.timer = "study", random.uniform(3.5, 6.5)
+            self.tick()
             if self.state == "study":   # 低頭狂讀
                 self.root.rotation_y = self.face
                 self.torso.rotation_x = 18
@@ -471,7 +838,7 @@ class Hunter(Person):
         if self.pause > 0:
             self.pause -= time.dt
             self.root.rotation_y += math.sin(self.pause * 2) * 50 * time.dt
-            self.stand()
+            self.idle()
         else:
             goal = self.lookout or self.target
             if goal is None:

@@ -28,6 +28,17 @@ LOOKS = {   # 路人的樣子：(外套顏色候選, 褲子, 頭髮, 帽子機�
     "市民": ([(170, 120, 90), (120, 140, 160), (200, 180, 140)], (90, 80, 70), (80, 70, 60), 0.2, 0.3),
 }
 
+STYLES = {   # 髮型（長髮、包頭、馬尾、鮑伯頭是女生的身材）
+    "學生": ["short", "short", "side", "bangs", "bangs", "long", "long", "bun", "ponytail", "bob"],
+    "教授": ["short", "side", "side"],
+    "市民": ["short", "side", "bob", "long", "bun"],
+}
+TOPS = {
+    "學生": ["hoodie", "hoodie", "jacket", "jacket", "tee"],
+    "教授": ["shirt"],
+    "市民": ["jacket", "jacket", "shirt", "tee"],
+}
+
 BARKS = {
     "學生": ["期中考到底考哪幾章……", "我昨天也說要擺爛，結果讀到三點。", "這層的冷氣好強。", "有人看到我的悠遊卡嗎？",
              "線代好難，我好想回家。", "噓——圖書館不要講話啦。"],
@@ -117,17 +128,21 @@ def dress_outfit(person, outfit):
 class NPC(Person):
     def __init__(self, who, rng, font_path, outfit=None):
         shirts, pants, hair, hat_p, bag_p = LOOKS[who]
-        style = rng.choice(["short", "short", "side", "bangs", "long", "bun"] if who != "教授" else ["short", "side"])
+        style = rng.choice(STYLES[who])
         skin = rng.choice([(235, 200, 170), (225, 188, 155), (240, 210, 185), (205, 165, 130)])
         if who == "學生":
             hair = rng.choice([hair, hair, (55, 38, 28), (95, 62, 40), (140, 100, 70)])
             pants = rng.choice([pants, (40, 45, 60), (70, 95, 140), (150, 135, 105), (30, 30, 34)])
+        top = rng.choice(TOPS[who])                     # 帽T、拉鍊外套、T 恤、襯衫
         super().__init__(shirt=color.rgb32(*rng.choice(shirts)), pants=pants, hair=hair, skin=skin, style=style,
                          shoes=rng.choice([(60, 50, 45), (235, 235, 235), (40, 40, 45), (120, 80, 50)]),
-                         glasses=rng.random() < (0.7 if who == "教授" else 0.45))
+                         glasses=rng.random() < (0.7 if who == "教授" else 0.45), top=top,
+                         fit="slim" if who == "教授" else rng.choice(["loose", "loose", "jogger", "slim"]),
+                         sleeves="short" if top == "tee" and rng.random() < 0.5 else "long",
+                         hood=top == "jacket" and rng.random() < 0.4,
+                         inner=rng.choice([(44, 44, 50), (236, 236, 232), (60, 60, 66), (40, 60, 100)]),
+                         shoe_kind="dress" if who == "教授" else "sneaker")
         self.root.scale = rng.uniform(0.92, 1.05)       # 高矮胖瘦不一樣
-        if who == "學生" and rng.random() < 0.4:
-            self.hoodie()
         self.who = who
         if outfit:
             dress_outfit(self, outfit)
@@ -137,6 +152,9 @@ class NPC(Person):
             self.dress(hat=hat, bag=bag)
         if who == "教授":     # 教授：領帶和一本厚厚的書
             self._part(self.torso, body.tie_shape((150, 40, 40)))
+        else:                 # 走路的小習慣：有人插口袋、抓書包帶、邊走邊滑手機
+            self.set_habit(rng.choice([None, None, None, "pockets", "phone"] + (["strap", "strap"] if self.bag else [])))
+        self.reads_book = who != "教授" and rng.random() < 0.4      # 坐著時把書捧在胸前
         self.rng = rng
         self.mode = "walk"
         self.goal = None
@@ -186,7 +204,7 @@ class NPC(Person):
         self.root.position = spot[0]
         self.face = spot[2]
         self.root.rotation_y = self.face
-        self.sit()
+        self.sit(book=self.reads_book)
 
     def stand_at(self, pos, face=0):
         self.mode = "talk"
@@ -199,16 +217,16 @@ class NPC(Person):
         if self.mode in ("walk", "to_seat"):
             if self.pause > 0:
                 self.pause -= time.dt
-                self.stand()
+                self.idle()
             else:
                 if self.goal is None or not self.path:
                     if crowd.routes_left <= 0:               # 這一幀已經有人在找路了：等下一幀，不要一起算（會頓）
-                        self.stand()
+                        self.idle()
                         return
                     crowd.routes_left -= 1
                     if self.exit is not None:                # 走到樓梯口／電梯門口：等換樓層
                         self.at_exit = True
-                        self.stand()
+                        self.idle()
                         return
                     if self.mode == "to_seat" and self.goal is not None:     # 走到位子旁邊：坐下來讀一陣子
                         self.sit_at(self.seat)
@@ -230,7 +248,7 @@ class NPC(Person):
                     self.pause = self.rng.uniform(1.0, 4.0)
                     return
                 if self.give_way(game, walkable, crowd):
-                    self.stand()
+                    self.idle()
                     return
                 if self.walk_to(self.path[0]):
                     self.path.pop(0)
@@ -258,6 +276,7 @@ class NPC(Person):
             self.torso.rotation_x = 15 - 9 * lift
             self.head.rotation = (22 - 24 * lift + math.sin(self.t * 1.3) * 1.5, self.look_yaw * 0.65, 0)
         elif self.mode == "talk":
+            self.idle()
             d = game.player.position - self.root.position
             d.y = 0
             if d.length() < 4:
