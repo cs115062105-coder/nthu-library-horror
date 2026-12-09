@@ -164,12 +164,13 @@ def child_duo(side):
     g.dialog.ask()
     _steps(app, 3)
     if v.role == "roommate":
-        v.done = set(range(versus.NEED))        # 假裝考古題都拿齊了：1F 要出現「從閘門溜出去」
+        v.done = set(range(versus.NEED))        # 假裝考古題都拿齊了：出口那層要出現「從出口溜出去」
         for _ in range(30):
             g.targets()
             g.update_prompt()
             app.step()
-        v.exit_spot()                          # 這個以前被同名函式蓋掉過（#128）
+        f, k = v.exit_floor(), v.exit_spot()    # 這個以前被同名函式蓋掉過（#128）；出口每局隨機在 1F–6F
+        assert f in versus.FLOORS and k in v.world_of(f).reach(), f"出口不在走得到的地方：{f} {k}"
         v.escape()
     _wait(app, lambda: v.over, 60, "這局結束")
     _steps(app, 60)
