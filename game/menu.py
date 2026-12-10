@@ -328,6 +328,7 @@ class Lobby:
         self.screen = "title"
         self.sel = {"main": 0, "diff": 1, "settings": 0, "duo_mode": 0, "duo_room": 0}
         self.tab = 0
+        self.help_scroll, self.help_max = 0, 0     # 說明頁太長時往下捲（使用者 12/10）
         self.board_tab = 1
         self.clock_sig = None
         self.hits = []
@@ -436,6 +437,8 @@ class Lobby:
         self.screen = screen
         self.dirty = True
         self.drag = None
+        if screen == "help":
+            self.help_scroll = 0
         if sound:
             self.sound("click")
 
@@ -651,7 +654,14 @@ class Lobby:
         p.rrect((x0 + 30, 170, x1 - 30, 171), 0, fill=(255, 255, 255, 60))
         if self.tab == 2:
             self.draw_controls(p, x0, x1)
-            p.text((x1 - 30, 650), "← → 切換分頁　Esc 返回", 18, fill=GRY, anchor="rm")
+            if self.help_max > 0:     # 右邊的捲軸：看得到現在捲到哪
+                top, bottom = 186, 628
+                p.rrect((x1 - 22, top, x1 - 16, bottom), 3, fill=(255, 255, 255, 40))
+                h = (bottom - top) * (bottom - top) / (bottom - top + self.help_max)
+                y = top + (bottom - top - h) * self.help_scroll / self.help_max
+                p.rrect((x1 - 22, y, x1 - 16, y + h), 3, fill=YEL)
+            p.text((x1 - 30, 650), ("↑ ↓ 或滾輪往下滑　" if self.help_max > 0 else "") + "← → 切換分頁　Esc 返回", 18,
+                   fill=GRY, anchor="rm")
             return
         text = [GOAL, STORY, CONTROLS][self.tab]
         n, lh = (20, 30) if self.tab != 1 else (23, 36)
@@ -674,22 +684,31 @@ class Lobby:
         """操作頁：左邊按鍵表（按鍵黃色、說明白色），右邊小提示。"""
         keys, tips = CONTROLS.split("\n\n小提示\n")
         mid = x0 + (x1 - x0) * 0.52
+        top, bottom = 186, 628          # 看得到的範圍；超出去的行不畫，用 ↑↓／滾輪捲（使用者 12/10）
+        s = self.help_scroll
+
+        def put(xy, text, n, **kw):
+            if top - 4 <= xy[1] - s and xy[1] - s + n <= bottom:
+                p.text((xy[0], xy[1] - s), text, n, **kw)
         y = 192
         for ln in keys.split("\n"):
             k, _, desc = ln.strip().partition("　")
             desc = desc.strip("　 ")
-            p.text((x0 + 50, y), k.strip(), 20, fill=YEL)
+            put((x0 + 50, y), k.strip(), 20, fill=YEL)
             for j, part in enumerate(p.wrap(desc, 20, mid - x0 - 230)):
-                p.text((x0 + 190, y), part, 20)
+                put((x0 + 190, y), part, 20)
                 y += 29
             y += 3
-        p.text((mid, 192), "小提示", 22, fill=YEL)
+        end = y
+        put((mid, 192), "小提示", 22, fill=YEL)
         y = 232
         for ln in tips.split("\n"):
             for j, part in enumerate(p.wrap(ln.lstrip("· "), 19, x1 - mid - 70)):
-                p.text((mid + (0 if j == 0 else 18), y), ("·" if j == 0 else "") + part, 19)
+                put((mid + (0 if j == 0 else 18), y), ("·" if j == 0 else "") + part, 19)
                 y += 28
             y += 6
+        self.help_max = max(0, int(max(end, y) - bottom + 8))
+        self.help_scroll = min(self.help_scroll, self.help_max)
 
     def draw_settings(self, p):
         p.shade(dim=150, warm=True)
@@ -885,8 +904,15 @@ class Lobby:
 
     def set_tab(self, i):
         self.tab = i % len(HELP_TABS)
+        self.help_scroll = 0
         self.sound("tick")
         self.dirty = True
+
+    def scroll_help(self, dy):
+        v = max(0, min(self.help_max, self.help_scroll + dy))
+        if v != self.help_scroll:
+            self.help_scroll = v
+            self.dirty = True
 
     def start_drag(self, i, a, b):
         self.drag = (i, a, b)
@@ -929,6 +955,9 @@ class Lobby:
         if key == "left mouse up":
             self.drag = None
             return
+        if sc == "help" and key in ("scroll up", "scroll down"):      # 滑鼠滾輪捲說明頁
+            self.scroll_help(-60 if key == "scroll up" else 60)
+            return
         if key.endswith(" up") or key.startswith(("mouse", "scroll")) or key.endswith("hold"):
             return
         up = key in ("up arrow", "w")
@@ -959,7 +988,9 @@ class Lobby:
             elif esc:
                 self.go("main")
         elif sc == "help":
-            if left or right:
+            if up or down:
+                self.scroll_help(-60 if up else 60)
+            elif left or right:
                 self.set_tab(self.tab + (-1 if left else 1))
             elif esc or ok:
                 self.go("main")
