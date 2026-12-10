@@ -297,8 +297,7 @@ class NPC(Person):
         if fwd.length() < 0.05:
             return False
         fwd = fwd.normalized()
-        others = [n.root.position for n in crowd.npcs
-                  if n is not self and not n.away and n.mode in ("walk", "to_seat", "talk")]
+        others = [q for n, q in crowd.movers() if n is not self]
         if crowd.world is None or crowd.world is game.world:
             others.append(game.player.position)
         ahead = None
@@ -404,6 +403,7 @@ class Crowd:
     def __init__(self, game):
         self.game = game
         self.npcs = []
+        self._movers = None
         self.free = []
         self.cells = []
         self.rng = random.Random()
@@ -502,9 +502,17 @@ class Crowd:
                 out.append((n.position + Vec3(0, 1.0, 0), n.position, "抓住他！", lambda n=n: self.game.grab_wrong(n)))
         return out
 
+    def movers(self):
+        """這一幀還在走動／站著聊天的人和位置（讓路時要看；每幀只算一次，不要每個人各掃一遍全部人）。"""
+        if self._movers is None:
+            self._movers = [(n, n.root.position) for n in self.npcs
+                            if not n.away and n.mode in ("walk", "to_seat", "talk")]
+        return self._movers
+
     def update(self):
         g = self.game
         walkable = (self.world or g.world).reach()
+        self._movers = None
         self.routes_left = 1
         self.global_cd -= time.dt
         for n in self.npcs:
