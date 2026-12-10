@@ -842,10 +842,20 @@ class Roommate(Person):
             if (g.player.position - self.root.position).length() < 1.0:
                 g.catch_roommate()
                 return
-            nxt = next_step(g.world.walkable, self.root.position, self.flee_to, self)
-            arrived = step_toward(self.root, nxt, g.cfg["flee"]) and to_cell(nxt) == to_cell(self.flee_to)
+            here = Vec3(self.root.position)
+            nxt = next_step(g.world.walkable, here, self.flee_to, self)
+            stuck = (Vec3(nxt.x, 0, nxt.z) - Vec3(here.x, 0, here.z)).length() < 1e-4   # 找不到路才直接坐過去
+            if stuck and (self.flee_to - Vec3(here.x, 0, here.z)).length() > 0.6:
+                nv = nav.lookup(g.world.walkable)        # 從椅子上起身的位置卡在桌椅裡找不到路：先走到旁邊的空地再找
+                out = nv.snap(here, g.world.walkable) if nv is not None else here
+                if (out - Vec3(here.x, 0, here.z)).length() > 1e-3:
+                    nxt, stuck = out, False
+            # 使用者：室友才剛起身跑就不見了 → 以前每走到一個轉角點就被當成「到了」，直接瞬移到終點的椅子
+            step_toward(self.root, nxt, g.cfg["flee"])
             self.walk_anim(14)
-            if arrived or nxt == self.root.position:
+            left = self.flee_to - self.root.position
+            left.y = 0
+            if stuck or left.length() < 0.15:
                 self.sit_at(self.spot)
 
 
