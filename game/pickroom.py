@@ -1174,7 +1174,7 @@ def result_image(font_path, head, why, time_line, cols, foot, win=False, w=1200,
     colw = (w - 120) // 2
     for i, (who, title, rows) in enumerate(cols):
         x0 = 60 + i * colw
-        d.rounded_rectangle([x0 + 10, top, x0 + colw - 10, h - 110], 16, fill=(30, 30, 38))
+        d.rounded_rectangle([x0 + 10, top, x0 + colw - 10, h - 175], 16, fill=(30, 30, 38))
         d.text((x0 + 36, top + 18), who, font=_font_img(font_path, 28), fill=(170, 170, 175))
         d.text((x0 + 36, top + 56), title, font=_font_img(font_path, 40), fill=(245, 240, 228))
         yy = top + 118
@@ -1182,5 +1182,5 @@ def result_image(font_path, head, why, time_line, cols, foot, win=False, w=1200,
             d.text((x0 + 36, yy), r, font=_font_img(font_path, 30), fill=(220, 214, 200))
             yy += 44
     f = _font_img(font_path, 30)
-    d.text(((w - d.textlength(foot, font=f)) / 2, h - 80), foot, font=f, fill=(255, 210, 120))
+    d.text(((w - d.textlength(foot, font=f)) / 2, h - 158), foot, font=f, fill=(255, 210, 120))   # 下面留給按鈕
     return img
