@@ -66,9 +66,9 @@ CHARS = {
                 "stalker": ("埋伏者", "埋伏", "在腳下藏感應器：最多存 2 顆（每 18 秒回 1 顆），場上最多 3 顆，每顆 75 秒（放下 2 秒後隱形）。"
                             "室友走進 3.5 公尺：你收到通報、他的輪廓穿牆亮 3 秒、他變慢 2.5 秒。", 0)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。", 60),
-                 "faker": ("騙子學弟", "栽贓", "先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會變成別的樓層（最多存一次）。", 60),
+                 "faker": ("騙子學弟", "栽贓", "先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會同時出現兩個樓層，一真一假，讓他自己猜（最多存一次）。", 45),
                  "nerd": ("書呆子", "學霸模式", "最會裝路人：坐著時埋頭苦讀，頭不會跟著你的視線轉，看起來跟路人一模一樣。翻書櫃 3 秒（別人 4 秒），答錯直接換一題；拿到考古題時，抓人的晚 4 秒才收到通報。按 Q 學霸模式：下一份只要 2 秒，題目剩 2 選 1；這樣還答錯，冷卻全部退回（一局最多 2 次）。", 30),
-                 "shy": ("社恐", "隱身", "4 秒內抓人的看不到你（坐著、做任務時不能用）。", 60),
+                 "shy": ("社恐", "隱身", "6 秒內抓人的看不到你，也聽不到你的腳步聲（坐著、做任務時不能用）。", 50),
                  # 使用者（12/3）：不用走樓梯就能上下樓，防抓人的守樓梯口
                  # 使用者（12/3）：影分身——被追的時候讓鬼猜錯人；抓到分身不算抓錯，只會愣住
                  "twin": ("影分身", "分頭逃竄", "原地冒煙，變出 2 個跟你一模一樣的分身，往兩側直線衝（最多 6 秒、撞牆前散掉）。"
@@ -88,7 +88,7 @@ TRAP_MAX_CHARGE, TRAP_RECHARGE, TRAP_MAX_ON = 2, 18.0, 3   # 存幾顆、幾秒�
 TRAP_RADIUS, TRAP_HIDE = 3.5, 2.0                          # 感應半徑、放下後幾秒隱形（也是幾秒後才開始感應）
 TRAP_OUTLINE, TRAP_SLOW, TRAP_SLOW_TIME = 3.0, 0.75, 2.5   # 室友輪廓亮幾秒、減速成幾倍、減速幾秒
 SPEEDREAD = 12.0
-CLOAK = 4.0
+CLOAK = 6.0          # 使用者 12/10：社恐太弱 → 4 秒拉長到 6 秒（隱身時本來就沒有腳步聲）
 CLONE_TIME, CLONE_SPEED, CLONE_STUN = 6.0, 3.2, 1.5   # 影分身：最多跑幾秒、跑多快（跟玩家跑步一樣）、抓到分身愣幾秒
 PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
 MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
@@ -761,8 +761,8 @@ class Versus:
                              level="good")
         else:
             if "as" in msg:
-                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）栽贓成功：抓人的會以為是在 "
-                                 f"{self.tasks[msg['as']]['floor']}。", 4, level="good")
+                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）栽贓成功：抓人的會看到 {t['floor']} 和 "
+                                 f"{self.tasks[msg['as']]['floor']} 兩個樓層，猜不出是哪一層。", 4, level="good")
             else:
                 self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）抓人的會知道這層有人在偷卷，快離開。", 3, level="good")
 
@@ -1575,7 +1575,7 @@ class Versus:
                 g.show_hint("栽贓已經準備好了，下一次拿到考古題就會生效。", 2, level="info")
                 return
             self.frame = True
-            g.show_hint("栽贓準備好了！下一次拿到考古題，抓人的會以為是在別層。", 2.5, level="good")
+            g.show_hint("栽贓準備好了！下一次拿到考古題，抓人的會收到一真一假兩個樓層。", 2.5, level="good")
         self.skill_cd = cd
         self.n_skill += 1
 
@@ -1618,7 +1618,7 @@ class Versus:
             if self.char == "nerd":
                 wait += f"　退還 {self.refunds}/{NERD_REFUNDS}"
             if self.frame:
-                wait = "（準備好了：下一次通報報成別層）" + (wait if self.skill_cd > 0 else "")
+                wait = "（準備好了：下一次通報一真一假）" + (wait if self.skill_cd > 0 else "")
             if self.char == "stalker":
                 more = f"，{int(TRAP_RECHARGE - self.charge_t) + 1} 秒回 1 顆" if self.charges < TRAP_MAX_CHARGE else ""
                 wait = f"（{self.charges}/{TRAP_MAX_CHARGE} 顆{more}；場上 {len(self.traps)}）"
@@ -2139,6 +2139,11 @@ class Versus:
                     g.show_hint(f"室友的偷卷任務全做完了！他要從 {self.exit_floor()} 的出口溜出去，快去堵他！", 5,
                                 level="danger")
                     self.ping(self.exit_floor(), cell_pos(*self.exit_spot()), 10)     # 平衡：原本 30 秒，抓人的守門就贏
+                elif "as" in m:      # 栽贓（使用者 12/10）：一真一假兩個樓層一起報，順序隨機，讓抓人的自己猜
+                    pair = [self.tasks[k]["floor"], tk["floor"]]
+                    random.shuffle(pair)
+                    self.alerts.append([m.get("d", ALERT_DELAY),
+                                        f"有人翻到了考古題！通報亂掉了：在 {pair[0]} 或 {pair[1]}，其中一個是假的"])
                 else:     # 不說進度：栽贓才騙得到人；晚幾秒、只說哪一層，不在小地圖標位置
                     self.alerts.append([m.get("d", ALERT_DELAY), f"有人在 {tk['floor']} 翻到了{tk['label']}！"])
         elif t == "hit":
