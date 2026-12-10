@@ -234,13 +234,19 @@ LOD_NEAR, LOD_FAR = 6.0, 7.0          # 離鏡頭幾公尺內用細的頭、頭�
 
 def _skin_task(task):
     cam = camera.getPos(scene)
+    fwd = scene.getRelativeVector(camera, Vec3(0, 0, 1))
+    far = camera.clip_plane_far + 2
     for p in list(_LIVE):
         if p.skin_np.is_empty() or p.root.is_empty():      # 人被拆掉了（換樓層、遊戲結束）
             _LIVE.discard(p)
         elif p.root.enabled:
-            p.skin_update()
+            v = p.root.getPos(scene) - cam
+            d = v.length()
+            # 在鏡頭正後方 2 公尺以外、或比最遠能看到的距離還遠：反正畫不出來，不用算蒙皮（轉回來那一幀就會算）
+            p._seen = d < far and v.dot(fwd) > -2.0
+            if p._seen:
+                p.skin_update()
             if p._lods:
-                d = (p.root.getPos(scene) - cam).length()
                 if p._far != (d > (LOD_NEAR if p._far else LOD_FAR)):
                     p._set_far(not p._far)
     return task.cont
@@ -250,6 +256,8 @@ class Person:
     """小人：hip 底下掛身體、頭、手腳（模型在 body.py 捏），動作都是轉關節。
     top：上衣（"jacket" 敞開的外套、"hoodie" 帽T、"tee" T 恤、"shirt" 襯衫）；build："m"／"f" 體型；
     fit：褲型（"loose" 寬褲、"jogger" 縮口棉褲、"slim" 窄管）；style：髮型（body.HAIR_STYLES）。"""
+    _seen = True          # 上一幀在不在鏡頭前面（_skin_task 算的）；看不到的人不用擺姿勢
+
 
     def __init__(self, shirt, pants, hair, skin=color.rgb32(235, 200, 170), style="short", glasses=True,
                  shoes=(60, 50, 45), top="jacket", build=None, fit="loose", inner=(44, 44, 50), sleeves="long",
@@ -539,6 +547,9 @@ class Person:
             self._blend = 0.0
             self._props()
         self._mode, self._anim_t = "idle", now
+        if not self._seen:
+            self._blend = 0.0
+            return
         self.tick()
         t = now + self._seed
         breathe = math.sin(t * 1.6)
@@ -572,6 +583,9 @@ class Person:
             if self._mode not in ("walk", "idle"):
                 self._props()
         self._mode, self._anim_t = "walk", now
+        if not self._seen:          # 在鏡頭後面看不到：步伐照走，姿勢等轉回來看得到再擺
+            self.walk_t += time.dt * rate
+            return
         self.tick()
         self.walk_t += time.dt * rate
         run = min(1.0, max(0.0, (rate - 7.5) / 2.5))

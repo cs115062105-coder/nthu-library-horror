@@ -62,10 +62,10 @@ def combine_tiled(parent, tile=16.0):
     return parent
 
 
-def _merge(entities, target):
+def _merge(entities, target, tint=True, scales=None):
     verts, tris, uvs, cols = [], [], [], []
     o = 0
-    for e in entities:
+    for i, e in enumerate(entities):
         m = e.model.getTransform(target).getMat()
         verts += [Vec3(*m.xformPoint(Vec3(*v))) for v in e.model.vertices]
         if not e.model.triangles:
@@ -83,14 +83,15 @@ def _merge(entities, target):
         tris += [(flat[i], flat[i + 1], flat[i + 2]) for i in range(0, len(flat) - 2, 3)]
         o += len(e.model.vertices)
         if e.model.uvs:
-            ts, to = e.texture_scale, e.texture_offset
+            ts, to = scales[i] if scales else (e.texture_scale, e.texture_offset)
             uvs += [(uv[0] * ts[0] + to[0], uv[1] * ts[1] + to[1]) for uv in e.model.uvs]
         else:
             uvs += [(0, 0)] * len(e.model.vertices)
+        tc = e.color if tint else (1, 1, 1, 1)
         if e.model.colors:
-            cols += [tuple(c * k for c, k in zip(vc, e.color)) for vc in e.model.colors]
+            cols += [tuple(c * k for c, k in zip(vc, tc)) for vc in e.model.colors]
         else:
-            cols += [e.color] * len(e.model.vertices)
+            cols += [tuple(tc)] * len(e.model.vertices)
     return Mesh(vertices=verts, triangles=tris, uvs=uvs, colors=cols, mode="triangle")
 
 
@@ -220,3 +221,40 @@ def install_fast_update(app):
     import types
     app._update_task.remove()
     app._update_task = app.taskMgr.add(types.MethodType(_update, app), "update")
+
+
+def merge_loose(entities, shader, keep_ids=(), tile=16.0):
+    """把直接放在場景上、不會動的零散物件（天花板燈條、地上光暈、螢幕…）按「畫法完全一樣」分組，
+    每 tile 公尺合成一個 mesh。顏色、貼圖、shader、透明、雙面這些畫法設定原封不動搬到合併後的物件上，
+    所以畫面一樣，只是顯示卡少畫幾百次。有碰撞、有 update、有子物件、被程式記住的都不動。"""
+    from ursina import Entity, Vec2
+    from panda3d.core import NodePath, TexMatrixAttrib
+    buckets = {}
+    for e in entities:
+        if (not e or id(e) in keep_ids or e.parent is not scene or e.children or e.collider
+                or not e.visible or callable(getattr(e, "update", None)) or e.shader is not shader
+                or not _mergeable(e)):
+            continue
+        ts, to = Vec2(*e.texture_scale), Vec2(*e.texture_offset)
+        NodePath.set_shader_input(e, "texture_scale", Vec2(1, 1))      # 重複次數直接烤進 uv
+        NodePath.set_shader_input(e, "texture_offset", Vec2(0, 0))
+        st = e.node().getState()
+        ms = e.model.node().getState().removeAttrib(TexMatrixAttrib)     # 貼圖、顏色掛在 model 那層（重複次數已烤進 uv）
+        e._fo_ts = (ts, to)
+        p = e.getPos(scene)
+        buckets.setdefault((st, ms, int(p[0] // tile), int(p[2] // tile)), []).append(e)
+    done, made = [], []
+    for (st, ms, _, _), es in buckets.items():
+        if len(es) < 2:
+            for e in es:
+                NodePath.set_shader_input(e, "texture_scale", e._fo_ts[0])
+                NodePath.set_shader_input(e, "texture_offset", e._fo_ts[1])
+            continue
+        t = Entity(shader=shader)
+        t.model = _merge(es, t, tint=False, scales=[e._fo_ts for e in es])
+        t.node().setState(st)
+        t.model.node().setState(ms)
+        done += es
+        made.append(t)
+    bulk_destroy(done)
+    return made

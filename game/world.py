@@ -621,6 +621,9 @@ class World:
                 fastops.combine(g)
             g.texture = tex
             g.color = color.rgb(SHADE, SHADE, SHADE)
+        if os.environ.get("TJ_LOOSE", "1") != "0":
+            fastops.merge_loose([e for e in scene.entities if id(e) not in before], Entity.default_shader,
+                                self._referenced(), tile if tile > 0 else 1e9)
         if floor == "4F":
             self.place_clues()
         self.build_banks()
@@ -1015,6 +1018,19 @@ class World:
         if 0 <= r < self.rows and 0 <= c < self.cols:
             return self.level[r][c]
         return "#"
+
+    def _referenced(self):
+        """程式之後還會用到的物件（互動點、書架、牆…）：合併時不能動它們。燈之後不會再開關，可以合。"""
+        ids, stack = set(), [v for k, v in self.__dict__.items() if k not in ("lights", "groups", "t")]
+        while stack:
+            v = stack.pop()
+            if isinstance(v, Entity):
+                ids.add(id(v))
+            elif isinstance(v, dict):
+                stack.extend(v.values())
+            elif isinstance(v, (list, tuple, set)):
+                stack.extend(v)
+        return ids
 
     def group(self, tex):
         key = id(tex)
