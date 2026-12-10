@@ -1111,7 +1111,7 @@ class Game:
                                        volume=0.06 * self.sfx_volume)   # 冷氣和日光燈
         except Exception as e:   # 沒有音效卡也能玩
             print("音效載入失敗：", e)
-        # 背景音樂（使用者給的 the_mountain-retro-game）：一直循環；有重要音效時（走路聲除外）自動調小
+        # 背景音樂（使用者給的 the_mountain-retro-game）：一直重複播；有重要音效時（走路聲除外）自動調小
         self.bgm_volume = load_setting("bgm_volume", 0.5)
         self.head_bob = load_setting("head_bob", True)
         self.bgm_duck_until = 0.0
@@ -1119,7 +1119,7 @@ class Game:
         self.bgm = None
         self.bgm_next = 0.0          # 下一次開始放音樂的時間（使用者：偶爾也要有沒音樂的時候）
         try:
-            self.bgm = Audio(Path(__file__).parent / "music" / "bgm.ogg", loop=False, autoplay=False,
+            self.bgm = Audio(Path(__file__).parent / "music" / "bgm.ogg", loop=True, autoplay=False,
                              volume=self.bgm_volume)
         except Exception as e:
             print("背景音樂載入失敗：", e)
@@ -1145,13 +1145,9 @@ class Game:
             return
         import time as _t
         now = _t.time()
-        if now >= self.bgm_next:     # 放完一整首（約 1 分 48 秒）之後安靜 25–60 秒，只剩冷氣聲，再重新放
+        if self.bgm_next == 0.0:     # 使用者：音樂一直重複播，不要中間安靜
             self.bgm.play()
-            try:
-                length = float(self.bgm.length) or 109.0
-            except Exception:
-                length = 109.0
-            self.bgm_next = now + length + random.uniform(25, 60)
+            self.bgm_next = now
         target = 0.25 if _t.time() < self.bgm_duck_until else 1.0
         rate = 6.0 if target < self.bgm_level else 1.2          # 壓下去快、回來慢
         self.bgm_level += (target - self.bgm_level) * min(1.0, time.dt * rate)
