@@ -53,6 +53,8 @@ SETTINGS = Path.home() / ".tou_juan_settings.json"
 
 # 畫質：低／中／高（設定裡調，下一局生效）。電腦比較慢就選低：路人少一點、霧拉近，霧後面的東西整個不畫。
 # （光影 shader 本身很便宜，關掉畫面會整片發白，所以三種都開）
+RENDER_SCALES = (0.5, 0.75, 1.0)    # 渲染解析度（設定裡調）：3D 場景用幾成的解析度畫
+
 QUALITY = [dict(name="低", lit=True, crowd=0.5, fog=(16.0, 55.0)),
            dict(name="中", lit=True, crowd=0.75, fog=(22.0, 80.0)),
            dict(name="高", lit=True, crowd=1.0, fog=(28.0, 110.0))]
@@ -166,6 +168,9 @@ def setup_font(path):
 class Game:
     def __init__(self, font_path):
         self.quality = int(load_setting("quality", 2)) % len(QUALITY)    # 蓋第一層之前就要知道畫質
+        self.render_scale = int(load_setting("render_scale", 2)) % len(RENDER_SCALES)
+        self._fm = None
+        self.apply_render_scale()
         set_fog(color.clear, 10, 100)      # 霧和相機位置放在場景根節點，先給預設值
         update_camera()
         self.read_notes = set()      # 跨天保留：讀過的筆記
@@ -1031,6 +1036,39 @@ class Game:
         start, end = self.q["fog"]
         set_fog(SKY, start, end)
         camera.clip_plane_far = end + 8       # 霧完全蓋住之後的東西不用畫
+
+    def set_render_scale(self, i):
+        self.render_scale = int(i) % len(RENDER_SCALES)
+        save_setting("render_scale", self.render_scale)
+        self.apply_render_scale()
+
+    def apply_render_scale(self):
+        """3D 場景先畫在比較小的畫面上再放大到整個視窗（內顯／高解析度螢幕會快很多）。
+        介面（小地圖、對話、提示）是另一台相機，維持原本解析度，字不會糊。100% 就跟原本一模一樣。"""
+        if self._fm is not None:
+            self._fm.cleanup()
+            self._fm = None
+        k = RENDER_SCALES[self.render_scale]
+        if k >= 1.0:
+            return
+        from direct.filter.FilterManager import FilterManager
+        from panda3d.core import Texture as PTexture, SamplerState
+
+        class Scaled(FilterManager):
+            def getScaledSize(self, mul, div, align):
+                x, y = FilterManager.getScaledSize(self, mul, div, align)
+                return max(1, int(x * k)), max(1, int(y * k))
+
+        tex = PTexture()
+        tex.setMinfilter(SamplerState.FT_linear)
+        tex.setMagfilter(SamplerState.FT_linear)
+        self._fm = Scaled(app.win, app.cam)
+        quad = self._fm.renderSceneInto(colortex=tex)
+        if quad is None:          # 顯示卡不支援另開畫面：就照原本畫
+            self._fm.cleanup()
+            self._fm = None
+            return
+        quad.setColor(1, 1, 1, 1)     # FilterManager 預設把這片染成粉紅色（等人自己加 shader），改回白的
 
     def set_quality(self, i):
         self.quality = int(i) % len(QUALITY)

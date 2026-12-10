@@ -389,6 +389,7 @@ class Lobby:
         rows = [("音樂音量", "slider", (g.bgm_volume if g else 0.5)),
                 ("音效音量", "slider", (g.sfx_volume if g else 1.0)),
                 ("畫質（下一局生效）", "choice", (g.quality if g else 2)),
+                ("渲染解析度（卡就調低）", "choice", (g.render_scale if g else 2)),
                 ("滑鼠靈敏度", "slider", (g.mouse_sens if g else 0.5)),
                 ("走路鏡頭晃動", "toggle", bool(g and g.head_bob)),
                 ("全螢幕", "toggle", bool(window.fullscreen)),
@@ -406,6 +407,8 @@ class Lobby:
             g.set_sfx_volume(value)
         elif g and name.startswith("畫質"):
             g.set_quality(value)
+        elif g and name.startswith("渲染解析度"):
+            g.set_render_scale(value)
         elif g and name == "滑鼠靈敏度":
             g.set_mouse_sens(value)
         elif g and name == "走路鏡頭晃動":
@@ -717,7 +720,7 @@ class Lobby:
         p.panel((x0, 100, x1, 660), a=220)
         p.text((p.W / 2, 145), "設定", 40, anchor="mm")
         for i, (name, kind, v) in enumerate(self.setting_rows()):
-            y = 200 + i * 52
+            y = 196 + i * 47
             sel = i == self.sel["settings"]
             if sel:
                 p.panel((x0 + 30, y - 14, x1 - 30, y + 40), a=40, r=10, col=(255, 255, 255), outline=(0, 0, 0, 0))
@@ -735,7 +738,8 @@ class Lobby:
             elif kind == "choice":
                 # 整列的點擊區要先登記：點擊時是從最後登記的往前找，按鈕登記在後面才點得到（之前反過來，按鈕點不動）
                 self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))
-                for j, qname in enumerate(("低", "中", "高")):
+                labels = ("50%", "75%", "100%") if name.startswith("渲染") else ("低", "中", "高")
+                for j, qname in enumerate(labels):
                     bx = x0 + 450 + j * 100
                     on = j == v
                     p.rrect((bx, y + 1, bx + 80, y + 31), 14, fill=YEL if on else (70, 72, 84))
