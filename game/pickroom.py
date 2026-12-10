@@ -181,10 +181,20 @@ def _add_prop(p, key):
     if kind == "books":          # 兩手抱一大疊書在胸前，疊到下巴（使用者 12/9：看起來要像學霸）
         cols = [(170, 50, 45), (50, 90, 160), (230, 190, 70), (70, 130, 80), (120, 70, 140), (236, 236, 232),
                 (40, 40, 46)]
-        p.anim["prop"] = p._part(p.torso, _mesh(lambda s: [s.box((0.012 * ((k * 5) % 3 - 1), 0.27 + k * 0.052, 0.24),
-                                                                 (0.3 - (k % 3) * 0.03, 0.048, 0.22 - (k % 2) * 0.02),
-                                                                 c, rot=(0, (k * 7) % 11 - 5, 0))
-                                                           for k, c in enumerate(cols)]))
+        def books(s):           # 每本書：上下封面＋左邊書背是書皮顏色，中間一疊米白色的書頁（往內縮一點）
+            for k, c in enumerate(cols):
+                w, h, d = 0.3 - (k % 3) * 0.03, 0.048, 0.22 - (k % 2) * 0.02
+                at = (0.012 * ((k * 5) % 3 - 1), 0.27 + k * 0.052, 0.24)
+                rot = (0, (k * 7) % 11 - 5, 0)
+                R = math.radians(rot[1])
+
+                def off(dx, dy):
+                    return (at[0] + dx * math.cos(R), at[1] + dy, at[2] - dx * math.sin(R))
+                s.box(off(0, h / 2 - 0.004), (w, 0.008, d), c, rot=rot)
+                s.box(off(0, -h / 2 + 0.004), (w, 0.008, d), c, rot=rot)
+                s.box(off(-w / 2 + 0.005, 0), (0.01, h, d), c, rot=rot)
+                s.box(off(0.002, 0), (w - 0.014, h - 0.014, d - 0.012), (238, 232, 214), rot=rot)
+        p.anim["prop"] = p._part(p.torso, _mesh(books))
     elif kind == "ball":         # 體保生：運動頭帶、球衣白條紋，右手舉高用指尖轉籃球、左手插腰（使用者 12/9：籃球要有紋路）
         p.anim["prop"] = p._part(p.hands[1], ball_shape(), position=(0, -0.16, 0.0))
         p._part(p.head, _mesh(lambda s: s.loft([(0.075, 0.136, 0.146), (0.12, 0.127, 0.139)], (245, 245, 245),
@@ -222,13 +232,14 @@ def _add_prop(p, key):
     elif kind == "rack":         # 變裝達人：右手把一件外套舉起來給你看、左手插腰
         hanger = p._part(p.torso, hanger_shape((60, 130, 200)))
         p.anim["follow"] = [(hanger, 1, (0, -0.02, 0.0), (0, 0, 0))]      # 衣架勾在右手上、外套直直垂下來
-    elif kind == "smoke":        # 影分身：壓低身體準備衝出去，腳邊一團煙
-        p.anim["prop"] = p._part(p.root, _mesh(lambda s: [s.ellipsoid((x, y, z), (r, r * 0.8, r), (215, 215, 222),
-                                                                       seg=12, rings=8)
-                                                           for x, y, z, r in ((-0.35, 0.2, -0.3, 0.22),
-                                                                              (0.3, 0.15, -0.25, 0.18),
-                                                                              (-0.1, 0.12, -0.5, 0.16),
-                                                                              (0.12, 0.35, -0.42, 0.14))]))
+    elif kind == "smoke":        # 影分身：壓低身體準備衝出去，腳邊一團軟軟的煙（半透明、慢慢往上飄散）
+        t_ = tex(puff_image())
+        p.anim["puffs"] = []
+        for k in range(9):
+            e = Entity(parent=p.root, model="quad", billboard=True, texture=t_, color=color.rgba(1, 1, 1, 0.6))
+            e.setDepthWrite(False)
+            e.setBin("fixed", 10)
+            p.anim["puffs"].append((e, k / 9, 0.5 * math.cos(k * 2.4), -0.25 - 0.25 * math.sin(k * 2.4)))
     elif kind == "box":          # 工讀生：兩手從兩側抱一箱要上架的書
         p.anim["prop"] = p._part(p.torso, _mesh(lambda s: (s.box((0, 0.16, 0.25), (0.34, 0.26, 0.28), (190, 150, 100)),
                                                            s.box((0, 0.292, 0.25), (0.35, 0.012, 0.03), (220, 200, 150)),
@@ -279,11 +290,13 @@ def pose_anim(p, key, t):
     elif key == "dresser":       # 把外套左右晃給你看
         p.arms[1].rotation_z = -35 + 8 * math.sin(t * 1.3)
         p.torso.rotation_y = 4 * math.sin(t * 1.3)
-    elif key == "twin":          # 原地踮腳準備衝
+    elif key == "twin":          # 原地踮腳準備衝；煙一團團從腳邊冒出來、變大、往上淡掉
         p.hip.y += 0.018 * abs(math.sin(t * 3.2))
-        if a.get("prop"):
-            k = 1 + 0.08 * math.sin(t * 2.3)
-            a["prop"].scale = (k, k, k)
+        for e, ph, x, z in a.get("puffs", ()):
+            u = (t * 0.22 + ph) % 1.0
+            e.position = (x * (1 + 0.4 * u), 0.12 + 0.7 * u, z * (1 + 0.3 * u))
+            e.scale = 0.35 + 0.55 * u
+            e.alpha = 0.55 * math.sin(u * math.pi) ** 1.2
     elif key == "worker":        # 箱子很重：偶爾往上顛一下重新抱好
         bump = max(0.0, math.sin(t * 0.9)) ** 8
         p.arms[0].rotation_x = p.arms[1].rotation_x = -28 - 8 * bump
@@ -313,10 +326,12 @@ def rack(parent, x, z):
             s.tube(0.02, 1.55, 0.018, 0.018, metal, at=(0, 0, dz))
             s.box((0, 0.02, dz), (0.4, 0.03, 0.05), metal)
         s.tube(-0.47, 0.47, 0.016, 0.016, metal, at=(0, 1.55, 0), rot=(90, 0, 0))
-        for k, c in enumerate([(50, 90, 170), (225, 190, 50), (60, 130, 70), (200, 50, 45), (236, 236, 232)]):
-            zz = -0.36 + k * 0.18
-            s.loft([(1.5, 0.03, 0.02), (1.42, 0.2, 0.06), (0.85, 0.2, 0.07)], c, seg=10, at=(0, 0, zz))
     e = Entity(parent=parent, model=_mesh(build), position=(x, 0, z))
+    # 衣架上掛的外套（跟變裝達人手上那件同一種，有袖子、拉鍊、口袋），斜斜排開讓正面看得到一點
+    for k, c in enumerate([(50, 90, 170), (225, 190, 50), (60, 130, 70), (200, 50, 45), (236, 236, 232)]):
+        g = Entity(parent=e, model=hanger_shape(c), position=(0, 1.55, -0.34 + k * 0.17),
+                   rotation=(0, 60 * (1 if x < 0 else -1), 0))
+        g.shader = person_shader
     return e
 
 
@@ -353,12 +368,19 @@ def wrap(s, n):
 
 
 def plate_image(font_path, name, skill, accent):
-    img = Image.new("RGB", (320, 120), (20, 20, 24))
+    """角色頭上的名牌：圓角半透明深色底、上緣一條陣營色、名字＋技能標籤。"""
+    w, h = 400, 150
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, 319, 119], outline=accent, width=4)
-    for text, size, y, fill in ((name, 46, 10, (245, 240, 228)), (skill, 30, 68, accent)):
-        f = _font_img(font_path, size)
-        d.text(((320 - d.textlength(text, font=f)) / 2, y), text, font=f, fill=fill)
+    d.rounded_rectangle([4, 4, w - 5, h - 5], 26, fill=(16, 17, 22, 225), outline=(*accent, 255), width=3)
+    d.rounded_rectangle([4, 4, w - 5, 20], 10, fill=(*accent, 255))
+    d.rectangle([4, 14, w - 5, 20], fill=(16, 17, 22, 225))
+    f = _font_img(font_path, 52)
+    d.text((w / 2, 62), name, font=f, fill=(248, 244, 232), anchor="mm")
+    fs = _font_img(font_path, 28)
+    tw = d.textlength(skill, font=fs)
+    d.rounded_rectangle([w / 2 - tw / 2 - 18, 96, w / 2 + tw / 2 + 18, 134], 19, fill=(*accent, 255))
+    d.text((w / 2, 115), skill, font=fs, fill=(255, 255, 255), anchor="mm")
     return img
 
 
@@ -466,6 +488,144 @@ def runner_image(accent, n=256):
     return img
 
 
+
+# ---------- 房間材質（numpy 畫的，第一次進大廳畫一次就快取起來） ----------
+_IMG = {}
+
+
+def _cached_img(key, make):
+    if key not in _IMG:
+        _IMG[key] = make()
+    return _IMG[key]
+
+
+def _noise(n, m, scale, seed):
+    """平滑的雜訊（幾層放大的亂數疊起來），0..1。"""
+    import numpy as np
+    rng = np.random.default_rng(seed)
+    out = np.zeros((n, m))
+    amp, tot = 1.0, 0.0
+    for k in range(4):
+        s = max(1, int(scale / 2 ** k))
+        small = Image.fromarray((rng.random((n // s + 2, m // s + 2)) * 255).astype("uint8"))
+        big = np.asarray(small.resize(((m // s + 2) * s, (n // s + 2) * s), Image.BICUBIC), dtype=float)[:n, :m] / 255
+        out += big * amp
+        tot += amp
+        amp *= 0.5
+    return out / tot
+
+
+def wood_floor_image(base, n=1024, planks=16, seed=3):
+    """交誼廳木地板（一張 = 3 m × 3 m，16 片寬約 19 cm）：一片片長短不一、錯縫的木板，每片顏色深淺不同、有木紋。"""
+    def make():
+        import numpy as np
+        rng = np.random.default_rng(seed)
+        img = np.zeros((n, n, 3))
+        w = n // planks
+        ys = np.arange(n)
+        for i in range(planks):
+            x0 = i * w
+            y, covered = int(rng.integers(0, n)), 0
+            while covered < n:
+                ln = int(rng.integers(n // 4, n // 2))
+                tone = 0.82 + 0.3 * rng.random()
+                hue = np.array(base) / 255 * tone * np.array([1.0, 0.97 + 0.05 * rng.random(), 0.95 + 0.08 * rng.random()])
+                grain = 0.92 + 0.08 * np.sin(np.linspace(0, rng.uniform(6, 14), w)[None, :] * np.pi
+                                              + rng.uniform(0, 6) + np.sin(ys[:ln, None] / rng.uniform(40, 90)) * 1.5)
+                rows = np.arange(y, y + ln) % n
+                img[rows, x0:x0 + w] = hue[None, None, :] * grain[:, :, None]
+                img[rows[:3], x0:x0 + w] *= 0.6          # 木板頭尾的縫
+                y += ln
+                covered += ln
+            img[:, x0:x0 + 2] *= 0.55                      # 木板之間的縫
+        img *= (0.94 + 0.12 * _noise(n, n, 64, seed + 1))[:, :, None]
+        return Image.fromarray(np.clip(img * 255, 0, 255).astype("uint8"))
+    return _cached_img(("wood", base), make)
+
+
+def tile_floor_image(base, n=512, k=5, seed=5):
+    """辦公室的塑膠地磚（一張 = 3 m × 3 m，5×5 塊）：每塊顏色微差、細細的雜點、深色磚縫。"""
+    def make():
+        import numpy as np
+        rng = np.random.default_rng(seed)
+        t = n // k
+        img = np.ones((n, n, 3)) * (np.array(base) / 255)
+        for i in range(k):
+            for j in range(k):
+                img[i * t:(i + 1) * t, j * t:(j + 1) * t] *= 0.95 + 0.08 * rng.random()
+        speck = rng.random((n, n))
+        img[speck > 0.985] *= 0.75
+        img[speck < 0.012] *= 1.15
+        img *= (0.95 + 0.08 * _noise(n, n, 32, seed))[:, :, None]
+        for i in range(k):
+            img[i * t:i * t + 2, :] *= 0.7
+            img[:, i * t:i * t + 2] *= 0.7
+        return Image.fromarray(np.clip(img * 255, 0, 255).astype("uint8"))
+    return _cached_img(("tile", base), make)
+
+
+def wall_image(base, role, n=512, seed=7):
+    """牆面（一張 = 1.5 m × 1.5 m）：交誼廳是淡淡直條紋壁紙，辦公室是有一點顆粒的油漆牆。"""
+    def make():
+        import numpy as np
+        img = np.ones((n, n, 3)) * (np.array(base) / 255)
+        img *= (0.97 + 0.05 * _noise(n, n, 16, seed))[:, :, None]
+        if role == "roommate":
+            x = np.arange(n)
+            stripe = np.where((x // (n // 16)) % 2 == 0, 1.0, 0.955)
+            fine = 1 - 0.03 * ((x % (n // 16)) == (n // 32))
+            img *= (stripe * fine)[None, :, None]
+        return Image.fromarray(np.clip(img * 255, 0, 255).astype("uint8"))
+    return _cached_img(("wall", base, role), make)
+
+
+def wainscot_image(trim, n=256, h=256):
+    """護牆板（一張 = 1 m 寬 × 1 m 高）：凸起的方框，上緣亮、下緣暗，看起來是一塊一塊的板子。"""
+    def make():
+        import numpy as np
+        img = np.ones((h, n, 3)) * (np.array(trim) / 255)
+        img *= (0.96 + 0.06 * _noise(h, n, 16, 11))[:, :, None]
+        m, b = 34, 6           # 框離邊多遠、框的粗細
+        y0, y1, x0, x1 = 50, h - 40, m, n - m
+        img[y0:y0 + b, x0:x1] *= 1.18                   # 上緣受光
+        img[y1 - b:y1, x0:x1] *= 0.7                    # 下緣陰影
+        img[y0:y1, x0:x0 + b] *= 1.1
+        img[y0:y1, x1 - b:x1] *= 0.78
+        img[:, :3] *= 0.75                              # 板跟板的接縫
+        return Image.fromarray(np.clip(img * 255, 0, 255).astype("uint8"))
+    return _cached_img(("wainscot", trim), make)
+
+
+def ceiling_image(n=512, seed=13):
+    """礦纖天花板（一張 = 2 × 2 片，每片 1.2 m）：細細的孔洞、深色的 T 型骨架。"""
+    def make():
+        import numpy as np
+        rng = np.random.default_rng(seed)
+        img = np.ones((n, n, 3)) * np.array([0.86, 0.855, 0.84])
+        holes = rng.random((n, n))
+        img[holes > 0.97] *= 0.82
+        img *= (0.97 + 0.04 * _noise(n, n, 16, seed))[:, :, None]
+        for k in (0, n // 2):
+            img[k:k + 6, :] = (0.78, 0.775, 0.76)
+            img[:, k:k + 6] = (0.78, 0.775, 0.76)
+        return Image.fromarray(np.clip(img * 255, 0, 255).astype("uint8"))
+    return _cached_img(("ceiling",), make)
+
+
+def puff_image(n=96, seed=17):
+    """影分身腳邊的煙：邊緣軟、裡面有一點一團一團的濃淡。"""
+    def make():
+        import numpy as np
+        y, x = np.mgrid[0:n, 0:n]
+        r = np.hypot(x - n / 2 + 0.5, y - n / 2 + 0.5) / (n / 2)
+        a = np.clip(1 - r, 0, 1) ** 1.4 * (0.6 + 0.4 * _noise(n, n, 12, seed))
+        rgba = np.zeros((n, n, 4))
+        rgba[..., :3] = 0.92
+        rgba[..., 3] = a
+        return Image.fromarray((rgba * 255).astype("uint8"), "RGBA")
+    return _cached_img(("puff",), make)
+
+
 def tex(img):
     return Texture(img, filtering="bilinear")
 
@@ -500,49 +660,89 @@ class PickRoom:
         def box(pos, scale, col, solid=True, **kw):
             return Entity(parent=root, model="cube", position=pos, scale=scale, color=col,
                           collider="box" if solid else None, **kw)
+        # 地板：交誼廳木地板、辦公室塑膠地磚（有材質，不是一片平平的顏色）
+        floor_img = (wood_floor_image(look["floor"]) if role == "roommate" else tile_floor_image(look["floor"]))
         Entity(parent=root, model="quad", rotation_x=90, position=(0, 0.002, 0), scale=(2 * W, 2 * L),
-               color=color.rgb32(*look["floor"]))
-        if role == "roommate":          # 交誼廳：木地板的縫
-            for k in range(int(2 * W / 0.6)):
-                Entity(parent=root, model="quad", rotation_x=90, position=(-W + 0.3 + k * 0.6, 0.004, 0),
-                       scale=(0.015, 2 * L), color=color.rgb32(140, 104, 72))
-        else:                           # 辦公室：地磚格線
-            for k in range(int(2 * L / 0.8)):
-                Entity(parent=root, model="quad", rotation_x=90, position=(0, 0.004, -L + k * 0.8),
-                       scale=(2 * W, 0.015), color=color.rgb32(110, 114, 122))
+               texture=tex(floor_img), texture_scale=(2 * W / 3, 2 * L / 3))
         box((0, -0.05, 0), (2 * W, 0.1, 2 * L), color.rgb32(120, 110, 100), solid=False)
         H = 3.4
+        wt = tex(wall_image(look["wall"], role))
+        pt = tex(wainscot_image(look["trim"]))
+        rail = color.rgb32(*[int(c * 0.8) for c in look["trim"]])
+        base_c = color.rgb32(60, 52, 46) if role == "roommate" else color.rgb32(52, 56, 64)
         for z in (-L, L):
-            box((0, H / 2, z), (2 * W, H, 0.2), wall)
-            box((0, 0.5, z - math.copysign(0.11, z)), (2 * W, 1.0, 0.02), trim, solid=False)   # 護牆板
+            box((0, H / 2, z), (2 * W, H, 0.2), color.white, texture=wt, texture_scale=(2 * W / 1.5, H / 1.5))
+            zz = z - math.copysign(0.11, z)
+            box((0, 0.5, zz), (2 * W, 1.0, 0.02), color.white, solid=False, texture=pt, texture_scale=(2 * W, 1))
+            box((0, 1.02, z - math.copysign(0.125, z)), (2 * W, 0.05, 0.05), rail, solid=False)     # 扶手線板
+            box((0, 0.06, z - math.copysign(0.125, z)), (2 * W, 0.12, 0.05), base_c, solid=False)  # 踢腳板
         for x in (-W, W):
-            box((x, H / 2, 0), (0.2, H, 2 * L), wall)
-            box((x - math.copysign(0.11, x), 0.5, 0), (0.02, 1.0, 2 * L), trim, solid=False)
-        box((0, H, 0), (2 * W, 0.1, 2 * L), color.rgb32(196, 194, 190), solid=False)
-        for k in range(1, int(2 * W / 1.2) + 1):    # 天花板的方格板
-            Entity(parent=root, model="quad", rotation_x=-90, position=(-W + k * 1.2, H - 0.052, 0),
-                   scale=(0.025, 2 * L), color=color.rgb32(170, 168, 164))
-        for k in range(1, int(2 * L / 1.2) + 1):
-            Entity(parent=root, model="quad", rotation_x=-90, position=(0, H - 0.052, -L + k * 1.2),
-                   scale=(2 * W, 0.025), color=color.rgb32(170, 168, 164))
-        for z in (-L + 0.06, L - 0.06):          # 天花板邊的線板
+            box((x, H / 2, 0), (0.2, H, 2 * L), color.white, texture=wt, texture_scale=(2 * L / 1.5, H / 1.5))
+            xx = x - math.copysign(0.11, x)
+            box((xx, 0.5, 0), (0.02, 1.0, 2 * L), color.white, solid=False, texture=pt, texture_scale=(2 * L, 1))
+            box((x - math.copysign(0.125, x), 1.02, 0), (0.05, 0.05, 2 * L), rail, solid=False)
+            box((x - math.copysign(0.125, x), 0.06, 0), (0.05, 0.12, 2 * L), base_c, solid=False)
+        box((0, H + 0.05, 0), (2 * W, 0.1, 2 * L), color.rgb32(196, 194, 190), solid=False)
+        Entity(parent=root, model="quad", rotation_x=-90, position=(0, H - 0.001, 0), scale=(2 * W, 2 * L),
+               texture=tex(ceiling_image()), texture_scale=(2 * W / 2.4, 2 * L / 2.4))
+        for z in (-L + 0.06, L - 0.06):          # 天花板邊的線板（兩層，有一點階梯）
             box((0, H - 0.05, z), (2 * W, 0.1, 0.12), color.rgb32(235, 233, 228), solid=False)
+            box((0, H - 0.12, z - math.copysign(0.04, z)), (2 * W, 0.05, 0.06), color.rgb32(225, 223, 218), solid=False)
         for x in (-W + 0.06, W - 0.06):
             box((x, H - 0.05, 0), (0.12, 0.1, 2 * L), color.rgb32(235, 233, 228), solid=False)
-        z = -L + 2.0                        # 走道上方一排圓形吸頂燈
+            box((x - math.copysign(0.04, x), H - 0.12, 0), (0.06, 0.05, 2 * L), color.rgb32(225, 223, 218), solid=False)
+        z = -L + 2.0                        # 走道上方一排嵌燈（方形燈盤：金屬框＋發亮的乳白面板）
         while z < L - 1:
-            Entity(parent=root, model=fastops.cylinder(radius=0.32, height=0.05, resolution=32), position=(0, H - 0.1, z),
-                   color=color.rgb(1.45, 1.43, 1.35))
+            box((0, H - 0.01, z), (0.66, 0.02, 1.26), color.rgb32(205, 205, 208), solid=False)
+            box((0, H - 0.022, z), (0.58, 0.01, 1.18), color.rgb(1.45, 1.43, 1.36), solid=False)
+            for dz in (-0.3, 0.3):
+                box((0, H - 0.028, z + dz), (0.58, 0.004, 0.02), color.rgb(1.1, 1.1, 1.05), solid=False)
             z += 3.2
+        # 兩邊牆上的壁燈（夾在兩個角色台中間，不在人背後）：燈罩發亮、牆上一片往上下散開的光
+        per = (n + 1) // 2
+        warm = color.rgba(1, 0.9, 0.7, 0.45)
+        washes = set()
+        for k in range(per + 1):
+            zl = -L + 2.6 + (k - 0.5) * GAP
+            if zl < -L + 1.0:
+                continue
+            for x in (-W + 0.1, W - 0.1):
+                sx = math.copysign(1, x)
+                Entity(parent=root, model=_mesh(lambda s_: (
+                    s_.box((0, 0, 0.0), (0.14, 0.22, 0.03), (70, 66, 60)),
+                    s_.tube(-0.09, 0.09, 0.075, 0.11, (255, 236, 200), seg=20, at=(0, 0, 0.1)))),
+                    position=(x, 2.25, zl), rotation_y=-90 * sx)
+                washes.add(id(Entity(parent=root, model="quad", position=(x - sx * 0.005, 2.25, zl), rotation_y=90 * sx,
+                                     scale=(1.0, 1.8), texture=tex(pool_image()), color=warm, double_sided=True)))
         # 中間走道一條陣營顏色的地毯
         Entity(parent=root, model="quad", rotation_x=90, position=(0, 0.006, 0), scale=(2.3, 2 * L - 1.0),
                texture=tex(runner_image(SIDE_COL[role])), texture_scale=(1, (2 * L - 1.0) / 2.3))
-        # 門：北面牆中間一扇雙開門，上面是房間名字
+        # 門：北面牆中間一扇雙開門（門框、門板上的凹板、橫的推桿），上面是房間名字
+        frame = color.rgb32(96, 70, 50)
+        box((0, 2.36, L - 0.13), (2.3, 0.14, 0.08), frame, solid=False)
+        for x in (-1.08, 1.08):
+            box((x, 1.18, L - 0.13), (0.14, 2.36, 0.08), frame, solid=False)
         box((0, 1.15, L - 0.12), (2.0, 2.3, 0.06), color.rgb32(110, 80, 55), solid=False)
         for x in (-0.5, 0.5):
-            box((x, 1.15, L - 0.16), (0.9, 2.15, 0.04), color.rgb32(140, 104, 72), solid=False)
-            box((x * 0.2, 1.05, L - 0.2), (0.04, 0.35, 0.04), color.rgb32(210, 210, 210), solid=False)
-        Entity(parent=root, model="quad", position=(0, 2.85, L - 0.12), scale=(4.2, 0.8),
+            box((x, 1.15, L - 0.16), (0.96, 2.26, 0.04), color.rgb32(140, 104, 72), solid=False)
+            for y, h in ((1.62, 0.9), (0.52, 0.62)):        # 門板上下兩塊凹板
+                box((x, y, L - 0.185), (0.66, h, 0.01), color.rgb32(126, 92, 62), solid=False)
+                box((x, y + h / 2, L - 0.19), (0.66, 0.02, 0.01), color.rgb32(160, 122, 88), solid=False)
+            box((x, 1.05, L - 0.21), (0.7, 0.05, 0.04), color.rgb32(200, 200, 205), solid=False)   # 推桿
+            for dx in (-0.33, 0.33):
+                box((x + dx, 1.05, L - 0.195), (0.05, 0.08, 0.03), color.rgb32(170, 170, 176), solid=False)
+        # 門右邊：掛鐘（左邊是海報）
+        Entity(parent=root, model=_mesh(lambda s_: (
+            s_.tube(-0.02, 0.02, 0.24, 0.24, (40, 40, 44), seg=32, rot=(90, 0, 0)),
+            s_.tube(-0.03, 0.025, 0.215, 0.215, (246, 244, 238), seg=32, rot=(90, 0, 0)),
+            s_.box((0, 0.06, -0.03), (0.018, 0.13, 0.006), (30, 30, 34)),
+            s_.box((0.05, -0.04, -0.032), (0.016, 0.16, 0.006), (30, 30, 34), rot=(0, 0, -128)),
+            *[s_.box((0.18 * math.sin(k * math.pi / 6), 0.18 * math.cos(k * math.pi / 6), -0.028),
+                     (0.012, 0.035, 0.004), (60, 60, 64), rot=(0, 0, -k * 30)) for k in range(12)])),
+            position=(2.6, 2.0, L - 0.11), scale=1.3)
+        # 門的燈箱招牌：後面一圈陣營顏色的光
+        box((0, 2.85, L - 0.105), (4.36, 0.96, 0.02), glow(SIDE_COL[role], 1.2), solid=False)
+        Entity(parent=root, model="quad", position=(0, 2.85, L - 0.125), scale=(4.2, 0.8),
                texture=tex(banner_image(self.font, look["name"],
                                         f"{ROLE_NAME[role]}｜選好角色，站上門口地墊", SIDE_COL[role])))
         self.mat_pos = Vec3(0, 0, L - 1.4)
@@ -580,11 +780,11 @@ class PickRoom:
             p.root.rotation_y = face
             if LOOK.get(key, {}).get("prop") == "rack":
                 rack(root, sx - math.copysign(0.05, sx), z + 0.85)
-            plate = Entity(parent=root, model="quad", position=(sx, 2.12, z), scale=(0.62, 0.23), billboard=True,
+            plate = Entity(parent=root, model="quad", position=(sx, 2.14, z), scale=(0.64, 0.24), billboard=True,
                            texture=tex(plate_image(self.font, name, skill, SIDE_COL[role])))
             self.stands.append(dict(role=role, key=key, pos=Vec3(sx, 0, z), person=p, ring=ring, plate=plate,
                                     ped=ped, t=z))
-        light_scene([e for e in root.children])
+        light_scene([e for e in root.children if id(e) not in washes])     # 壁燈打在牆上的光不吃光影（才會亮）
 
     def decor(self, root, role, W, L):
         """兩間房間各自的擺設（平滑的 body.Shape，不用一塊塊方塊）。放在南邊兩個角落，不擋角色台。"""
@@ -652,6 +852,56 @@ class PickRoom:
             Entity(parent=root, model="quad", position=(1.2, 1.7, -L + 0.11), rotation_y=180, scale=(1.2, 0.9),
                    texture=tex(note_image(self.font, ["宿舍公告", "期末考週", "請保持安靜", "（偷卷的人除外）"],
                                           (150, 60, 40), bg=(252, 246, 226))))
+
+        # 兩間都有：北邊兩個角落的大盆栽，東牆靠門那邊一個櫃子（辦公室是檔案櫃、交誼廳是書櫃）
+        def plant(s):
+            s.tube(0.0, 0.5, 0.2, 0.25, (235, 232, 226) if role == "catcher" else (150, 90, 60), seg=24)
+            s.tube(0.47, 0.5, 0.235, 0.235, (60, 45, 35), seg=24)
+            s.tube(0.45, 1.1, 0.025, 0.02, (90, 70, 50), seg=8)
+            for k in range(26):        # 一片片往外垂的大葉子
+                a = k * 2.4
+                h = 0.62 + 0.55 * ((k * 7) % 9) / 9
+                r = 0.16 + 0.14 * ((k * 3) % 5) / 5
+                s.ellipsoid((r * math.cos(a), h, r * math.sin(a)), (0.19, 0.022, 0.085),
+                            (60 + (k * 13) % 40, 120 + (k * 17) % 50, 60), seg=10, rings=5,
+                            rot=(0, -math.degrees(a), 25 + (k * 11) % 30))
+        for x in (-W + 0.55, W - 0.55):
+            Entity(parent=root, model=_mesh(plant), position=(x, 0, L - 0.6), scale=1.35, collider="box")
+
+        if role == "catcher":
+            def cabinet(s):     # 四層鐵製檔案櫃
+                s.box((0, 0.66, 0), (0.48, 1.32, 0.62), (150, 156, 166))
+                for k in range(4):
+                    y = 0.17 + k * 0.32
+                    s.box((0, y, 0.312), (0.44, 0.29, 0.01), (166, 172, 182))
+                    s.box((0, y + 0.06, 0.322), (0.16, 0.025, 0.02), (90, 94, 100))
+                    s.box((0, y - 0.04, 0.318), (0.1, 0.05, 0.004), (240, 240, 236))
+            for dz in (0, 0.5):
+                Entity(parent=root, model=_mesh(cabinet), position=(W - 0.42, 0, L - 2.0 - dz), rotation_y=-90,
+                       collider="box")
+        else:
+            def shelf(s):       # 交誼廳的書櫃，塞著漫畫和桌遊
+                wood = (150, 110, 74)
+                s.box((0, 0.9, -0.15), (1.0, 1.8, 0.03), (120, 88, 60))
+                for dx in (-0.49, 0.49):
+                    s.box((dx, 0.9, 0), (0.03, 1.8, 0.32), wood)
+                for k in range(5):
+                    s.box((0, 0.02 + k * 0.44, 0), (1.0, 0.03, 0.32), wood)
+                cols = [(200, 60, 50), (60, 110, 180), (230, 190, 70), (70, 140, 90), (240, 240, 236), (130, 80, 150)]
+                for k in range(4):
+                    x = -0.44
+                    j = 0
+                    while x < 0.4:
+                        w_ = 0.03 + 0.03 * ((k * 5 + j * 3) % 3)
+                        h_ = 0.22 + 0.04 * ((k + j * 7) % 4)
+                        if k == 3 and j > 4:        # 最上層擺兩盒桌遊
+                            s.box((x + 0.12, 1.4, 0.0), (0.26, 0.08, 0.26), cols[j % 6])
+                            s.box((x + 0.12, 1.48, 0.0), (0.24, 0.07, 0.24), cols[(j + 2) % 6])
+                            break
+                        s.box((x + w_ / 2, 0.035 + k * 0.44 + h_ / 2, 0.02), (w_ - 0.004, h_, 0.22), cols[(k * 3 + j) % 6])
+                        x += w_
+                        j += 1
+            Entity(parent=root, model=_mesh(shelf), position=(W - 0.3, 0, L - 2.3), rotation_y=-90, collider="box")
 
     def clear(self):
         if self.root:
