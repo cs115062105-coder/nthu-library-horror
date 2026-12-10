@@ -20,19 +20,53 @@ def _descendants(parent):
     return out
 
 
+def _mergeable(e):
+    if not e.enabled or e.model is None or e.scripts or e.eternal:
+        return False
+    if not getattr(e.model, "vertices", None):
+        e.model = load_model(e.model.name, use_deepcopy=True)
+        e.origin = e.origin
+        if not e.model:
+            return False
+    return True
+
+
 def combine(parent):
     """把 parent 底下所有有模型的物件合併成 parent 自己的一個 mesh（跟 Ursina 的 combine 一樣，不含法線）。"""
-    verts, tris, uvs, cols, done = [], [], [], [], []
-    o = 0
+    done = [e for e in _descendants(parent) if _mergeable(e)]
+    tex = parent.texture
+    parent.model = _merge(done, parent)
+    bulk_destroy(done)
+    parent.texture = tex
+    return parent.model
+
+
+def combine_tiled(parent, tile=16.0):
+    """跟 combine 一樣，但按地面位置每 tile 公尺切成一塊一個 mesh（掛在 parent 底下）。
+    整層樓合成一個 mesh 的話，鏡頭背後的東西也要整塊畫；切塊後看不到的塊會被自動跳過，
+    畫出來的東西完全一樣。"""
+    from ursina import Entity
+    buckets = {}
     for e in _descendants(parent):
-        if not e.enabled or e.model is None or e.scripts or e.eternal:
-            continue
-        if not getattr(e.model, "vertices", None):
-            e.model = load_model(e.model.name, use_deepcopy=True)
-            e.origin = e.origin
-            if not e.model:
-                continue
-        m = e.model.getTransform(parent).getMat()
+        if _mergeable(e):
+            p = e.getPos(scene)
+            buckets.setdefault((int(p[0] // tile), int(p[2] // tile)), []).append(e)
+    done = []
+    tex = parent.texture
+    for es in buckets.values():
+        t = Entity(parent=parent)
+        t.model = _merge(es, t)
+        t.texture = tex
+        done += es
+    bulk_destroy(done)
+    return parent
+
+
+def _merge(entities, target):
+    verts, tris, uvs, cols = [], [], [], []
+    o = 0
+    for e in entities:
+        m = e.model.getTransform(target).getMat()
         verts += [Vec3(*m.xformPoint(Vec3(*v))) for v in e.model.vertices]
         if not e.model.triangles:
             flat = list(range(len(e.model.vertices)))
@@ -57,12 +91,7 @@ def combine(parent):
             cols += [tuple(c * k for c, k in zip(vc, e.color)) for vc in e.model.colors]
         else:
             cols += [e.color] * len(e.model.vertices)
-        done.append(e)
-    bulk_destroy(done)
-    tex = parent.texture
-    parent.model = Mesh(vertices=verts, triangles=tris, uvs=uvs, colors=cols, mode="triangle")
-    parent.texture = tex
-    return parent.model
+    return Mesh(vertices=verts, triangles=tris, uvs=uvs, colors=cols, mode="triangle")
 
 
 def _special(e):
@@ -133,3 +162,61 @@ def unlist_static(entities):
         drop.add(id(e))
     if drop:
         scene.entities = [e for e in scene.entities if id(e) not in drop]
+
+
+def install_fast_update(app):
+    """Ursina 每一幀會把場景裡每個物件都檢查一次「祖先有沒有被關掉」（一層樓好幾百個人物零件、文字），
+    但真正有 update() 要跑的只有十幾個。這裡把順序換一下：先看它有沒有事要做，有才去檢查祖先。
+    做的事和原本完全一樣，只是不用每幀白跑幾百次檢查（雲端量 1F 每幀省約 6 ms）。
+    在 Ursina() 建立後馬上呼叫（換掉引擎的每幀工作）。"""
+    import ursina.main as um
+    from panda3d.core import ClockObject
+
+    def _update(self, task=None):
+        application = um.application
+        if application.calculate_dt:
+            um.time.dt_unscaled = ClockObject.getGlobalClock().getDt()
+            um.time.dt = um.time.dt_unscaled * application.time_scale
+        um.mouse.update()
+        if hasattr(um.__main__, 'update') and um.__main__.update and not application.paused:
+            um.__main__.update()
+        for seq in application.sequences:
+            seq.update()
+        if scene._entities_marked_for_removal:
+            scene.entities = [e for e in scene.entities if e not in scene._entities_marked_for_removal]
+            scene._entities_marked_for_removal.clear()
+        paused = application.paused
+        for e in scene.entities:
+            upd = getattr(e, 'update', None)
+            scripts = getattr(e, 'scripts', None)
+            sh = e.shader
+            cont = sh.continuous_input if sh and getattr(sh, 'continuous_input', None) else None
+            if not (callable(upd) or scripts or cont):
+                continue        # 沒事要做：原本也只是白檢查一輪
+            if e in scene._entities_marked_for_removal:
+                continue
+            if not e.enabled or e.ignore:
+                continue
+            if paused and e.ignore_paused is False:
+                continue
+            if e.has_disabled_ancestor():
+                continue
+            if callable(upd):
+                upd()
+            if not e:
+                continue
+            if scripts:
+                for script in e.scripts:
+                    if script.enabled and hasattr(script, 'update') and callable(script.update):
+                        script.update()
+            if not e:
+                continue
+            if e.shader and hasattr(e.shader, "continuous_input"):
+                for key, value in e.shader.continuous_input.items():
+                    e.set_shader_input(key, value())
+        um._audio_manager.update()
+        return um.Task.cont
+
+    import types
+    app._update_task.remove()
+    app._update_task = app.taskMgr.add(types.MethodType(_update, app), "update")
