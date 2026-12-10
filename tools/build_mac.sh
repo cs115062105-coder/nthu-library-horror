@@ -9,7 +9,7 @@ python3 -m PyInstaller --noconfirm --clean --onedir --windowed --name TouJuan \
   --collect-all ursina \
   --collect-submodules panda3d --collect-data panda3d --collect-binaries panda3d \
   --exclude-module panda3d.rocket --exclude-module panda3d.awesomium \
-  --add-data "game/photos:photos" --add-data "game/music:music" \
+  --add-data "game/photos:photos" --add-data "game/music:music" --add-data "game/sounds:sounds" \
   game/main.py
 echo
 echo "完成！遊戲在 dist/TouJuan.app"

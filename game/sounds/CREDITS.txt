@@ -1,0 +1,10 @@
+音效來源（全部 CC0 公眾領域，可自由使用，不需標示；這裡列出來方便查）
+
+step_*, page_*      Kenney - RPG Audio (opengameart.org/content/50-rpg-sound-effects)
+click_*, tick_*, chime_*   Kenney - Interface Sounds (opengameart.org/content/interface-sounds)
+sting_*             Kenney - Music Jingles (opengameart.org/content/85-short-music-jingles)
+thud_*              rubberduck - 75 CC0 breaking/falling/hit sfx (opengameart.org/content/75-cc0-breaking-falling-hit-sfx)
+punch_*             Independent.nu - hits and punches (opengameart.org/content/37-hitspunches)
+
+處理：轉成單聲道 ogg，音量對齊原本合成音效，拳頭聲裁成 0.6 秒。
+沒有對應檔案的音效（冷氣聲、心跳、館員的「噓」、電話、閘門嗶聲、轟隆聲）仍由 sfx.py 合成。
