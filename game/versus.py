@@ -220,7 +220,7 @@ class Versus:
         try:
             import sfx
             from ursina import Audio
-            paths = sfx.generate()
+            paths = {k: v[0] for k, v in sfx.variants().items()}
             self.ears = {k: Audio(paths[k], autoplay=False, volume=0) for k in ("step", "page")}
             self.clone_ears = [Audio(paths["step"], autoplay=False, volume=0) for _ in range(2)]   # 分身也有腳步聲
         except Exception as e:      # 沒有音效卡也能玩

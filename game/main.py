@@ -1099,13 +1099,15 @@ class Game:
         import player as _pl
         _pl.SENS = 0.25 + 1.5 * self.mouse_sens
         try:
-            paths = sfx.generate()
+            paths = sfx.variants()
             volumes = dict(step=0.35, sting=0.5, page=0.6, rumble=0.7, beep=0.6, chime=0.7, ring=0.5,
                            thud=0.8, shh=0.8, punch=0.9, tick=0.35, click=0.5)
             self.sfx_base = dict(volumes, hum=0.06)
-            self.sounds = {name: Audio(paths[name], autoplay=False, volume=v * self.sfx_volume)
-                           for name, v in volumes.items()}
-            self.sounds["hum"] = Audio(paths["hum"], loop=True, autoplay=True,
+            # 同一個音效有好幾個版本（真實錄音）：每次隨機挑一個
+            self.sound_sets = {name: [Audio(f, autoplay=False, volume=v * self.sfx_volume) for f in paths[name]]
+                               for name, v in volumes.items()}
+            self.sounds = {name: vs[0] for name, vs in self.sound_sets.items()}
+            self.sounds["hum"] = Audio(paths["hum"][0], loop=True, autoplay=True,
                                        volume=0.06 * self.sfx_volume)   # 冷氣和日光燈
         except Exception as e:   # 沒有音效卡也能玩
             print("音效載入失敗：", e)
@@ -1124,7 +1126,8 @@ class Game:
         Entity(update=self.update_bgm, ignore_paused=True)
 
     def play(self, name, volume=None):
-        s = self.sounds.get(name)
+        vs = getattr(self, "sound_sets", {}).get(name)
+        s = random.choice(vs) if vs else self.sounds.get(name)
         if s:
             s.volume = (volume if volume is not None else self.sfx_base.get(name, 1.0)) * self.sfx_volume
             s.play()

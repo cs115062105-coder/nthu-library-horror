@@ -174,6 +174,20 @@ def punch():
     return out
 
 
+SOUNDS = Path(__file__).parent / "sounds"     # 免費 CC0 音效（Kenney 等，見 sounds/CREDITS.txt）：有就用，沒有就用合成的
+
+
+def variants():
+    """每個音效名稱 → 可以隨機挑的檔案清單。sounds/ 裡有 name_0.ogg、name_1.ogg… 就用那些（每次隨機一個，
+    腳步聲不會每一步都一模一樣）；沒有的（冷氣聲、心跳、噓、電話…）繼續用程式合成的。"""
+    synth = generate()
+    out = {}
+    for name, p in synth.items():
+        real = sorted(SOUNDS.glob(f"{name}_*.ogg"))
+        out[name] = real or [p]
+    return out
+
+
 def generate():
     """只在第一次執行時產生，之後直接用存好的檔案。"""
     paths = {}
