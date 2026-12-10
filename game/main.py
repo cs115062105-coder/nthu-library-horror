@@ -1796,6 +1796,7 @@ class Game:
 
 
 app = Ursina(title="痛扁偷卷室友", borderless=False, development_mode=False)
+fastops.install_fast_update(app)     # 每幀只檢查真的有 update 的物件（效果一樣、比較快）
 refresh_shader_nodes()     # Mac：啟動時就套上的舊 shader 換成翻譯過的版本
 # 開遊戲的頭幾秒（選單、場景還在蓋）先蓋一張全黑，不要露出白底和還沒上色的東西（使用者 12/9）
 boot_cover = Entity(parent=camera.ui, model="quad", scale=(4, 2), z=-0.99, color=color.black)

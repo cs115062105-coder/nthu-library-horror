@@ -5,6 +5,7 @@
 3F 視聽、語言學習、小舞台、發呆區；4F 中文圖書 000–499、清華書房、清華故事牆；
 5F 中文圖書 500–999；6F 西文圖書；B1 密集書庫。每層是 FLOORS 裡的一張格子圖。
 """
+import os
 import math
 from pathlib import Path
 import random
@@ -611,8 +612,13 @@ class World:
         self.stack_ceiling()
         self.table_clutter([e for e in scene.entities if id(e) not in before])
         self.contact_shadows([e for e in scene.entities if id(e) not in before])
+        tile = float(os.environ.get("TJ_TILE", "16"))
         for tex, g in self.groups.values():
-            fastops.combine(g)
+            if tile > 0:
+                g.texture = tex
+                fastops.combine_tiled(g, tile)      # 切塊合併：鏡頭看不到的塊自動不畫
+            else:
+                fastops.combine(g)
             g.texture = tex
             g.color = color.rgb(SHADE, SHADE, SHADE)
         if floor == "4F":
