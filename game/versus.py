@@ -21,7 +21,7 @@
 import math
 import random
 
-from ursina import Entity, Text, Vec3, camera, color, held_keys, scene, time
+from ursina import Entity, Text, Vec3, camera, color, destroy, held_keys, scene, time
 
 import fastops
 from crowd import BAGS, HATS, JACKETS, NPC, Crowd, dress_outfit, path_to, random_outfit
@@ -2279,29 +2279,53 @@ class Versus:
             rows.append(f"技能 {st['skills']} 次　道具 {st['items']} 次")
             lines.append((who, title, rows))
         t = self.my_stats()["time"]
+        # 下面一排按鈕直接點（使用者 12/10：不用再記 R／T）；這行只講現在的狀態
         if self.gone:
-            foot = "對方已經離開了。按 Enter 回到主選單。"
+            foot = "對方已經離開了。"
         elif self.again_me and self.again_me == self.again_them:
             foot = ("兩邊都要換邊！" if self.again_me == "swap" else "兩邊都要再來一局！") + "回選角大廳中……"
         elif self.again_them and self.again_me:
             want = "換邊" if self.again_them == "swap" else "同一邊"
-            foot = f"對方想{want}再來，你選的不一樣：按 {'T' if self.again_them == 'swap' else 'R'} 跟他一樣　　Enter 回到主選單"
+            foot = f"對方想{want}再來，跟你選的不一樣：點「{want}再來」跟他一樣"
         elif self.again_me:
-            key = "T（換邊）" if self.again_me == "swap" else "R（同一邊）"
-            foot = f"你選了{'換邊' if self.again_me == 'swap' else '同一邊'}再來，等對方也按 {key}……　　Enter 回到主選單"
+            foot = f"你選了{'換邊' if self.again_me == 'swap' else '同一邊'}再來，等對方也點一樣的……"
         elif self.again_them:
-            if self.again_them == "swap":
-                foot = "對方想換邊再來一局！按 T 換邊（R 是同一邊）　　Enter 回到主選單"
-            else:
-                foot = "對方想再來一局！按 R 同一邊（T 是換邊）　　Enter 回到主選單"
+            foot = f"對方想{'換邊' if self.again_them == 'swap' else '同一邊'}再來一局！"
         else:
-            foot = "R 同一邊再來一局　T 換邊再來一局（不用重連）　　Enter 回到主選單"
+            foot = "再來一局不用重連，換邊就能換你當另一方"
         img = result_image(self.g.font_path, self.head.strip("— "), self.why, f"這局玩了 {t // 60}:{t % 60:02d}",
                            lines, foot, win=self.head.find("贏") >= 0)
         if self.result is None:
             self.result = Entity(parent=camera.ui, model="quad", z=-0.8, scale=(1.2, 0.72))
         self.result.texture = tex(img)
         self.result.enabled = True
+        self.result_buttons()
+
+    def result_buttons(self):
+        """結算畫面最下面三顆按鈕：同一邊再來、換邊再來、回主選單（鍵盤 R／T／Enter 一樣能用）。"""
+        from ursina import Button
+        g = self.g
+        g.dialog.release_mouse()          # 游標放出來才點得到
+        if getattr(self, "btns", None) is None:
+            self.btns = []
+            specs = [("同一邊再來", "R", lambda: self.want_again(False)),
+                     ("換邊再來", "T", lambda: self.want_again(True)),
+                     ("回主選單", "Enter", g.to_lobby)]
+            for i, (label, key, fn) in enumerate(specs):
+                b = Button(parent=camera.ui, text=f"{label}　{key}", scale=(0.3, 0.065), position=(-0.36 + i * 0.36, -0.3),
+                           z=-0.85, radius=0.3, color=color.rgb32(52, 54, 64), highlight_color=color.rgb32(80, 84, 98),
+                           pressed_color=color.rgb32(40, 42, 50), on_click=fn)
+                b.text_entity.scale *= 0.85
+                b.kind = ("same", "swap", None)[i]
+                self.btns.append(b)
+        for b in self.btns:
+            chosen = b.kind is not None and self.again_me == b.kind
+            asked = b.kind is not None and self.again_them == b.kind and not chosen
+            off = b.kind is not None and (self.gone or self.handed)
+            b.enabled = not off
+            b.color = (color.rgb32(220, 170, 50) if chosen else color.rgb32(70, 130, 90) if asked else
+                       color.rgb32(52, 54, 64))
+            b.text_color = color.rgb32(20, 20, 24) if chosen else color.white
 
     def want_again(self, swap=False):
         """R：同一邊再來一局；T：換邊再來一局（使用者 12/3）。兩邊選的要一樣才開始，按錯可以再按另一個改。"""
@@ -2360,6 +2384,9 @@ class Versus:
         if self.result is not None:
             fastops.bulk_destroy([self.result])
             self.result = None
+        for b in getattr(self, "btns", None) or []:
+            destroy(b)
+        self.btns = None
         if self.cctv is not None:
             self.close_cctv()
         g = self.g

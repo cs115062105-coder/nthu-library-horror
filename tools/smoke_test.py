@@ -176,6 +176,14 @@ def child_duo(side):
     _steps(app, 60)
     assert v.winner == "roommate", f"室友逃出去應該是室友贏（{v.winner}）"
     assert not g.dialog.panel.enabled and not g.dialog.asking, "回合結束了答題卡還在"
+    assert v.btns and all(b.enabled for b in v.btns), "結算畫面沒有按鈕"          # 12/10：再來一局改成用點的
+    if os.environ.get("TJ_SHOT_DIR"):
+        app.win.saveScreenshot(os.path.join(os.environ["TJ_SHOT_DIR"], f"result_{side}.png"))
+    v.btns[1].on_click()                          # 兩邊都點「換邊再來」：回選角大廳，角色互換
+    _wait(app, lambda: v.handed, 60, "換邊再來")
+    _wait(app, lambda: d.picking, 60, "換邊後回選角大廳")
+    assert d.pick_role == ("catcher" if side == "host" else "roommate"), f"換邊再來沒有換邊（{d.pick_role}）"
+    assert v.btns is None, "回選角大廳了結算按鈕還在"
     g.to_lobby()
     _steps(app, 5)
     assert not g.dialog.panel.enabled and not g.dialog.active, "回大廳了答題卡還在"
