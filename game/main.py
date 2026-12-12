@@ -310,6 +310,9 @@ class Game:
         self.cut = Cutscene(self)    # 走樓梯、館員警告／請出去、被繃帶室友抓到的短動畫     # 開場動畫：每次打開遊戲第一次按「開始遊戲」時播
         self.intro_seen = False
         self.bob = 0.0
+        self.jump_y = 0.0            # 跳躍（玩家回饋）：只有鏡頭和身體往上，碰撞還是在地板，跳不過書櫃或閘門
+        self.jump_v = 0.0
+        self._jump_shown = 0.0
         self.step_timer = 0.0
         self.time_left = 0
         self.versus = None            # 雙人模式（versus.py）；單人時是 None
@@ -928,6 +931,7 @@ class Game:
         self.end_fight_ui()
         self.scares.reset()
         self.noise, self.hidden = 0.0, False
+        self.jump_y = self.jump_v = 0.0
         self.noise_bar.scale_x, self.noise_label.text = 0, ""
         self.noise_bg.enabled = self.hud_bg.enabled = False
         self.minimap.show(False)
@@ -1220,6 +1224,7 @@ class Game:
         self.dead = False
         self.warnings = 0
         self.noise, self.hidden = 0.0, False
+        self.jump_y = self.jump_v = 0.0
         self.spawn_roommate()
         self.scares.reset()
         self.note_text.text = ""
@@ -1516,9 +1521,33 @@ class Game:
         self.dot.enabled = not off
 
     def nearest_open(self, pos):
-        """離 pos 最近的走道格子中心（卡住時用）。"""
-        cells = sorted(self.world.reach(), key=lambda c: (cell_pos(*c) - pos).length())
-        return cell_pos(*cells[0]) if cells else pos
+        """卡住時要回到的位置：離 pos 最近、而且站得下去的地方（不是原地）。"""
+        return self.safe_spot(pos, avoid=pos)
+
+    def safe_spot(self, pos, avoid=None):
+        """離 pos 最近、真的站得下去的位置。走道格子的正中間有時候剛好壓到桌角、櫃子或玻璃
+        （使用者 12/12：工讀生運書電梯傳下來卡進碰撞箱，完全動不了），所以每個格子試中間和前後左右，
+        四周要有身體的空間、而且至少有一個方向走得動才算。"""
+        import player as _pl
+        p = self.player
+        cells = sorted(self.world.reach(), key=lambda c: (cell_pos(*c) - Vec3(pos.x, 0, pos.z)).length())[:80]
+        if not cells:
+            return Vec3(pos.x, 0, pos.z)
+        keep = Vec3(p.position)
+        dirs = (Vec3(1, 0, 0), Vec3(-1, 0, 0), Vec3(0, 0, 1), Vec3(0, 0, -1))
+        try:
+            for c in cells:
+                base = cell_pos(*c)
+                for ox, oz in ((0, 0), (0.4, 0), (-0.4, 0), (0, 0.4), (0, -0.4)):
+                    q = Vec3(base.x + ox, 0, base.z + oz)
+                    if avoid is not None and (q - Vec3(avoid.x, 0, avoid.z)).length() < 0.3:
+                        continue
+                    p.position = q
+                    if p.clearance(q) >= _pl.RADIUS * 0.9 and not all(p.blocked(d, 0.05) for d in dirs):
+                        return q
+        finally:
+            p.position = keep
+        return cell_pos(*cells[0])
 
     def use(self, thing):
         """各樓層設施的互動：讀東西、查電腦、開取書櫃、登入電腦教室、聽錄音帶、開展示櫃。"""
@@ -1817,7 +1846,32 @@ class Game:
         # 回饋：視角太高（1.7→1.6）、走路太抖會暈 → 晃動預設減小，暫停選單可以關掉
         eye = 0.6 if self.hidden else 1.15 if self.sneaking else 1.6
         bob = math.sin(self.bob) * 0.022 if self.head_bob else 0.0
-        self.player.camera_pivot.y += (eye + bob - self.player.camera_pivot.y) * min(1, time.dt * 10)
+        self.update_jump()
+        base = self.player.camera_pivot.y - self._jump_shown
+        base += (eye + bob - base) * min(1, time.dt * 10)
+        self._jump_shown = self.jump_y
+        self.player.camera_pivot.y = base + self.jump_y
+
+    JUMP_V = 3.2       # 起跳速度：最高約 0.5 公尺
+    GRAVITY = 10.0
+
+    def jump(self):
+        """空白鍵跳（玩家回饋）。對話、答題、躲桌子、坐著、被定住時不能跳。"""
+        if self.jump_y > 0 or self.jump_v > 0 or self.hidden or self.reading > 0 or self.player.speed <= 0:
+            return
+        self.jump_v = self.JUMP_V
+        self.jump_y = 1e-4
+
+    def update_jump(self):
+        if self.jump_y <= 0 and self.jump_v <= 0:
+            return
+        self.jump_v -= self.GRAVITY * time.dt
+        self.jump_y += self.jump_v * time.dt
+        if self.jump_y <= 0:          # 落地：咚一聲，單人模式聲音條也會漲
+            self.jump_y = self.jump_v = 0.0
+            self.play("step", volume=0.8)
+            if not self.versus:
+                self.noise = min(1.0, self.noise + 0.3)
 
     def toggle_hide(self):
         if self.hidden:
@@ -1976,6 +2030,8 @@ def handle_input(key):
         game.interact()
     elif key == "c" and not game.cleared and not game.fight and not game.versus:
         game.toggle_hide()
+    elif key == "space" and game.state == "play" and not game.cleared and not game.fight:
+        game.jump()
     elif key == "m":
         game.minimap.toggle()
     elif key in ("-", "="):          # 遊戲中調背景音樂音量

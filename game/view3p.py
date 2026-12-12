@@ -85,7 +85,7 @@ class ThirdPerson:
             self.owner = g.versus
         b = self.body
         b.root.enabled = True
-        b.root.position = Vec3(p.x, 0, p.z)
+        b.root.position = Vec3(p.x, getattr(g, "jump_y", 0.0), p.z)
         b.root.rotation_y = p.rotation_y
         seated = (g.versus is not None and g.versus.seat is not None) or getattr(g, "reading", 0) > 0
         if seated:

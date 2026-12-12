@@ -360,7 +360,7 @@ class Versus:
             if free:
                 self.sit(random.choice(free))
         elif self.role == "librarian" and self.desk:
-            g.player.position = cell_pos(*self.desk["cell"]) + Vec3(0, 0.1, 0)
+            g.player.position = g.safe_spot(cell_pos(*self.desk["cell"])) + Vec3(0, 0.1, 0)
         self.set_view(self.floor)
         if self.mode == "hide" and self.role == "catcher":
             self.inv[0] = "ask"
@@ -757,7 +757,7 @@ class Versus:
                 msg["as"] = random.choice(others)
         self.net.send(msg)
         if n >= NEED:
-            self.g.show_hint(f"答對了！考古題都到手了，快去 {self.exit_floor()} 的出口溜出去！抓人的也知道了……", 4,
+            self.g.show_hint(f"答對了！考古題都到手了，快去 {self.exit_floor()} 的出口溜出去！抓人的知道出口在幾樓，但不知道在哪裡。", 4,
                              level="good")
         else:
             if "as" in msg:
@@ -1025,7 +1025,7 @@ class Versus:
         spot = self.spots[self.floor][self.seat]
         self.take_seat((self.floor, self.seat), False)
         self.seat = None
-        self.g.player.position = cell_pos(*spot[1]) + Vec3(0, 0.1, 0)
+        self.g.player.position = self.g.safe_spot(cell_pos(*spot[1])) + Vec3(0, 0.1, 0)
 
     # ---------- 按 E ----------
     def remote_here(self):
@@ -1705,8 +1705,7 @@ class Versus:
         g.play("chime", volume=0.4)
         g.flash.color = color.rgba32(0, 0, 0, 255)
         self.go_to(FLOORS[i], lf["dir"])
-        cell = min(g.world.reach(), key=lambda c: (cell_pos(*c) - Vec3(old.x, 0, old.z)).length())
-        g.player.position = cell_pos(*cell) + Vec3(0, 0.1, 0)
+        g.player.position = g.safe_spot(old) + Vec3(0, 0.1, 0)      # 不會被傳進桌子或櫃子裡
         g.flash_fade()
         g.show_hint(f"叮！運書電梯到 {self.floor} 了。", 2, level="minor")
         self.skill_cd = CHARS[self.role][self.char][3]
@@ -1832,7 +1831,7 @@ class Versus:
                            "p": round(p.camera_pivot.rotation_x, 1), "m": mode, "h": hidden,
                            "f": self.floor, "v": self.view, "q": self.sprint > 0,
                            "seat": -1 if self.seat is None else self.seat,
-                           "d": 1 if self.doing is not None else 0})
+                           "d": 1 if self.doing is not None else 0, "j": round(g.jump_y, 2)})
         if self.host and self.remote:
             self.npc_t -= time.dt
             if self.npc_t <= 0:
@@ -1908,6 +1907,7 @@ class Versus:
             target = Vec3(s["x"], 0, s["z"])
             d = target - a.root.position
             a.root.position = target if d.length() > 4 else a.root.position + d * k
+            a.root.y = s.get("j", 0.0)          # 對方在跳：路人不會跳，看到就知道是真人
             a.root.rotation_y = angle_lerp(a.root.rotation_y, s["y"], k)
             if s["m"] in (1, 2, 3):
                 a.walk_anim({1: 6, 2: 11, 3: 4}[s["m"]])
@@ -1971,7 +1971,7 @@ class Versus:
                 g.look_text.text = (f"你今天穿：{wear(self.outfit)}（每層都有幾個人跟你一樣）　E 坐下假裝讀書"
                                     if self.disguise <= 0 else f"變裝中（還有 {int(self.disguise) + 1} 秒）：抓人的認不出你")
             else:
-                g.goal_text.text = (f"目標：室友任務做完了，他要從 {self.exit_floor()} 的出口溜出去，快去堵！" if n >= NEED else
+                g.goal_text.text = (f"目標：室友任務做完了，要從 {self.exit_floor()} 溜出去（出口在那層哪裡不知道），快找到他！" if n >= NEED else
                                     f"目標：室友在偷卷（做完 {NEED} 個任務就會溜走），找出動作怪怪的人按 E 抓住他")
                 g.look_text.text = f"室友穿：{wear(self.outfit)}（每層都有幾個人穿這樣）"
         elif self.role == "catcher":
@@ -2000,7 +2000,7 @@ class Versus:
                 marks = {f: v for f, v in marks.items() if v == "done"}
         else:
             k = self.warn_limit - self.warnings
-            rows = [("室友進度", n, NEED, "circle", "他要從 1F 溜走，快堵！" if n >= NEED else ""),
+            rows = [("室友進度", n, NEED, "circle", f"他要從 {self.exit_floor()} 溜走，快找！" if n >= NEED else ""),
                     ("抓錯", self.warnings, self.warn_limit, "cross", f"再錯 {k} 次就輸" if k == 1 else "")]
             look = f"室友穿：{wear(self.outfit)}"
             marks = {}
@@ -2136,9 +2136,9 @@ class Versus:
             if 0 <= k < len(self.tasks):
                 tk = self.tasks[m.get("as", k)]          # 栽贓：通報報成別層
                 if m.get("n", 0) >= NEED:
-                    g.show_hint(f"室友的偷卷任務全做完了！他要從 {self.exit_floor()} 的出口溜出去，快去堵他！", 5,
+                    # 使用者（12/12）：抓人的知道出口確切位置就直接去堵門 → 只說在幾樓，不標位置
+                    g.show_hint(f"室友的偷卷任務全做完了！出口在 {self.exit_floor()}，但不知道在那層哪裡，快去把他找出來！", 5,
                                 level="danger")
-                    self.ping(self.exit_floor(), cell_pos(*self.exit_spot()), 10)     # 平衡：原本 30 秒，抓人的守門就贏
                 elif "as" in m:      # 栽贓（使用者 12/10）：一真一假兩個樓層一起報，順序隨機，讓抓人的自己猜
                     pair = [self.tasks[k]["floor"], tk["floor"]]
                     random.shuffle(pair)
