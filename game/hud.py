@@ -19,6 +19,12 @@ FLOORS = ["6F", "5F", "4F", "3F", "2F", "1F"]
 _tex = {}
 
 
+def _en(e, on):
+    """只有真的要切換才設 enabled（Ursina 每次設都會重新 stash/unstash，HUD 每幀幾十個）。"""
+    if e.enabled != on:
+        e.enabled = on
+
+
 def text_w(msg, scale):
     """畫面上大概多寬（Text.width 對中文不準）：全形字算 2，半形算 1。"""
     line = max((msg or "").split("\n"), key=len)
@@ -420,9 +426,10 @@ class Hud:
         self.role_t.text = panel["role"]
         for k, (lab, pips, note) in enumerate(self.row):
             r = panel["rows"][k] if k < len(panel["rows"]) else None
-            lab.enabled = note.enabled = r is not None
+            _en(lab, r is not None)
+            _en(note, r is not None)
             for i, p in enumerate(pips):
-                p.enabled = r is not None and i < r[2]
+                _en(p, r is not None and i < r[2])
                 if not p.enabled:
                     continue
                 filled = i < r[1]
