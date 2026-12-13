@@ -24,6 +24,11 @@ if sys.platform == "win32":      # Windows 螢幕縮放 125%/150%：不設的話
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
+    # 內顯＋獨顯的筆電：第一次開自動設成用獨顯，然後自己重開一次（gpu.py）
+    if __name__ == "__main__":
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import gpu
+        gpu.relaunch_if_needed()
 
 from ursina import (Ursina, Audio, Entity, Text, Texture, Vec2, Vec3, application, camera, color, destroy,
                     held_keys, invoke, mouse, raycast, scene, time, window)
