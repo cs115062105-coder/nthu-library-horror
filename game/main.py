@@ -1102,7 +1102,8 @@ class Game:
             dg["n_t"] -= 0.25
             if dg["n_t"] <= 0:           # 場景裡有幾個要畫的物件（每 5 秒數一次，數一次要幾毫秒）
                 dg["n_t"] = 5.0
-                dg["n"] = scene.findAllMatches("**/+GeomNode").getNumPaths()
+                nodes = scene.findAllMatches("**/+GeomNode")      # 不算隱形的（碰撞牆之類，本來就不畫）
+                dg["n"] = sum(1 for k in range(nodes.getNumPaths()) if not nodes.getPath(k).isHidden())
             frame = 1000.0 / max(self.fps_avg, 1e-3)
             py = dg["py"]
             win = application.base.win

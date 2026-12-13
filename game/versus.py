@@ -20,6 +20,7 @@
 """
 import math
 import random
+import time as _clock
 
 from ursina import Entity, Text, Vec3, camera, color, destroy, held_keys, scene, time
 
@@ -540,7 +541,13 @@ class Versus:
 
     # ---------- 共用電梯（使用者：大家都能搭，但門口看得到上一個人去哪層） ----------
     def car_door(self, f):
-        """那層電梯門前站的位置、門的中間（看的地方）；沒有電梯回傳 None。"""
+        """那層電梯門前站的位置、門的中間（看的地方）；沒有電梯回傳 None。（每層算一次就記住：以前每幀重算，很吃 CPU）"""
+        cache = self.__dict__.setdefault("_car_doors", {})
+        if f not in cache:
+            cache[f] = self._car_door(f)
+        return cache[f]
+
+    def _car_door(self, f):
         w = self.world_of(f)
         cells = w.spec.get("lift_doors")
         if not cells:
@@ -1097,6 +1104,16 @@ class Versus:
 
     # ---------- 座位 ----------
     def free_seats(self):
+        """空位子（每 0.25 秒算一次就好：按 E 的提示每幀都會問，以前每幀把每張椅子對每個路人比一遍）。"""
+        c = getattr(self, "_seat_cache", None)
+        now = _clock.monotonic()
+        if c and c[0] == self.floor and now - c[1] < 0.25:
+            return c[2]
+        out = self._free_seats()
+        self._seat_cache = (self.floor, now, out)
+        return out
+
+    def _free_seats(self):
         npcs = [n.root.position for n in self.crowds[self.floor].npcs]
         npcs += [n.seat[0] for n in self.crowds[self.floor].npcs if n.mode == "to_seat" and n.seat]   # 路人要去坐的位子
         taken = {p.seat[1] for p in self.peers.values() if p.seat and p.seat[0] == self.floor}
@@ -1128,6 +1145,7 @@ class Versus:
         p = self.g.player
         spot = self.spots[self.floor][i]
         self.seat = i
+        self._seat_cache = None
         p.rotation_y = spot[2]
         p.position = Vec3(spot[0].x, 0.1, spot[0].z) - p.forward * 0.15
         p.camera_pivot.rotation_x = 20
@@ -1139,6 +1157,7 @@ class Versus:
         spot = self.spots[self.floor][self.seat]
         self.take_seat((self.floor, self.seat), False)
         self.seat = None
+        self._seat_cache = None
         self.g.player.position = self.g.safe_spot(cell_pos(*spot[1])) + Vec3(0, 0.1, 0)
 
     # ---------- 按 E ----------
@@ -2033,7 +2052,9 @@ class Versus:
             n.root.position = target if d.length() > 3 else n.root.position + d * k
             n.root.rotation_y = angle_lerp(n.root.rotation_y, yaw, min(1.0, time.dt * 6))
             last = getattr(n, "net_pose", None)
-            n.root.enabled = pose != 3          # 走進樓梯間／電梯了
+            on = pose != 3                      # 走進樓梯間／電梯了
+            if n.root.enabled != on:            # 只在有變的時候設（每幀重設很貴）
+                n.root.enabled = on
             if pose == 3:
                 n.net_pose = pose
                 continue

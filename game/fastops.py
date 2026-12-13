@@ -187,13 +187,24 @@ def install_fast_update(app):
             scene.entities = [e for e in scene.entities if e not in scene._entities_marked_for_removal]
             scene._entities_marked_for_removal.clear()
         paused = application.paused
-        for e in scene.entities:
+        # 場景裡幾千個物件，真的有事要做的只有幾十個：把「有事要做的」名單記起來，
+        # 物件數量變了、或每 0.5 秒才重新掃一次（使用者 12/13：內顯筆電 Python 每幀 16 ms）
+        ents = scene.entities
+        now = ClockObject.getGlobalClock().getFrameTime()
+        c = _busy_cache
+        if c[0] is not ents or c[1] != len(ents) or now - c[2] > 0.5:
+            busy = []
+            for e in ents:
+                upd = getattr(e, 'update', None)
+                scripts = getattr(e, 'scripts', None)
+                sh = e.shader
+                cont = sh.continuous_input if sh and getattr(sh, 'continuous_input', None) else None
+                if callable(upd) or scripts or cont:
+                    busy.append(e)
+            c[:] = [ents, len(ents), now, busy]
+        for e in list(c[3]):
             upd = getattr(e, 'update', None)
             scripts = getattr(e, 'scripts', None)
-            sh = e.shader
-            cont = sh.continuous_input if sh and getattr(sh, 'continuous_input', None) else None
-            if not (callable(upd) or scripts or cont):
-                continue        # 沒事要做：原本也只是白檢查一輪
             if e in scene._entities_marked_for_removal:
                 continue
             if not e.enabled or e.ignore:
@@ -218,6 +229,7 @@ def install_fast_update(app):
         um._audio_manager.update()
         return um.Task.cont
 
+    _busy_cache = [None, -1, -99.0, []]
     import types
     app._update_task.remove()
     app._update_task = app.taskMgr.add(types.MethodType(_update, app), "update")
