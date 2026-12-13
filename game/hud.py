@@ -261,10 +261,10 @@ class Hud:
         self.time_t = Text(parent=self.left, position=(0.105, 0.475), scale=2.0, color=color.white)
         self.role_t = Text(parent=self.left, position=(0.32, 0.465), scale=1.0, color=rgb(COL["info"]))
         self.row = []
-        for k in range(2):
+        for k in range(3):          # 第三行：多人時「還在場上幾個室友」
             y = 0.405 - k * 0.048
             lab = Text(parent=self.left, position=(0.035, y + 0.012), scale=1.0, color=color.white)
-            pips = [ui_quad(self.left, None, scale=0.024, position=(0.175 + i * 0.032, y)) for i in range(3)]
+            pips = [ui_quad(self.left, None, scale=0.024, position=(0.175 + i * 0.032, y)) for i in range(6)]
             note = Text(parent=self.left, position=(0.255, y + 0.011), scale=0.85, color=color.rgb32(170, 170, 170))
             self.row.append((lab, pips, note))
         self.look_t = Text(parent=self.left, position=(0.035, 0.322), scale=0.8, color=color.rgb32(150, 200, 245))
@@ -437,7 +437,9 @@ class Hud:
                 note.text = r[4]
                 note.x = 0.175 + r[2] * 0.032 - 0.005
         self.look_t.text = panel.get("look", "")
-        self.panel.scale_y = 0.2 if self.look_t.text else 0.175
+        extra = 0.048 * max(0, len(panel["rows"]) - 2)
+        self.look_t.y = 0.322 - extra
+        self.panel.scale_y = (0.2 if self.look_t.text else 0.175) + extra
         self.panel.scale_x = max(0.5, text_w(self.look_t.text, 0.8) + 0.04,
                                  *(n.x + text_w(n.text, 0.85) + 0.02 for _, _, n in self.row if n.enabled))
         # 訊息倒數

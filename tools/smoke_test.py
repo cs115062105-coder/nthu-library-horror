@@ -4,6 +4,7 @@
     python tools/smoke_test.py            # 全部跑（單人＋雙人），會開幾個遊戲視窗，跑完自己關
     python tools/smoke_test.py single     # 只跑單人
     python tools/smoke_test.py duo        # 只跑雙人（同一台電腦開兩個遊戲，自己連自己）
+    python tools/smoke_test.py multi      # 只跑多人（開 4 個遊戲：1 鬼對 3 室友）
 Linux 雲端沒有螢幕時會自動用 xvfb-run。設定檔和排行榜寫在暫存資料夾，不會動到你自己的紀錄。
 最後一行印「全部通過」才算過；任何一步出錯會印出錯誤並回傳失敗。
 """
@@ -190,6 +191,84 @@ def child_duo(side):
     print(f"SMOKE-OK duo {side}", flush=True)
 
 
+def child_multi(idx):
+    """多人（使用者 12/13）：4 台＝1 鬼對 3 室友。鬼抓到 1 號室友（他改觀戰），2 號室友拿齊溜出去 → 室友方贏；
+    大家點「換邊再來」：鬼輪到 1 號。"""
+    m = _boot()
+    g, app, lobby = m.game, m.app, m.lobby
+    import versus
+    from pickroom import BASE
+    from ursina import Vec3
+    _steps(app, 10)
+    d = lobby.duo
+    d.open()
+    _steps(app, 3)
+    lobby.input("enter")                          # 躲貓貓
+    _steps(app, 5)
+    if idx == 0:
+        d.combo_i = versus.COMBOS.index((1, 3))
+        d.host_pick = 1                           # 房主當抓人的
+        lobby.room_host()
+        _steps(app, 5)
+        assert d.net and d.net.max_peers == 3, "開房間沒有開 4 人房"
+    else:
+        _steps(app, 20)
+        t = time.time()
+        while not d.room_list() and time.time() - t < 15:
+            app.step()
+        rooms = d.room_list()
+        if rooms:
+            assert rooms[0][1].get("size") == 4, f"房間列表沒有顯示 4 人（{rooms[0][1]}）"
+        lobby.room_join(rooms[0][0] if rooms else "127.0.0.1")
+    _wait(app, lambda: d.picking, 300, "4 個人到齊進選角大廳")
+    assert len(d.roster) == 4 and sum(1 for r in d.roster.values() if r == "catcher") == 1, f"角色分配不對 {d.roster}"
+    r = d.room
+    _steps(app, 20)
+    st = r.stands[0]
+    g.player.position = BASE + st["pos"] + Vec3(-1.4 if st["pos"].x > 0 else 1.4, 0, 0)
+    g.player.rotation_y = 90 if st["pos"].x > 0 else -90
+    _steps(app, 10)
+    r.input("e")
+    _steps(app, 5)
+    r.input("e")
+    _steps(app, 5)
+    g.player.position = BASE + r.mat_pos
+    _wait(app, lambda: g.versus and g.versus.started, 900, "多人開局")
+    v = g.versus
+    me = v.me
+    assert len(v.peers) == 3, f"應該看到 3 個其他玩家（{len(v.peers)}）"
+    assert all(p.avatar is not None for p in v.peers.values()), "有玩家沒有身體"
+    assert v.role == ("catcher" if idx == 0 else "roommate"), f"{idx} 號角色不對：{v.role}"
+    _steps(app, 60)
+    _wait(app, lambda: all(p.s for p in v.peers.values()), 120, "收到每個人的位置")
+    if v.role == "catcher":
+        v.grab(None, 1)                           # 抓到 1 號室友
+        assert v.peers[1].out and not v.over, "抓到一個室友就結束了（應該還有 2 個）"
+    elif me == 1:
+        _wait(app, lambda: v.out, 120, "1 號被抓、改觀戰")
+        assert not v.targets() or all(lbl in ("上樓", "下樓") for _, _, lbl, _ in v.targets()), "觀戰的人還能做事"
+    elif me == 2:
+        _wait(app, lambda: v.peers[1].out, 120, "2 號知道 1 號被抓了")
+        v.done = set(range(v.need))
+        v.escape()
+    _wait(app, lambda: v.over, 120, "這局結束")
+    _steps(app, 60)
+    assert v.winner == "roommate", f"室友溜出去應該是室友方贏（{v.winner}）"
+    if v.role == "roommate":
+        assert "你們贏了" in v.head, f"室友方標題不對（{v.head}）"
+    _wait(app, lambda: all(p.stats for p in v.peers.values()), 60, "收到每個人的結算資料")
+    if os.environ.get("TJ_SHOT_DIR"):
+        app.win.saveScreenshot(os.path.join(os.environ["TJ_SHOT_DIR"], f"multi_result_{idx}.png"))
+    v.btns[1].on_click()                          # 大家都點「換邊再來」：鬼輪到下一個人
+    _wait(app, lambda: v.handed, 120, "換邊再來")
+    _wait(app, lambda: d.picking, 120, "換邊後回選角大廳")
+    want = "catcher" if me == 1 else "roommate"
+    assert d.pick_role == want, f"{me} 號換邊後應該是 {want}（{d.pick_role}）"
+    g.to_lobby()
+    _steps(app, 5)
+    print(f"SMOKE-OK multi {idx}", flush=True)
+
+
 # ---------------- 外面負責開程序、看結果 ----------------
 def _cmd(args):
     base = [sys.executable, str(Path(__file__).resolve())] + args
@@ -223,6 +302,8 @@ def main():
         kind = what[len("child-"):]
         if kind == "single":
             child_single()
+        elif kind.startswith("multi"):
+            child_multi(int(kind[5:]))
         else:
             child_duo(kind)
         sys.exit(0)
@@ -244,6 +325,16 @@ def main():
                                                           stderr=subprocess.STDOUT, env=env), log))
             time.sleep(8)
         ok &= _run("duo", procs)
+    if what in ("all", "multi"):
+        procs = []
+        for k in range(4):
+            env = dict(os.environ, SMOKE_HOME=os.path.join(tmp, f"m{k}"))
+            os.makedirs(env["SMOKE_HOME"], exist_ok=True)
+            log = os.path.join(tmp, f"multi{k}.log")
+            procs.append((f"multi {k}", subprocess.Popen(_cmd([f"child-multi{k}"]), stdout=open(log, "w"),
+                                                         stderr=subprocess.STDOUT, env=env), log))
+            time.sleep(10)
+        ok &= _run("multi", procs)
     print("全部通過" if ok else "有測試失敗，看上面的錯誤")
     sys.exit(0 if ok else 1)
 
