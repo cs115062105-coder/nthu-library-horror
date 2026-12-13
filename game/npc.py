@@ -12,7 +12,7 @@ import random
 from collections import deque
 
 from panda3d.core import BoundingSphere, LMatrix4f, Point3, PTA_LMatrix4f
-from ursina import Entity, Texture, Vec3, application, camera, color, destroy, raycast, scene, time
+from ursina import Entity, Mesh, Texture, Vec3, application, camera, color, destroy, raycast, scene, time
 
 import body
 from shading import person_shader, person_skin_shader
@@ -230,12 +230,16 @@ def _skin_weights(mesh, kind, side):
 
 
 LOD_NEAR, LOD_FAR = 6.0, 7.0          # 離鏡頭幾公尺內用細的頭、頭髮、手；超過就換簡化版（中間留一段免得來回跳）
+# 遠處的人手腳姿勢隔幾幀才重擺一次（位置還是每幀走）：12 公尺外每 2 幀、25 公尺外每 3 幀。TJ_ANIM_LOD=0 關掉
+ANIM_STEPS = () if os.environ.get("TJ_ANIM_LOD") == "0" else ((25.0, 3), (12.0, 2))
+_frame = [0]
 
 
 def _skin_task(task):
     cam = camera.getPos(scene)
     fwd = scene.getRelativeVector(camera, Vec3(0, 0, 1))
     far = camera.clip_plane_far + 2
+    _frame[0] += 1
     for p in list(_LIVE):
         if p.skin_np.is_empty() or p.root.is_empty():      # 人被拆掉了（換樓層、遊戲結束）
             _LIVE.discard(p)
@@ -244,8 +248,10 @@ def _skin_task(task):
             d = v.length()
             # 在鏡頭正後方 2 公尺以外、或比最遠能看到的距離還遠：反正畫不出來，不用算蒙皮（轉回來那一幀就會算）
             p._seen = d < far and v.dot(fwd) > -2.0
-            if p._seen:
+            if p._seen and p._pose_now:          # 這一幀關節有重擺過才要重算蒙皮
                 p.skin_update()
+            step = next((k for dist, k in ANIM_STEPS if d > dist), 1)
+            p._pose_now = (_frame[0] + p._phase) % step == 0      # 下一幀要不要擺姿勢（每個人錯開）
             if p._lods:
                 if p._far != (d > (LOD_NEAR if p._far else LOD_FAR)):
                     p._set_far(not p._far)
@@ -257,6 +263,8 @@ class Person:
     top：上衣（"jacket" 敞開的外套、"hoodie" 帽T、"tee" T 恤、"shirt" 襯衫）；build："m"／"f" 體型；
     fit：褲型（"loose" 寬褲、"jogger" 縮口棉褲、"slim" 窄管）；style：髮型（body.HAIR_STYLES）。"""
     _seen = True          # 上一幀在不在鏡頭前面（_skin_task 算的）；看不到的人不用擺姿勢
+    _pose_now = True      # 這一幀要不要擺姿勢（遠的人隔幀擺，_skin_task 算的）
+    _phase = 0
 
 
     def __init__(self, shirt, pants, hair, skin=color.rgb32(235, 200, 170), style="short", glasses=True,
@@ -328,6 +336,7 @@ class Person:
         self.habit = None              # 走路的小習慣：None 自然擺手／"pockets" 插口袋／"strap" 抓書包帶／"phone" 滑手機
         self.phone = self.held_book = None
         self._seed = random.uniform(0, 100)            # 每個人呼吸、換腳、眨眼的節奏不一樣
+        self._phase = int(self._seed * 7) % 6         # 遠處隔幀擺姿勢時大家錯開（不多抽亂數）
         self._mode, self._anim_t = None, -9.0
         self._blink_at = time.time() + random.uniform(1, 5)
         self._blend = 0.0
@@ -360,6 +369,8 @@ class Person:
             e.parent = self.skin_np
             e.shader = person_skin_shader
             e.set_shader_input("bind_off", Vec3(off))
+            e._bind_off = Vec3(off)
+        self._merge_skin()
         self.skin_np.setShaderInput("bones", self._pta)
         # 點的位置是 shader 算的，引擎看到的範圍不對（近拍時手腳會被當成在畫面外剪掉）→ 整個人給一顆夠大的球，底下不用再檢查
         self.skin_np.node().setBounds(BoundingSphere(Point3(0, 0.9, 0), 1.35))
@@ -367,6 +378,52 @@ class Person:
         _LIVE.add(self)
         if _task is None:
             _task = application.base.taskMgr.add(_skin_task, "person_skin", sort=45)
+
+    def _merge_skin(self):
+        """畫的次數減少（使用者 12/13：內顯筆電掉幀）：蒙皮的零件裡，不會換顏色、不會藏起來的（褲子、鞋子、
+        內搭、露出來的手臂…）合成一塊；上衣和兩條袖子顏色一樣（換外套時一起換）也合成一塊。
+        手會藏（插口袋）、有遠近兩種，照舊分開。點、顏色、骨頭權重原封不動搬過去，畫出來一模一樣。
+        環境變數 TJ_MERGE=0 可以關掉（比對用）。"""
+        if os.environ.get("TJ_MERGE") == "0":
+            return
+        skinned = [e for e in self.parts if e.parent is self.skin_np]
+        hands = {id(e) for e in self.hand_parts}
+        shirt = {id(e) for e in self.shirt_parts}
+        static = [e for e in skinned if id(e) not in hands and id(e) not in shirt]
+        tops = [e for e in skinned if id(e) in shirt]
+        if len(tops) > 1 and len({tuple(e.color) for e in tops}) == 1:
+            merged = self._merge_group(tops, bake_color=False)
+            merged.color = tops[0].color
+            self.shirt_parts = [merged] + [e for e in self.shirt_parts if id(e) not in shirt]
+            for e in tops:
+                self._drop(e)
+        if len(static) > 1:
+            self._merge_group(static, bake_color=True)
+            for e in static:
+                self._drop(e)
+
+    def _merge_group(self, group, bake_color):
+        verts, tris, cols, norms, uvs = [], [], [], [], []
+        for e in group:
+            m = e.model
+            off = getattr(e, "_bind_off", None) or Vec3(0, 0, 0)
+            base = len(verts)
+            verts += [Vec3(v[0] + off[0], v[1] + off[1], v[2] + off[2]) for v in m.vertices]
+            tris += [(a + base, b + base, c + base) for a, b, c in m.triangles]
+            t = e.color
+            if bake_color:
+                cols += [(c[0] * t[0], c[1] * t[1], c[2] * t[2], c[3] * t[3]) for c in m.colors]
+            else:
+                cols += list(m.colors)
+            norms += list(m.normals)
+            uvs += list(m.uvs)
+        out = Entity(parent=self.skin_np, model=Mesh(vertices=verts, triangles=tris, colors=cols, normals=norms, uvs=uvs),
+                     add_to_scene_entities=False)
+        out.shader = person_skin_shader
+        out.set_shader_input("bind_off", Vec3(0, 0, 0))
+        out._lod = None
+        self.parts.append(out)
+        return out
 
     def skin_update(self):
         sk = self.skin_np
@@ -550,6 +607,8 @@ class Person:
         if not self._seen:
             self._blend = 0.0
             return
+        if not self._pose_now:
+            return
         self.tick()
         t = now + self._seed
         breathe = math.sin(t * 1.6)
@@ -583,7 +642,7 @@ class Person:
             if self._mode not in ("walk", "idle"):
                 self._props()
         self._mode, self._anim_t = "walk", now
-        if not self._seen:          # 在鏡頭後面看不到：步伐照走，姿勢等轉回來看得到再擺
+        if not self._seen or not self._pose_now:   # 看不到／遠處這幀不擺：步伐照走，姿勢等下次再擺
             self.walk_t += time.dt * rate
             return
         self.tick()
