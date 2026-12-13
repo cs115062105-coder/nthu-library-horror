@@ -257,9 +257,12 @@ class Game:
         self.won = False
         self.menu_people = []        # 大廳背景的路人
         # F3：左上角顯示 FPS（看是電腦慢還是螢幕只有 60Hz）
-        self.fps_text = Text(parent=camera.ui, text="", position=(0, 0.495), scale=0.9,
+        self.fps_text = Text(parent=camera.ui, text="", position=(0, 0.493), scale=0.9,
                              origin=(0, 0.5), color=color.rgb32(120, 255, 140), z=-0.9, enabled=False)
         self.fps_avg, self.fps_worst, self.fps_t = 60.0, 0.0, 0.0
+        self.fps_bg = Entity(parent=camera.ui, model="quad", origin=(0, 0.5), position=(0, 0.5), z=-0.89,
+                             color=color.rgba32(0, 0, 0, 190), enabled=False)
+        self.diag = dict(t0=0.0, py=0.0, n=0, n_t=0.0, gpu=None)     # F3 診斷：Python 時間、物件數、顯示卡
         self.menu_bubble = None
         self.play_time = 0.0         # 這一局真的在玩的秒數（結算排行榜用）
         self.best_combo = 0
@@ -1087,11 +1090,51 @@ class Game:
         self.fps_t -= dt
         if self.fps_t <= 0:
             self.fps_t = 0.25
-            self.fps_text.text = f"FPS {self.fps_avg:4.0f}   最慢 {self.fps_worst:4.0f} ms   畫質 {self.q['name']}"
+            dg = self.diag
+            if dg["gpu"] is None:
+                dg["gpu"] = self.gpu_name()
+            dg["n_t"] -= 0.25
+            if dg["n_t"] <= 0:           # 場景裡有幾個要畫的物件（每 5 秒數一次，數一次要幾毫秒）
+                dg["n_t"] = 5.0
+                dg["n"] = scene.findAllMatches("**/+GeomNode").getNumPaths()
+            frame = 1000.0 / max(self.fps_avg, 1e-3)
+            py = dg["py"]
+            win = application.base.win
+            k = RENDER_SCALES[self.render_scale]
+            res = f"{int(win.getXSize() * k)}x{int(win.getYSize() * k)}" if win else "?"
+            soft = any(w in dg["gpu"].lower() for w in ("gdi generic", "llvmpipe", "softpipe", "basic render", "swiftshader"))
+            self.fps_text.text = (f"FPS {self.fps_avg:4.0f}   最慢 {self.fps_worst:4.0f} ms   畫質 {self.q['name']}\n"
+                                  f"顯示卡：{dg['gpu']}" + ("（軟體繪圖！沒用到顯示卡）" if soft else "") + "\n"
+                                  f"每幀 {frame:4.1f} ms = Python {py:4.1f} ms + 繪圖 {max(0.0, frame - py):4.1f} ms"
+                                  f"   物件 {dg['n']}   解析度 {res}")
+            self.fps_bg.scale = (self.fps_text.width + 0.03, self.fps_text.height + 0.015)
+
+    def gpu_name(self):
+        try:
+            gsg = application.base.win.getGsg()
+            return f"{gsg.getDriverRenderer()[:60]}（驅動 {gsg.getDriverVersion()[:40]}）"
+        except Exception as e:
+            return f"讀不到（{e}）"
+
+    def diag_start(self, task):
+        """每幀最前面：記下開始時間。"""
+        import time as _t
+        self.diag["t0"] = _t.perf_counter()
+        return task.cont
+
+    def diag_end(self, task):
+        """畫圖之前（Panda3D 畫圖的工作排在 50）：這一段就是這幀 Python 花的時間。"""
+        import time as _t
+        if self.fps_text.enabled:
+            ms = (_t.perf_counter() - self.diag["t0"]) * 1000
+            self.diag["py"] += (ms - self.diag["py"]) * 0.1
+        return task.cont
 
     def toggle_fps(self):
         self.fps_text.enabled = not self.fps_text.enabled
+        self.fps_bg.enabled = self.fps_text.enabled
         self.fps_avg, self.fps_worst, self.fps_t = 60.0, 0.0, 0.0
+        self.diag["n_t"] = 0.0
 
     def setup_audio(self):
         self.sounds = {}
@@ -1898,6 +1941,8 @@ font_path = find_font()
 setup_font(font_path)
 window.color = SKY
 game = Game(font_path)
+app.taskMgr.add(game.diag_start, "diag_start", sort=-100)    # F3 診斷：量每幀 Python 花多久
+app.taskMgr.add(game.diag_end, "diag_end", sort=49)
 lobby = Lobby(on_start=game.start, on_quit=application.quit, aim_camera=game.aim_menu_camera,
               music=game.bgm_volume, on_music=game.set_bgm_volume, font_path=font_path)
 lobby.game = game
