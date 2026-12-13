@@ -102,8 +102,9 @@ def child_single():
         m.handle_input("enter")                 # 看評分
         _steps(app, 5)
         assert g.results.active, "結算畫面沒有出現"
-        for ch in "smoke":
+        for ch in "runner":                      # 名字裡有 r 不能被當成「再玩一次」（使用者 12/13）
             m.handle_input(ch)
+        assert g.results.active and g.results.name == "Runner", f"打名字被打斷了（{g.results.name}）"
         m.handle_input("enter")                 # 存名字
         _steps(app, 5)
         m.handle_input("escape")                # 回主選單

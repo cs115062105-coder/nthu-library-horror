@@ -502,7 +502,7 @@ class Results:
             p.text((rx + 240, 575), "打英文或數字輸入名字，Enter 存檔", 18, fill=GRY, anchor="mm")
         else:
             p.text((rx + 240, 575), "已存檔！", 20, fill=(120, 230, 140), anchor="mm")
-        p.text((cx, 670), "Enter 存檔並回主選單　　R 存檔並再玩一次", 20, fill=GRY, anchor="mm")
+        p.text((cx, 670), "Enter 存檔並回主選單　　Tab 存檔並再玩一次", 20, fill=GRY, anchor="mm")
         self.root.texture = tex(p.img)
         self.root.scale = (window.aspect_ratio, 1)
 
@@ -510,14 +510,12 @@ class Results:
         """回傳 'menu'／'again'／None。"""
         if key == "backspace":
             self.name = self.name[:-1]
-        elif len(key) == 1 and (key.isalnum() or key in "-_") and len(self.name) < 10 and key != "r":
+        elif len(key) == 1 and (key.isalnum() or key in "-_") and len(self.name) < 10:
             self.name += key.upper() if not self.name else key
-        elif key == "r" and len(self.name) >= 1 and False:
-            pass
         elif key in ("enter", "escape"):
             self.save()
             return "menu"
-        elif key == "r":
+        elif key == "tab":      # 使用者（12/13）：原本是 R，名字裡想打 r 就直接再來一場 → 改 Tab
             self.save()
             return "again"
         else:
