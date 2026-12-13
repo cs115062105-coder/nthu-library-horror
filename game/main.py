@@ -904,6 +904,7 @@ class Game:
                                ending="true" if "notes" in self.items else "", day_len=self.cfg["seconds"]))
 
     def to_lobby(self, keep_net=False):
+        self.player.look_locked = False      # 暫停中被結束（例如雙人對方結束這局）時不要把視角鎖著帶到下一局
         if self.versus:
             self.versus.stop(keep_net)
             self.versus = None
@@ -1986,6 +1987,9 @@ class PauseMenu:
         self.screen.show()
         application.paused = not game.versus     # 雙人模式不能真的暫停：只停自己這台會讓兩邊對不上（路人、時間）
         game.player.relative = False
+        # 雙人模式不會真的暫停，玩家的 update 還在跑：會一直把游標拉回畫面中間、還會轉視角 → 選單點不到（使用者 12/13）
+        self.was_look_locked = game.player.look_locked
+        game.player.look_locked = True
         mouse.enabled = True       # 玩家平常把 Ursina 的 mouse 關掉自己算視角，暫停時要打開，不然按鈕點不到
         mouse.locked = False
         mouse.visible = True
@@ -2013,6 +2017,7 @@ class PauseMenu:
             lobby.hide()
         application.paused = False
         game.state = "play"
+        game.player.look_locked = getattr(self, "was_look_locked", False)
         mouse.locked = True
         if game.player.enabled:
             mouse.enabled = False
