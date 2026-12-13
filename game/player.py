@@ -170,6 +170,7 @@ class Player(FirstPersonController):
         return best
 
     def slide(self, move):
+        self._bumped = False
         for axis in (Vec3(1, 0, 0), Vec3(0, 0, 1)):
             amount = move.x if axis.x else move.z
             if abs(amount) < 1e-6:
@@ -177,6 +178,9 @@ class Player(FirstPersonController):
             along = axis if amount > 0 else -axis
             if not self.blocked(along, abs(amount)) and not self.bumps(along * abs(amount)):
                 self.position += along * abs(amount)
+        # 使用者（12/13）：路人站在出入口（閘門、門口）時玩家被人擋住、路人又在等玩家讓路 → 兩邊都卡死。
+        # 被人擋住超過 0.4 秒就直接擠過去（路人本來就能穿過人，玩家擠過去只是不再被擋）
+        self.bump_time = getattr(self, "bump_time", 0.0) + time.dt if self._bumped else 0.0
 
     def bumps(self, move):
         """使用者（12/8）：路人、館員會被穿過去 → 走路撞到人也會停住（只擋越走越近，往外走不擋，不會被人卡死）。"""
@@ -188,7 +192,8 @@ class Player(FirstPersonController):
             d0 = math.hypot(q.x - p.x, q.z - p.z)
             d1 = math.hypot(q.x - n.x, q.z - n.z)
             if d1 < PERSON_GAP and d1 < d0:
-                return True
+                self._bumped = True
+                return getattr(self, "bump_time", 0.0) <= 0.4
         return False
 
     def check_stuck(self, before):
