@@ -258,3 +258,22 @@ def merge_loose(entities, shader, keep_ids=(), tile=16.0):
         made.append(t)
     bulk_destroy(done)
     return made
+
+
+def install_text_skip():
+    """HUD 的文字（時間、目標、聲音條、[E] 提示……）每幀都重新指定一次，Ursina 每次都整串拆掉重排字，
+    就算內容一模一樣（1F 每幀 5 次，F3 量起來約 0.7 ms）。這裡改成：遊戲程式（game 資料夾）指定的內容跟現在一樣就跳過。
+    Ursina 自己（字型、大小、換行改了要重排）一定會照常重排，因為那些呼叫來自 ursina/text.py。"""
+    import sys
+    from pathlib import Path
+    from ursina import Text
+    here = str(Path(__file__).resolve().parent)
+    prop = Text.text
+    setter = prop.fset
+
+    def fset(self, value):
+        if value == getattr(self, "raw_text", None) and sys._getframe(1).f_code.co_filename.startswith(here):
+            return
+        setter(self, value)
+
+    Text.text = property(prop.fget, fset)

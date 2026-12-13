@@ -7,6 +7,29 @@ import math
 
 from ursina import Button, Entity, Slider, Text, camera, color, time, window
 
+
+def load_vsync():
+    """垂直同步設定（存在跟 main 同一個設定檔）：Windows 預設關、其他預設開。"""
+    import json
+    import sys
+    from pathlib import Path
+    try:
+        return json.loads((Path.home() / ".tou_juan_settings.json").read_text()).get("vsync", sys.platform != "win32")
+    except Exception:
+        return sys.platform != "win32"
+
+
+def save_vsync(value):
+    import json
+    from pathlib import Path
+    f = Path.home() / ".tou_juan_settings.json"
+    try:
+        data = json.loads(f.read_text()) if f.exists() else {}
+        data["vsync"] = bool(value)
+        f.write_text(json.dumps(data))
+    except Exception:
+        pass
+
 DIFFICULTIES = {
     "簡單": dict(help_after=60, speed=1.6, seconds=300, sight=9, flee=4.6, hits=18, fight_time=7.0,
                desc="館員走得慢、看不遠，一天有 5 分鐘。\n室友逃得慢，一下就打趴。",
@@ -394,6 +417,7 @@ class Lobby:
                 ("滑鼠靈敏度", "slider", (g.mouse_sens if g else 0.5)),
                 ("走路鏡頭晃動", "toggle", bool(g and g.head_bob)),
                 ("全螢幕", "toggle", bool(window.fullscreen)),
+                ("垂直同步（重開遊戲生效）", "toggle", bool(load_vsync())),
                 ("顯示提示箭頭", "toggle", bool(g is None or g.show_guide)),
                 ("開局新手教學", "toggle", bool(g is None or g.tutorial_on))]
         return rows
@@ -419,6 +443,8 @@ class Lobby:
                 g.set_fullscreen(value)
             else:
                 window.fullscreen = value
+        elif name.startswith("垂直同步"):
+            save_vsync(value)
         elif g and name == "顯示提示箭頭":
             g.set_show_guide(value)
         elif g and name == "開局新手教學":
@@ -721,7 +747,7 @@ class Lobby:
         p.panel((x0, 100, x1, 660), a=220)
         p.text((p.W / 2, 145), "設定", 40, anchor="mm")
         for i, (name, kind, v) in enumerate(self.setting_rows()):
-            y = 196 + i * 47
+            y = 192 + i * 43
             sel = i == self.sel["settings"]
             if sel:
                 p.panel((x0 + 30, y - 14, x1 - 30, y + 40), a=40, r=10, col=(255, 255, 255), outline=(0, 0, 0, 0))

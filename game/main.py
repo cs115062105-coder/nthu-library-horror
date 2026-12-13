@@ -1929,8 +1929,22 @@ class Game:
         self.show_hint("你縮到桌子底下。館員和室友都看不到你。（C 出來）", 3)
 
 
+# 垂直同步（使用者 12/13）：朋友的 Windows 內顯每幀約 18–20 ms，只差一點趕不上 60Hz，開著垂直同步就被卡在 30 幀。
+# Windows 預設關（不等螢幕刷新，最多 144 幀免得筆電一直全速跑）；Mac 預設開。設定頁可以改，重開遊戲生效。
+VSYNC = bool(load_setting("vsync", sys.platform != "win32"))
+if not VSYNC:
+    # Ursina 開視窗前會自己寫死 window.vsync = True（不管傳進去的參數）→ 攔下來改成「最多 144 幀」，並關掉 sync-video
+    from panda3d.core import loadPrcFileData as _lpd
+    _lpd("", "sync-video false")
+    _vs = type(window).vsync
+    type(window).vsync = property(_vs.fget, lambda self, v: _vs.fset(self, 144 if v is True else v))
 app = Ursina(title="痛扁偷卷室友", borderless=False, development_mode=False)
+if not VSYNC:
+    from panda3d.core import ClockObject as _CO
+    _CO.getGlobalClock().setMode(_CO.MLimited)
+    _CO.getGlobalClock().setFrameRate(144)
 fastops.install_fast_update(app)     # 每幀只檢查真的有 update 的物件（效果一樣、比較快）
+fastops.install_text_skip()          # 文字內容沒變就不重排（效果一樣、比較快）
 refresh_shader_nodes()     # Mac：啟動時就套上的舊 shader 換成翻譯過的版本
 # 開遊戲的頭幾秒（選單、場景還在蓋）先蓋一張全黑，不要露出白底和還沒上色的東西（使用者 12/9）
 boot_cover = Entity(parent=camera.ui, model="quad", scale=(4, 2), z=-0.99, color=color.black)
