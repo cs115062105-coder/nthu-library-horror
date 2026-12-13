@@ -817,7 +817,7 @@ class Game:
         self.player.enabled = False
         self.show_loading(0, "準備圖書館中……")
 
-    def start_versus(self, net, role, seed, mode="hide", char=None):
+    def start_versus(self, net, role, seed, mode="hide", char=None, **kw):
         """雙人模式：整棟 1F–6F 都蓋好（跟單人一樣先蓋完藏起來），路人和對方的身體由 versus.py 處理。"""
         from versus import Versus
         self.clear_menu_people()
@@ -825,7 +825,7 @@ class Game:
         self.items.clear()
         self.cleared = self.dead = False
         self.fight = None
-        self.versus = Versus(self, net, role, seed, mode, char)
+        self.versus = Versus(self, net, role, seed, mode, char, **kw)
         self.roommate.hide()
         self.hunter.hide()
         self.crowd.clear()

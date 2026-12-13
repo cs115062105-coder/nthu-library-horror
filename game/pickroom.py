@@ -407,7 +407,7 @@ def bar_image(font_path, head, sub, chips, w=1900, h=200):
     x = 60 + d.textlength("選角大廳", font=f) + 36
     d.text((x, 46), head, font=_font_img(font_path, 38), fill=(238, 238, 242))
     d.text((62, 116), sub, font=_font_img(font_path, 32), fill=(215, 217, 228))
-    fc = _font_img(font_path, 32)
+    fc = _font_img(font_path, 32 if len(chips) <= 2 else 26)
     right = w - 50
     for text, on in reversed(chips):
         tw = d.textlength(text, font=fc)
@@ -935,7 +935,7 @@ class PickRoom:
         g.minimap.show(False)
         self.saved_unstick = g.player.unstick
         g.player.unstick = None
-        self.their_ready = duo.ready_them
+        self.their_ready = 0
         g.player.position = BASE + Vec3(0, 0, -self.L + 1.6)
         g.player.rotation_y = 0
         g.player.camera_pivot.rotation_x = 0
@@ -1137,13 +1137,21 @@ class PickRoom:
         mine = CHARS[role][duo.char][0] if self.chosen else "還沒選"
         head = f"{ROOM[role]['name']}·你是{ROLE_NAME[role]}"
         sub = "角色前按 E 看介紹，再按 E 選他；選好站上門口地墊就是準備好了。Esc 離開"
-        chips = [(f"你：{mine}{'·準備好了' if duo.ready_me else ''}", duo.ready_me),
-                 (f"對方（{ROLE_NAME[other]}）：{'已選好' if duo.their_chosen else '選擇中'}"
-                  f"{'·準備好了' if duo.ready_them else ''}", duo.ready_them)]
-        if duo.ready_them and not self.their_ready:
-            self.toast(f"對方（{ROLE_NAME[other]}）準備好了！", 3)
+        rows = duo.peer_rows()
+        if len(rows) <= 1:
+            chips = [(f"你：{mine}{'·準備好了' if duo.ready_me else ''}", duo.ready_me),
+                     (f"對方（{ROLE_NAME[other]}）：{'已選好' if duo.their_chosen else '選擇中'}"
+                      f"{'·準備好了' if duo.ready_them else ''}", duo.ready_them)]
+        else:       # 多人：每個人一個小標籤（綠色＝站上地墊了）
+            chips = [(f"你：{mine}", duo.ready_me)] + [(f"{n}：{'準備好了' if r else '已選好' if c else '選擇中'}", r)
+                                                       for n, c, r in rows]
+        ready = sum(1 for _, _, r in rows if r)
+        if ready > self.their_ready:
+            who = next((n for n, _, r in rows if r), "對方")
+            self.toast(f"對方（{ROLE_NAME[other]}）準備好了！" if len(rows) <= 1 else
+                       f"{ready}/{len(rows)} 個人準備好了（{who}…）", 3)
             self.game.play("chime")
-        self.their_ready = duo.ready_them
+        self.their_ready = ready
         key = (head, sub) + tuple(t for t, _ in chips)
         if key != self.last_bar:
             self.last_bar = key
@@ -1171,16 +1179,23 @@ def result_image(font_path, head, why, time_line, cols, foot, win=False, w=1200,
         y += 44
     center(time_line, 26, y + 6, (160, 160, 165))
     top = y + 60
-    colw = (w - 120) // 2
+    n = max(2, len(cols))
+    colw = (w - 120) // n
+    big = n <= 2           # 多人（3–4 欄）字小一點，名字太長換行
     for i, (who, title, rows) in enumerate(cols):
         x0 = 60 + i * colw
         d.rounded_rectangle([x0 + 10, top, x0 + colw - 10, h - 175], 16, fill=(30, 30, 38))
-        d.text((x0 + 36, top + 18), who, font=_font_img(font_path, 28), fill=(170, 170, 175))
-        d.text((x0 + 36, top + 56), title, font=_font_img(font_path, 40), fill=(245, 240, 228))
-        yy = top + 118
+        pad = 36 if big else 24
+        d.text((x0 + pad, top + 18), who, font=_font_img(font_path, 28 if big else 24), fill=(170, 170, 175))
+        yy = top + 56
+        tf = _font_img(font_path, 40 if big else 28)
+        for part in ([title] if big or d.textlength(title, font=tf) < colw - 2 * pad else title.split("·")):
+            d.text((x0 + pad, yy), part, font=tf, fill=(245, 240, 228))
+            yy += 48 if big else 34
+        yy += 14 if big else 8
         for r in rows:
-            d.text((x0 + 36, yy), r, font=_font_img(font_path, 30), fill=(220, 214, 200))
-            yy += 44
+            d.text((x0 + pad, yy), r, font=_font_img(font_path, 30 if big else 24), fill=(220, 214, 200))
+            yy += 44 if big else 32
     f = _font_img(font_path, 30)
     d.text(((w - d.textlength(foot, font=f)) / 2, h - 158), foot, font=f, fill=(255, 210, 120))   # 下面留給按鈕
     return img

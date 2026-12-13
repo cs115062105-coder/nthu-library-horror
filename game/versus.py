@@ -53,6 +53,9 @@ TOILET_USES = 2
 TASKS = {"1F": "別人忘在閱覽桌上的普物考古題", "2F": "夾在期刊裡的考古題", "3F": "離散數學的考古題",
          "4F": "老師指定參考書裡的筆記", "5F": "微積分解答本", "6F": "原文書裡的期末重點"}
 NEED = 3               # 平衡：原本 4 份，室友太難贏
+# 多人（使用者 12/13：雙人改多人，自己決定幾隻鬼、幾個室友、幾個任務）：(抓人的, 室友) 人數
+COMBOS = [(1, 1), (1, 2), (1, 3), (2, 2)]
+NEED_CHOICES = (2, 3, 4, 5)
 ALERT_DELAY = 6.0      # 平衡：室友翻到考古題後，過幾秒抓人的才收到通報（只說哪層，不標位置）
 # 躲貓貓的角色：連線後在選角大廳選，Q 放技能（使用者：可以加各種角色，每個角色有技能）
 # 技能平衡（使用者：所有技能平衡一下，不要有些太強）。一局 6 分鐘，冷卻 60 秒大約能用 5–6 次。
@@ -102,8 +105,8 @@ QUIZ_KIND = {"1F": "physics", "2F": "nthu", "3F": "discrete", "4F": "riddle", "5
 BLOCKED = {("1F", "down"): "B1 密集書庫：館員專用。", ("6F", "up"): "7F 是行政中心，不對外開放。"}
 
 HELP = {
-    "hide": ("兩台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」，\n"
-             "另一台按「自動找房間」或輸入對方的 IP。整棟 1F–6F 都能跑。\n\n"
+    "hide": ("2–4 台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」（選幾鬼對幾室友、幾份考古題），\n"
+             "其他台按「加入」或輸入對方的 IP。人到齊就進選角大廳。多人時考古題全隊共用，被抓的人改當觀戰。\n\n"
              "偷卷室友：每層都有同學跟你穿得一模一樣。每層有一份考古題藏在\n"
              "　驚嘆號那格書櫃，按 E 翻 4 秒，找到要答對上面的題目（答錯要再翻一次）；\n"
              "　拿到 3 份從出口溜出去就贏（出口每局隨機在 1F–6F，做完才會標出來）；撐到 22:00（5 分鐘）沒被抓算和局。\n"
@@ -156,9 +159,80 @@ def wall_cells(w):
     return out
 
 
+def combo_name(nc, nr):
+    return f"{nc} 鬼對 {nr} 室友" if nc + nr > 2 else "1 對 1"
+
+
+def roster_roles(host_role, combo, n_players):
+    """開房間的人選了哪一邊、幾對幾：照加入順序（編號 0、1、2…）分配角色。"""
+    nc, nr = combo
+    left = ["catcher"] * nc + ["roommate"] * nr
+    left.remove(host_role)
+    other = "roommate" if host_role == "catcher" else "catcher"
+    left.sort(key=lambda r: r != other)       # 1 對 1 時第一個加入的人就是對手
+    return {0: host_role, **{k + 1: left[k] for k in range(n_players - 1)}}
+
+
+def swap_roster(roster):
+    """換邊再來：人數一樣多就全部對調；1 鬼對多人就輪下一個人當鬼。"""
+    pids = sorted(roster)
+    roles = set(roster.values())
+    if len(roles) < 2:
+        return dict(roster)
+    a, b = sorted(roles)
+    na = sum(1 for v in roster.values() if v == a)
+    nb = len(pids) - na
+    if na == nb:
+        return {k: (b if v == a else a) for k, v in roster.items()}
+    few = a if na < nb else b
+    many = b if few == a else a
+    cur = [k for k in pids if roster[k] == few]
+    new = {pids[(pids.index(k) + 1) % len(pids)] for k in cur}
+    if new == set(cur):
+        new = set(pids) - set(cur)
+    return {k: (few if k in new else many) for k in pids}
+
+
+class Peer:
+    """另一個玩家（不管是隊友還是對手）：他的角色、最新狀態、在我畫面上的身體。"""
+
+    def __init__(self, pid, role, char=None):
+        self.pid, self.role, self.char = pid, role, char
+        self.s = None           # 最新狀態（"s" 訊息）
+        self.avatar = None
+        self.seat = None        # (樓層, 索引)
+        self.ready = False
+        self.warn = 0           # 抓錯／盤查錯幾次
+        self.stats = None
+        self.again = None
+        self.out = False        # 被抓了（室友）／抓錯太多次出局（抓人的）：觀戰中
+        self.left = False       # 離開遊戲了
+        self.outline = 0.0      # 踩到感應器：輪廓亮幾秒
+        self.n = 1              # 同陣營第幾個（顯示用）
+
+
 class Versus:
-    def __init__(self, game, net, role, seed, mode="hide", char=None):
+    def __init__(self, game, net, role, seed, mode="hide", char=None, roster=None, chars=None, need=NEED):
         self.g, self.net, self.role, self.seed, self.mode = game, net, role, seed, mode
+        self.me = getattr(net, "pid", 0)
+        if not roster:
+            other_pid = 1 if self.me == 0 else 0
+            a, b = MODES[mode]
+            roster = {self.me: role, other_pid: b if role == a else a}
+        self.roster = {int(k): v for k, v in roster.items()}
+        chars = {int(k): v for k, v in (chars or {}).items()}
+        self.peers = {}
+        count = {}
+        for pid in sorted(self.roster):
+            rl = self.roster[pid]
+            count[rl] = count.get(rl, 0) + 1
+            if pid != self.me:
+                self.peers[pid] = Peer(pid, rl, chars.get(pid))
+                self.peers[pid].n = count[rl]
+        self.need = need if mode == "hide" else NEED
+        self.out = False            # 我被抓了／出局了：觀戰
+        self.n_tasks = 0            # 我自己拿到幾份（結算畫面用；考古題進度是全隊共用的）
+        self.lock_answers = None    # 封鎖：[樓層, 回答了幾個人, 有沒有人在]
         self.char = char if char in CHARS.get(role, {}) else None
         self.skill_cd = 0.0
         self.dash = 0.0
@@ -189,17 +263,14 @@ class Versus:
         self.host = net.is_host
         self.outfit = random_outfit(random.Random(seed))
         self.cur_outfit = self.outfit      # 現在穿的（快速換裝時不一樣）：影分身照這套穿
-        self.avatar = None
         self.built = False
         self.floor = self.view = "1F"   # 我在哪層；正在看哪層（看監視器時可以不一樣）
         self.crowds = {}            # 樓層 → Crowd
         self.spots = {}             # 樓層 → 椅子
         self.roots = {}             # 樓層 → 這層道具的根節點（換樓層時整個開關）
         self.seat = None            # 我（室友）坐在哪個位子（這層 spots 的索引）
-        self.remote = None          # 對方最新的狀態
-        self.remote_seat = None     # (樓層, 索引)
-        self.npc_rows = None        # (樓層, 路人位置)
-        self.ready_me = self.ready_them = False
+        self.npc_rows = {}          # 樓層 → 路人位置
+        self.ready_me = False
         self.started = False
         self.over = False
         self.winner = None
@@ -207,11 +278,9 @@ class Versus:
         self.warn_limit = HIDE_WARN_LIMIT if mode == "hide" else WARN_LIMIT
         self.time_left = self.round
         self.warnings = 0           # 我抓錯／盤查錯幾次
-        self.their = 0              # 對方抓錯／盤查錯幾次
         self.alerts = []            # [還要等幾秒, 通報文字]
         self.n_skill = self.n_item = self.n_quiz_wrong = 0     # 結算畫面用
-        self.their_stats = None
-        self.again_me = self.again_them = None     # 再來一局：None 還沒按、"same" 同一邊、"swap" 換邊
+        self.again_me = None        # 再來一局：None 還沒按、"same" 同一邊、"swap" 換邊
         self.result = None          # 結算畫面（一張 PIL 畫好的圖）
         self.handed = False         # 再來一局：連線已經交回大廳
         self.hear_t = 0.0           # 方向性腳步聲：下一聲還要等多久
@@ -341,17 +410,20 @@ class Versus:
         if self.mode == "hide":
             self.make_tasks()
         self.make_car_signs()
-        av_rng = random.Random(self.seed + 7)
-        remote = self.other_role()
-        if remote == "librarian":       # 對方是館員：用館員的模型
-            self.avatar = g.librarian
-            self.avatar.shh.enabled = False
-        elif remote == "roommate":      # 對方是室友：長得跟那些同學一樣
-            self.avatar = NPC("學生", av_rng, g.font_path, outfit=self.outfit)
-        else:
-            self.avatar = NPC("學生", av_rng, g.font_path)
-        self.avatar.root.enabled = False
-        self.avatar.net_pose = None
+        for pr in self.peers.values():
+            av_rng = self.body_rng(pr.pid)
+            if pr.role == "librarian":       # 對方是館員：用館員的模型
+                pr.avatar = g.librarian
+                pr.avatar.shh.enabled = False
+            elif pr.role == "roommate":      # 室友：長得跟那些同學一樣
+                pr.avatar = NPC("學生", av_rng, g.font_path, outfit=self.outfit)
+            else:
+                pr.avatar = NPC("學生", av_rng, g.font_path)
+            pr.avatar.root.enabled = False
+            pr.avatar.net_pose = None
+            if pr.role == self.role:         # 隊友頭上一個小牌子（只有自己這邊看得到）
+                Text(parent=pr.avatar.root, text=f"隊友{pr.n}" if len(self.mates()) > 1 else "隊友",
+                     y=2.15, origin=(0, 0), scale=8, billboard=True, color=color.rgb32(120, 230, 140))
         g.place_player()
         if self.role == "roommate":     # 室友一開始就坐在 2F–6F 隨便一層的空位
             f = random.choice([f for f in UPPER if self.spots[f]] or UPPER)
@@ -370,12 +442,35 @@ class Versus:
         self.ready_me = True
         self.net.send({"t": "ready"})
         self.cover.enabled = self.cover_text.enabled = True
-        self.cover_text.text = "等對方準備好……"
+        self.cover_text.text = "等大家準備好……"
         self.check_go()
 
     def other_role(self):
         a, b = MODES[self.mode]
         return b if self.role == a else a
+
+    # ---------- 多人：誰是誰 ----------
+    def body_rng(self, pid):
+        """這個玩家身體的亂數種子（每台算出來一樣：他的分身也用這個，才會一模一樣）。"""
+        return random.Random(self.seed + 7 + 101 * pid)
+
+    def foes(self, alive=False):
+        return [p for p in self.peers.values() if p.role != self.role and not p.left and not (alive and p.out)]
+
+    def mates(self, alive=False):
+        return [p for p in self.peers.values() if p.role == self.role and not p.left and not (alive and p.out)]
+
+    def standing(self, role):
+        """這一邊還有幾個人在場上（沒被抓、沒出局、沒離開）。"""
+        n = sum(1 for p in self.peers.values() if p.role == role and not p.out and not p.left)
+        return n + (1 if self.role == role and not self.out else 0)
+
+    def team(self, role):
+        return sum(1 for p in self.peers.values() if p.role == role) + (1 if self.role == role else 0)
+
+    def foe_here(self):
+        """在我正在看的這層、看得到的對手（抓得到、丟得中的那些人）。"""
+        return [p for p in self.foes(alive=True) if p.avatar is not None and p.avatar.root.enabled]
 
     def prop(self, f, **kw):
         e = Entity(parent=self.roots[f], **kw)
@@ -526,15 +621,19 @@ class Versus:
                 self.charges += 1
         self.outline = max(0.0, self.outline - dt)
         self.trap_slow = max(0.0, self.trap_slow - dt)
-        if self.avatar is not None and self.role == "catcher":
-            lit = self.outline > 0
-            if getattr(self.avatar, "lit", False) != lit:      # 輪廓穿牆亮：一圈黃色光暈，不吃深度（隔著牆也看得到）
-                self.avatar.lit = lit
-                halo = getattr(self.avatar, "halo", None)
+        for pr in self.foes():
+            pr.outline = max(0.0, pr.outline - dt)
+            av = pr.avatar
+            if av is None or self.role != "catcher":
+                continue
+            lit = pr.outline > 0 and not pr.out
+            if getattr(av, "lit", False) != lit:      # 輪廓穿牆亮：一圈黃色光暈，不吃深度（隔著牆也看得到）
+                av.lit = lit
+                halo = getattr(av, "halo", None)
                 if halo is None:
-                    halo = Entity(parent=self.avatar.root, model="sphere", y=0.9, scale=(0.75, 2.0, 0.75),
+                    halo = Entity(parent=av.root, model="sphere", y=0.9, scale=(0.75, 2.0, 0.75),
                                   color=color.rgba32(255, 215, 60, 110), always_on_top=True, unlit=True)
-                    self.avatar.halo = halo
+                    av.halo = halo
                 halo.enabled = lit
         p = self.g.player.position
         for tr in list(self.traps):
@@ -549,7 +648,7 @@ class Versus:
             if tr["t"] <= 0:
                 self.remove_trap(tr["id"])
                 continue
-            if self.role != "roommate" or tr["age"] < TRAP_HIDE or self.over:
+            if self.role != "roommate" or tr["age"] < TRAP_HIDE or self.over or self.out:
                 continue
             # 室友這台判定：自己（隱身中只給通報）、或自己的影分身（只給通報）
             who = None
@@ -557,6 +656,8 @@ class Versus:
                 who = ("me", p) if self.cloak <= 0 else ("weak", p)
             else:
                 for c in self.clones:
+                    if c.get("owner") != self.me:
+                        continue
                     cp = c["n"].root.position
                     if c["f"] == tr["f"] and (Vec3(tr["pos"].x - cp.x, 0, tr["pos"].z - cp.z)).length() < TRAP_RADIUS:
                         who = ("weak", cp)
@@ -573,7 +674,7 @@ class Versus:
 
     def lock_alarm(self):
         """室友在被封鎖的樓層去按樓梯或電梯：抓人的收到警鈴（只說哪層，不標位置）。"""
-        if self.role == "roommate" and self.alarm_cd <= 0:
+        if self.role == "roommate" and self.alarm_cd <= 0 and not self.out:
             self.alarm_cd = 5.0
             self.net.send({"t": "lock_alarm", "f": self.floor})
 
@@ -743,28 +844,29 @@ class Versus:
             return
         t = self.tasks[k]
         self.done.add(k)
+        self.n_tasks += 1
         n = len(self.done)
         self.g.play("chime")
         msg = {"t": "task", "i": k, "n": n}
         if self.char == "nerd":
             msg["d"] = NERD_ALERT       # 書呆子被動：讀得快、溜得也快，通報晚一點
-        if self.frame and n >= NEED:
+        if self.frame and n >= self.need:
             self.frame = False             # 最後一份不用栽贓（反正抓人的會知道你要出館）
-        if self.frame and n < NEED:
+        if self.frame and n < self.need:
             self.frame = False
             others = [i for i, o in enumerate(self.tasks) if o["floor"] != t["floor"]]
             if others:
                 msg["as"] = random.choice(others)
         self.net.send(msg)
-        if n >= NEED:
+        if n >= self.need:
             self.g.show_hint(f"答對了！考古題都到手了，快去 {self.exit_floor()} 的出口溜出去！抓人的知道出口在幾樓，但不知道在哪裡。", 4,
                              level="good")
         else:
             if "as" in msg:
-                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）栽贓成功：抓人的會看到 {t['floor']} 和 "
+                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{self.need}）栽贓成功：抓人的會看到 {t['floor']} 和 "
                                  f"{self.tasks[msg['as']]['floor']} 兩個樓層，猜不出是哪一層。", 4, level="good")
             else:
-                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{NEED}）抓人的會知道這層有人在偷卷，快離開。", 3, level="good")
+                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{self.need}）抓人的會知道這層有人在偷卷，快離開。", 3, level="good")
 
     def escape(self):
         self.finish("roommate", f"室友抱著考古題從 {self.exit_floor()} 的出口溜出去了，偷卷成功！")
@@ -797,7 +899,7 @@ class Versus:
 
     def lure_npcs(self, dt):
         """開房間那台：路人偶爾走去任務點前面站一下，室友在那邊做任務才不會太明顯。"""
-        floors = {self.view, (self.remote or {}).get("v", self.view)}
+        floors = self.watched()
         for t in self.tasks:
             if t["floor"] not in floors:
                 continue
@@ -846,7 +948,7 @@ class Versus:
     def npc_trips(self, dt):
         if not self.started or self.over:
             return
-        active = {self.view, (self.remote or {}).get("v", self.view)}
+        active = self.watched()
         trip = getattr(self, "trip", None)
         if trip is None:
             self.trip_cd = getattr(self, "trip_cd", self.rng.uniform(8, 20)) - dt
@@ -921,8 +1023,17 @@ class Versus:
             n.root.enabled = f == self.view
             n.stand()
 
+    def watched(self):
+        """有人正在看的樓層（開房間那台只算這幾層的路人）。"""
+        out = {self.view}
+        for pr in self.peers.values():
+            if pr.s and not pr.left:
+                out.add(pr.s.get("v", "1F"))
+        return out
+
     def check_go(self):
-        if self.host and self.ready_me and self.ready_them and not self.started:
+        live = [p for p in self.peers.values() if not p.left]
+        if self.host and self.ready_me and all(p.ready for p in live) and not self.started:
             self.net.send({"t": "go"})
             self.go()
 
@@ -934,10 +1045,13 @@ class Versus:
         if self.char:
             name, skill, desc, _ = CHARS[self.role][self.char]
             msg += f"\n你是{name}：按 Q {skill}。"
-            other = getattr(self, "their_char", None)
-            foe = next((CHARS[r][other] for r in CHARS if r != self.role and other in CHARS[r]), None)
-            if foe:
-                msg += f"\n對手是{foe[0]}（{foe[1]}）！"
+            names = [CHARS[p.role][p.char][0] for p in self.foes() if p.char in CHARS.get(p.role, {})]
+            if names:
+                msg += f"\n對手是{'、'.join(names)}！"
+        if len(self.roster) > 2:
+            nr, nc = self.team("roommate"), self.team("catcher")
+            msg += (f"\n{nc} 鬼對 {nr} 室友：考古題全隊共用 {self.need} 份，任何一個室友溜出去就贏；"
+                    f"{'抓光所有室友' if nr > 1 else '抓到室友'}鬼才贏。被抓的人改當觀戰。")
         self.g.show_hint("開始！" + msg, 5, level="info")
 
     # ---------- 換樓層 ----------
@@ -985,10 +1099,10 @@ class Versus:
     def free_seats(self):
         npcs = [n.root.position for n in self.crowds[self.floor].npcs]
         npcs += [n.seat[0] for n in self.crowds[self.floor].npcs if n.mode == "to_seat" and n.seat]   # 路人要去坐的位子
-        taken = self.remote_seat[1] if self.remote_seat and self.remote_seat[0] == self.floor else None
+        taken = {p.seat[1] for p in self.peers.values() if p.seat and p.seat[0] == self.floor}
         out = []
         for i, s in enumerate(self.spots[self.floor]):
-            if i == taken:
+            if i in taken:
                 continue
             if all((s[0] - p).length() > 0.6 for p in npcs):
                 out.append(i)
@@ -1028,10 +1142,6 @@ class Versus:
         self.g.player.position = self.g.safe_spot(cell_pos(*spot[1])) + Vec3(0, 0.1, 0)
 
     # ---------- 按 E ----------
-    def remote_here(self):
-        """對方的身體在我正在看的這層嗎？"""
-        return self.avatar is not None and self.avatar.root.enabled
-
     def targets(self):
         out = []
         g = self.g
@@ -1039,20 +1149,27 @@ class Versus:
             return out
         if self.cctv is not None:
             return out
+        if self.out:              # 觀戰中：只能走樓梯換樓層看
+            for direction, stair in g.world.stairs.items():
+                out.append((stair["door"].position, stair["pos"], "上樓" if direction == "up" else "下樓",
+                            lambda d=direction: self.take_stairs(d)))
+            return out
         if self.role == "catcher" and self.mode == "hide" and self.time_left > self.round - HEADSTART:
             return out
-        a = self.avatar.root.position if self.remote_here() else None
+        foes = self.foe_here()
         npcs = self.crowds[self.floor].npcs
         if self.role == "catcher":
             for i, n in enumerate(npcs):
                 if n.root.enabled:          # 進樓梯間／電梯的路人抓不到
                     out.append((n.position + Vec3(0, 1.0, 0), n.position, "抓住他！", lambda i=i: self.grab(i)))
-            if a is not None and self.mode == "hide":
-                out.append((a + Vec3(0, 1.0, 0), a, "抓住他！", lambda: self.grab(None)))
+            if self.mode == "hide":
+                for pr in foes:
+                    a = pr.avatar.root.position
+                    out.append((a + Vec3(0, 1.0, 0), a, "抓住他！", lambda pid=pr.pid: self.grab(None, pid)))
             for c in self.clones:
                 if c["f"] == self.floor:
                     cp = c["n"].root.position
-                    out.append((cp + Vec3(0, 1.0, 0), Vec3(cp), "抓住他！", self.grab_clone))
+                    out.append((cp + Vec3(0, 1.0, 0), Vec3(cp), "抓住他！", lambda o=c.get("owner"): self.grab_clone(o)))
             t = self.toilets.get(self.floor)
             if t and self.toilet_left > 0:
                 out.append((t["look"], cell_pos(*t["cell"]), f"進廁所換衣服（剩 {self.toilet_left} 次）", self.enter_toilet))
@@ -1060,7 +1177,8 @@ class Versus:
             for i, n in enumerate(npcs):
                 if n.root.enabled:
                     out.append((n.position + Vec3(0, 1.2, 0), n.position, "盤查這位同學", lambda i=i: self.check(i)))
-            if a is not None:
+            for pr in foes:
+                a = pr.avatar.root.position
                 out.append((a + Vec3(0, 1.2, 0), a, "盤查這位同學", lambda: self.check(None)))
             if self.desk and self.floor == "1F":
                 out.append((self.desk["look"], cell_pos(*self.desk["cell"]), "看全館監視器", self.open_cctv))
@@ -1084,7 +1202,7 @@ class Versus:
                             sec = f"{self.task_need():g} 秒"
                             label = f"翻桌上的考古題（{sec}）" if self.floor == "1F" else f"翻書櫃找考古題（{sec}）"
                             out.append((look, stand, label, lambda k=k, j=j: self.start_task(k, j)))
-            if len(self.done) >= NEED and self.floor == self.exit_floor():
+            if len(self.done) >= self.need and self.floor == self.exit_floor():
                 p = cell_pos(*self.exit_spot())
                 out.append((p + Vec3(0, 1.0, 0), p, "從出口溜出去！", self.escape))
             for i in self.free_seats():
@@ -1104,15 +1222,29 @@ class Versus:
                         lambda d=direction: self.take_stairs(d)))
         return out
 
-    def grab(self, i):
-        """抓人的按 E：i 是這層路人的編號，None 是對方玩家（躲貓貓的室友）。"""
+    def grab(self, i, pid=None):
+        """抓人的按 E：i 是這層路人的編號，None 是玩家（躲貓貓的室友，pid 是他的編號）。"""
         g = self.g
-        if self.grab_cd > 0 or self.over:
+        if self.grab_cd > 0 or self.over or self.out:
             return
         self.grab_cd = 1.2
-        if i is None or (self.mode == "patrol" and (self.floor, i) == self.target):
+        if self.mode == "patrol" and i is not None and (self.floor, i) == self.target:
             g.play("punch")
             self.finish("catcher", "抓到了！就是他，在偷卷！")
+            return
+        if i is None:
+            g.play("punch")
+            pr = self.peers.get(pid)
+            if pr is not None:
+                pr.out = True
+                if pr.avatar is not None:
+                    pr.avatar.root.enabled = False
+            self.n_caught = getattr(self, "n_caught", 0) + 1
+            self.net.send({"t": "caught", "who": pid})
+            self.after_out()
+            if not self.over:
+                k = self.standing("roommate")
+                g.show_hint(f"抓到一個室友！他出局了，還剩 {k} 個。", 3, level="good")
             return
         self.warnings += 1
         self.grab_cd = WRONG_CD
@@ -1120,21 +1252,56 @@ class Versus:
         pos = self.crowds[self.floor].npcs[i].root.position
         self.net.send({"t": "warn", "n": self.warnings, "f": self.floor, "x": round(pos.x, 1), "z": round(pos.z, 1)})
         if self.warnings >= self.warn_limit:
-            self.finish(self.other_role(), f"抓錯 {self.warn_limit} 次，被請出圖書館了。")
+            self.out = True
+            self.after_out()
+            if not self.over:
+                self.become_spectator(f"抓錯 {self.warn_limit} 次，被請出圖書館了。你出局了，接下來看隊友的。")
             return
         g.show_hint(f"抓錯人了！同學拉著你理論了 5 秒……（抓錯 {self.warnings}/{self.warn_limit}）", 3, level="danger")
 
-    def grab_clone(self):
-        """抓到影分身：不算抓錯，愣住一下，分身全部散掉（兩台一起）。"""
+    def after_out(self):
+        """有人被抓／出局之後：看哪一邊全滅了就結束。"""
+        if self.over or self.mode != "hide":
+            if self.mode != "hide" and self.out:
+                self.finish(self.other_role(), f"{'抓錯' if self.role == 'catcher' else '盤查錯'} {self.warn_limit} 次，"
+                            + ("被請出圖書館了。" if self.role == "catcher" else "被投訴了。抓人的贏！"))
+            return
+        nr, nc = self.standing("roommate"), self.standing("catcher")
+        if nr == 0:
+            many = self.team("roommate") > 1
+            self.finish("catcher", "室友全部被抓到了！偷卷聯盟解散。" if many else "抓到了！就是他，在偷卷！")
+        elif nc == 0:
+            many = self.team("catcher") > 1
+            self.finish("roommate", f"抓人的{'全部' if many else ''}抓錯 {self.warn_limit} 次，被請出圖書館了。室友贏！")
+
+    def become_spectator(self, why):
+        """被抓了／出局了：不能再碰任何東西，別人看不到你，可以自由走動（也能走樓梯）看隊友。"""
+        g = self.g
+        self.out = True
+        self.doing = None
+        self.lift = None
+        self.ride = None
+        self.picking_floor = False
+        g.dialog.reset()
+        if self.seat is not None:
+            self.stand_up()
+        if any(c.get("owner") == self.me for c in self.clones):
+            self.clear_clones(self.me)
+            self.net.send({"t": "clones_gone", "owner": self.me})
+        g.show_hint(why, 5, level="danger")
+
+    def grab_clone(self, owner=None):
+        """抓到影分身：不算抓錯，愣住一下，那個人的分身全部散掉（每台一起）。"""
         g = self.g
         if self.grab_cd > 0 or self.over:
             return
         self.grab_cd = CLONE_STUN
         self.stun = CLONE_STUN
         for c in self.clones:
-            self.puff(c["f"], c["n"].root.position)
-        self.clear_clones()
-        self.net.send({"t": "clones_gone"})
+            if c.get("owner") == owner:
+                self.puff(c["f"], c["n"].root.position)
+        self.clear_clones(owner)
+        self.net.send({"t": "clones_gone", "owner": owner})
         g.play("shh")
         g.show_hint("抓到的是一團煙！是分身……你愣住了一下。（不算抓錯）", 2.5, level="info")
 
@@ -1167,29 +1334,34 @@ class Versus:
             dirs = [(0, h), (0, h + 180)]
         return [round(y % 360, 1) for _, y in dirs]
 
-    def spawn_clones(self, f, x, z, dirs, outfit):
-        self.clear_clones()
+    def spawn_clones(self, f, x, z, dirs, outfit, owner=None):
+        owner = self.me if owner is None else owner
+        self.clear_clones(owner)
         start = Vec3(x, 0, z)
         limit = CLONE_TIME * CLONE_SPEED
         for y in dirs:
             # 跟抓人的那台看到的室友身體同一個亂數種子：身高、髮型、褲子、眼鏡都一模一樣
-            n = NPC("學生", random.Random(self.seed + 7), self.g.font_path, outfit=self.outfit)
+            n = NPC("學生", self.body_rng(owner), self.g.font_path, outfit=self.outfit)
             dress_outfit(n, tuple(outfit))
             n.root.position = start
             n.root.rotation_y = y
             n.root.enabled = f == self.view
             d = Vec3(math.sin(math.radians(y)), 0, math.cos(math.radians(y)))
-            self.clones.append({"n": n, "f": f, "dir": d, "t": CLONE_TIME,
+            self.clones.append({"n": n, "f": f, "dir": d, "t": CLONE_TIME, "owner": owner,
                                 "stop": self.run_length(f, start, y, limit), "hear": 0.0})
         self.puff(f, start)
 
-    def clear_clones(self):
+    def clear_clones(self, owner="all"):
         doomed = []
+        keep = []
         for c in self.clones:
+            if owner != "all" and c.get("owner") != owner:
+                keep.append(c)
+                continue
             doomed += fastops._descendants(c["n"].root) + [c["n"].root]
         if doomed:
             fastops.bulk_destroy(doomed)
-        self.clones = []
+        self.clones = keep
 
     def puff(self, f, pos):
         if f != self.view:
@@ -1280,7 +1452,7 @@ class Versus:
 
     def use(self, slot):
         kind = self.inv[slot]
-        if not kind or self.over or not self.started or self.cctv is not None:
+        if not kind or self.over or not self.started or self.cctv is not None or self.out:
             return
         if self.seat is not None and kind != "cover":     # 同學罩我坐著也能用（傳訊息而已）
             return
@@ -1295,7 +1467,7 @@ class Versus:
         if kind == "water":
             pos = p.position + p.forward * 0.8
             self.fx_id += 1
-            pid = f"{'h' if self.host else 'c'}{self.fx_id}"
+            pid = f"p{self.me}-{self.fx_id}"
             self.add_puddle(pid, self.floor, pos.x, pos.z, mine=True)
             self.net.send({"t": "fx", "k": "puddle", "id": pid, "f": self.floor,
                            "x": round(pos.x, 2), "z": round(pos.z, 2)})
@@ -1343,7 +1515,7 @@ class Versus:
         for pid, e in list(self.puddles.items()):
             e.life -= dt
             gone = e.life <= 0
-            if not gone and not e.mine and e.floor == self.floor and self.slip <= 0 and self.seat is None:
+            if not gone and not e.mine and e.floor == self.floor and self.slip <= 0 and self.seat is None and not self.out:
                 d = Vec3(e.x - p.x, 0, e.z - p.z)
                 if d.length() < 0.85 and g.moving:
                     self.slip = 1.6
@@ -1355,7 +1527,7 @@ class Versus:
             if gone:
                 fastops.bulk_destroy([e])
                 del self.puddles[pid]
-        a = self.avatar.root.position if self.remote_here() else None
+        foes = [(pr.pid, pr.avatar.root.position) for pr in self.foe_here()]
         for b in list(self.books):
             b.life -= dt
             b.vel.y -= 4 * dt
@@ -1363,18 +1535,18 @@ class Versus:
             steps = max(1, int(b.vel.length() * dt / 0.25) + 1)     # 一幀飛很遠時分小步檢查，才不會穿過去
             for _ in range(steps):
                 b.position += b.vel * (dt / steps)
-                hit = b.mine and a is not None and (b.position - (a + Vec3(0, 1.3, 0))).length() < 0.75
+                hit = next((pid for pid, a in foes if b.mine and (b.position - (a + Vec3(0, 1.3, 0))).length() < 0.75), None)
                 npc = None if hit else self.book_blocker(b)
-                if hit or npc is not None:
+                if hit is not None or npc is not None:
                     break
-            if hit:
-                self.net.send({"t": "hit"})
+            if hit is not None:
+                self.net.send({"t": "hit", "to": hit})
                 g.show_hint("丟中了！", 1.5, level="good")
             # 使用者：書會穿過路人 → 撞到路人或牆就掉下來（兩台各自算，結果一樣）
             if b.mine and npc is not None and npc is not True:
                 g.play("thud")
                 g.show_hint("砸到路人了！同學瞪了你一眼……", 2, level="info")
-            if hit or npc is not None or b.life <= 0 or b.y < 0.05:
+            if hit is not None or npc is not None or b.life <= 0 or b.y < 0.05:
                 fastops.bulk_destroy([b])
                 self.books.remove(b)
         if self.sprint > 0:
@@ -1416,7 +1588,7 @@ class Versus:
         """室友自己看得到：這層還沒做的任務（場景裡的驚嘆號＋小地圖）；做完了就標出口（這局隨機的那層）。"""
         g = self.g
         spot = None
-        if len(self.done) >= NEED:
+        if len(self.done) >= self.need:
             if self.view == self.exit_floor():
                 spot = cell_pos(*self.exit_spot())
         else:
@@ -1486,7 +1658,7 @@ class Versus:
     # ---------- 角色技能（Q） ----------
     def use_skill(self):
         g = self.g
-        if not self.char or self.skill_cd > 0 or self.over or not self.started or self.cctv is not None:
+        if not self.char or self.skill_cd > 0 or self.over or not self.started or self.cctv is not None or self.out:
             return
         if self.role == "catcher" and self.time_left > self.round - HEADSTART:
             return
@@ -1521,6 +1693,7 @@ class Versus:
             return                     # 冷卻等真的搭成功才算
         elif self.char == "guard":
             self.net.send({"t": "lock", "f": self.floor, "s": LOCK_TIME})
+            self.lock_answers = [self.floor, 0, False]
             self.my_lock = [self.floor, float(LOCK_TIME)]
             g.play("shh")
             g.show_hint(f"{self.floor} 的樓梯、電梯鎖住 {LOCK_TIME} 秒！查看這層有沒有人……", 3, level="good")
@@ -1531,8 +1704,9 @@ class Versus:
             self.charges -= 1
             p = g.player.position
             self.trap_id += 1
-            self.add_trap(self.trap_id, self.floor, p.x, p.z)
-            self.net.send({"t": "trap", "id": self.trap_id, "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
+            tid = self.me * 10000 + self.trap_id         # 兩個埋伏者的編號不會撞
+            self.add_trap(tid, self.floor, p.x, p.z)
+            self.net.send({"t": "trap", "id": tid, "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
             g.play("page")
             g.show_hint(f"在腳下藏了一個感應器（{int(TRAP_TIME)} 秒，場上最多 {TRAP_MAX_ON} 顆，多的會收回最舊的）。", 3, level="good")
             self.skill_cd = 1.0
@@ -1677,18 +1851,17 @@ class Versus:
         lf = self.lift
         if lf is None:
             return
-        s = self.remote
         if self.blind > 0 or self.slip > 0 or self.over:
             self.lift = None
             self.skill_cd = 10
             return
-        if s and s.get("f") == self.floor:
-            p = self.g.player.position
-            if (Vec3(s["x"] - p.x, 0, s["z"] - p.z)).length() < 3:
-                self.lift = None
-                self.skill_cd = 10
-                self.g.show_hint("抓人的走過來了，電梯門關不起來！（10 秒後才能再用）", 2.5, level="danger")
-                return
+        p = self.g.player.position
+        near = [pr.s for pr in self.foes(alive=True) if pr.s and pr.s.get("f") == self.floor]
+        if any((Vec3(s["x"] - p.x, 0, s["z"] - p.z)).length() < 3 for s in near):
+            self.lift = None
+            self.skill_cd = 10
+            self.g.show_hint("抓人的走過來了，電梯門關不起來！（10 秒後才能再用）", 2.5, level="danger")
+            return
         lf["t"] -= dt
         if lf["t"] > 0:
             return
@@ -1723,7 +1896,8 @@ class Versus:
                 return
         if not self.built:         # 還在蓋樓
             return
-        self.update_avatar()
+        for pr in self.peers.values():
+            self.update_avatar(pr)
         self.hear()
         for a in list(self.alerts):
             a[0] -= time.dt
@@ -1801,22 +1975,24 @@ class Versus:
         g.update_prompt(off=covered or self.cctv is not None or g.dialog.active)
         if self.cctv is None:
             g.minimap.update(g.player, _Far)
-        if self.host:               # 只算兩個人正在看的樓層，其他層的路人先停著
-            for f in {self.view, (self.remote or {}).get("v", self.view)}:
+        if self.host:               # 只算有人正在看的樓層，其他層的路人先停著
+            for f in self.watched():
                 if f in self.crowds:
                     self.crowds[f].update()
             if self.tasks:
                 self.lure_npcs(dt)
             self.npc_trips(dt)
-        if self.role == "roommate" and self.mode == "hide":
+        if self.role == "roommate" and self.mode == "hide" and not self.out:
             self.mark_task()
+        elif self.out:
+            g.bang.enabled = False
         self.apply_npcs()          # 加入的那台（不管哪個角色）都要照房主傳來的位置動路人
         self.send_state()
         self.update_hud()
         if self.host and self.time_left <= 0:
             if self.mode == "hide":
                 # 使用者（12/3）：撐到閉館算和局（不然室友整局坐著不動就贏，考古題變得可有可無）
-                self.finish("draw", f"（叮咚）22:00 閉館了。室友只拿到 {len(self.done)}/{NEED} 份，抓人的也沒抓到人——和局。")
+                self.finish("draw", f"（叮咚）22:00 閉館了。室友只拿到 {len(self.done)}/{self.need} 份，抓人的也沒抓到人——和局。")
             else:
                 self.finish("librarian", "（叮咚）22:00 閉館了，抓人的沒抓到室友，也被館員盯到最後。")
 
@@ -1826,29 +2002,32 @@ class Versus:
         if self.send_t <= 0:
             self.send_t = 0.05
             mode = 4 if self.seat is not None else (2 if g.running else 3 if g.sneaking else 1) if g.moving else 0
-            hidden = self.changing > 0 or self.cloak > 0 or self.in_car()
+            hidden = self.changing > 0 or self.cloak > 0 or self.in_car() or self.out
             self.net.send({"t": "s", "x": round(p.x, 2), "z": round(p.z, 2), "y": round(p.rotation_y, 1),
                            "p": round(p.camera_pivot.rotation_x, 1), "m": mode, "h": hidden,
                            "f": self.floor, "v": self.view, "q": self.sprint > 0,
                            "seat": -1 if self.seat is None else self.seat,
-                           "d": 1 if self.doing is not None else 0, "j": round(g.jump_y, 2)})
-        if self.host and self.remote:
+                           "d": 1 if self.doing is not None else 0, "j": round(g.jump_y, 2), "o": self.out})
+        views = {pr.s.get("v", "1F") for pr in self.peers.values() if pr.s and not pr.left}
+        if self.host and views:
             self.npc_t -= time.dt
             if self.npc_t <= 0:
                 self.npc_t = 0.05        # 使用者（12/3）：路人跟真人一樣 0.05 秒同步一次，看起來一樣順
-                f = self.remote.get("v", "1F")
-                rows = []
-                for n in self.crowds[f].npcs:
-                    pose = 3 if n.away else 2 if n.mode == "read" else 0 if n.pause > 0 or n.mode == "talk" or n.at_exit else 1
-                    rows.append([round(n.root.x, 2), round(n.root.z, 2), round(n.root.rotation_y), pose])
-                self.net.send({"t": "n", "f": f, "a": rows, "time": round(self.time_left, 1)})
+                for f in sorted(views):       # 多人：每個有人在看的樓層各傳一份
+                    if f not in self.crowds:
+                        continue
+                    rows = []
+                    for n in self.crowds[f].npcs:
+                        pose = 3 if n.away else 2 if n.mode == "read" else 0 if n.pause > 0 or n.mode == "talk" or n.at_exit else 1
+                        rows.append([round(n.root.x, 2), round(n.root.z, 2), round(n.root.rotation_y), pose])
+                    self.net.send({"t": "n", "f": f, "a": rows, "time": round(self.time_left, 1)})
 
     def apply_npcs(self):
         """加入的那台：路人照開房間那台傳來的位置走（中間平滑補上）。"""
-        if not self.npc_rows or self.npc_rows[0] != self.view:
+        if self.host or self.view not in self.npc_rows:
             return
         k = min(1.0, time.dt * 12)      # 跟對方玩家（update_avatar）一樣的平滑
-        for n, (x, z, yaw, pose) in zip(self.crowds[self.view].npcs, self.npc_rows[1]):
+        for n, (x, z, yaw, pose) in zip(self.crowds[self.view].npcs, self.npc_rows[self.view]):
             target = Vec3(x, 0, z)
             d = target - n.root.position
             n.root.position = target if d.length() > 3 else n.root.position + d * k
@@ -1875,13 +2054,13 @@ class Versus:
                 n.idle()
             n.net_pose = pose
 
-    def update_avatar(self):
-        s, a = self.remote, self.avatar
+    def update_avatar(self, pr):
+        s, a = pr.s, pr.avatar
         if not s or not a:
             return
         here = s.get("f", "1F") == self.view
         was = a.root.enabled
-        a.root.enabled = here and not s.get("h")         # 不在這層、或在廁所換衣服時看不到人
+        a.root.enabled = here and not s.get("h") and not pr.out and not pr.left   # 不在這層、換衣服、被抓了都看不到
         if not a.root.enabled:
             return
         k = 1.0 if not was else min(1.0, time.dt * 12)
@@ -1892,7 +2071,7 @@ class Versus:
                 a.sit()
             a.root.position = spot[0]
             a.root.rotation_y = spot[2]
-            if self.their_char == "nerd" and hasattr(a, "update_glance"):
+            if pr.char == "nerd" and hasattr(a, "update_glance"):
                 # 書呆子被動（使用者 12/9：還要再強）：坐著埋頭苦讀，頭不跟著真人視線轉，跟路人讀者一模一樣
                 a.t += time.dt
                 a.update_glance()
@@ -1919,28 +2098,35 @@ class Versus:
     def hear(self):
         """方向性聲音（使用者同意做）：同一層的對方在跑步，遠遠就聽得到腳步聲；在翻書櫃，近一點聽得到翻書聲。
         左右聲道照對方在你左邊還右邊，越近越大聲。走路、躡手躡腳不出聲（路人走路也沒聲音，不能變成破綻）。"""
-        s = self.remote
-        if self.over or not s or not self.ears or s.get("f") != self.floor or s.get("h"):
+        if self.over or not self.ears:
             return
         self.hear_t -= time.dt
         if self.hear_t > 0:
             return
         ear = self.char == "athlete"                # 體保生被動（使用者 12/9）：腳步聲聽得比較遠，近距離連走路都聽得到
-        if s.get("m") == 2 and not s.get("q"):      # 同學罩我衝刺中：跑步沒聲音
-            kind, reach, gap, loud = "step", 30.0 if ear else 22.0, 0.32, 0.9
-        elif ear and s.get("m") == 1:
-            kind, reach, gap, loud = "step", 6.0, 0.55, 0.5
-        elif s.get("d"):
-            kind, reach, gap, loud = "page", 9.0, 1.1, 0.8
-        else:
+        p = self.g.player
+        best = None
+        for pr in self.peers.values():              # 多人：聽得到的人裡挑最近的那個
+            s = pr.s
+            if not s or pr.out or pr.left or s.get("f") != self.floor or s.get("h"):
+                continue
+            if s.get("m") == 2 and not s.get("q"):      # 同學罩我衝刺中：跑步沒聲音
+                kind, reach, gap, loud = "step", 30.0 if ear else 22.0, 0.32, 0.9
+            elif ear and s.get("m") == 1:
+                kind, reach, gap, loud = "step", 6.0, 0.55, 0.5
+            elif s.get("d"):
+                kind, reach, gap, loud = "page", 9.0, 1.1, 0.8
+            else:
+                continue
+            to = Vec3(s["x"] - p.x, 0, s["z"] - p.z)
+            dist = to.length()
+            if dist <= reach and (best is None or dist / reach < best[0]):
+                best = (dist / reach, kind, reach, gap, loud, to, dist)
+        if best is None:
             self.hear_t = 0.1
             return
-        p = self.g.player
-        to = Vec3(s["x"] - p.x, 0, s["z"] - p.z)
-        dist = to.length()
+        _, kind, reach, gap, loud, to, dist = best
         self.hear_t = gap
-        if dist > reach:
-            return
         a = self.ears[kind]
         a.volume = (loud * (1 - dist / reach) ** 1.5 + 0.04) * self.g.sfx_volume
         a.balance = max(-0.5, min(0.5, (to.normalized().dot(p.right) if dist > 0.1 else 0) * 0.5))
@@ -1955,24 +2141,24 @@ class Versus:
         minutes = 18 * 60 + int(used / self.round * 240)
         left = max(0, int(self.time_left))
         if self.role == "roommate":
-            miss = f"抓人的抓錯 {self.their}/{self.warn_limit}"
+            miss = f"抓人的抓錯 {self.foe_warns()}/{self.warn_limit * max(1, len(self.foes()))}"
         else:
             miss = f"{'抓錯' if self.role == 'catcher' else '盤查錯'} {self.warnings}/{self.warn_limit}"
-        g.clock_text.text = (f"{minutes // 60:02d}:{minutes % 60:02d}　雙人 {self.floor}　你是{ROLE_NAME[self.role]}　"
+        g.clock_text.text = (f"{minutes // 60:02d}:{minutes % 60:02d}　{'多人' if len(self.roster) > 2 else '雙人'} {self.floor}　你是{ROLE_NAME[self.role]}　"
                              f"剩 {left // 60}:{left % 60:02d}　{miss}")
         if self.mode == "hide":
             n = len(self.done)
             if self.role == "roommate":
-                if n >= NEED:
+                if n >= self.need:
                     g.goal_text.text = f"目標：任務完成！去 {self.exit_floor()} 的出口溜出去（驚嘆號）"
                 else:
                     left = "、".join(t["floor"] for k, t in enumerate(self.tasks) if k not in self.done)
-                    g.goal_text.text = f"目標：找考古題 {n}/{NEED}（還有：{left}，到驚嘆號那格書櫃按 E），再從出口溜出去"
+                    g.goal_text.text = f"目標：找考古題 {n}/{self.need}（還有：{left}，到驚嘆號那格書櫃按 E），再從出口溜出去"
                 g.look_text.text = (f"你今天穿：{wear(self.outfit)}（每層都有幾個人跟你一樣）　E 坐下假裝讀書"
                                     if self.disguise <= 0 else f"變裝中（還有 {int(self.disguise) + 1} 秒）：抓人的認不出你")
             else:
-                g.goal_text.text = (f"目標：室友任務做完了，要從 {self.exit_floor()} 溜出去（出口在那層哪裡不知道），快找到他！" if n >= NEED else
-                                    f"目標：室友在偷卷（做完 {NEED} 個任務就會溜走），找出動作怪怪的人按 E 抓住他")
+                g.goal_text.text = (f"目標：室友任務做完了，要從 {self.exit_floor()} 溜出去（出口在那層哪裡不知道），快找到他！" if n >= self.need else
+                                    f"目標：室友在偷卷（做完 {self.need} 個任務就會溜走），找出動作怪怪的人按 E 抓住他")
                 g.look_text.text = f"室友穿：{wear(self.outfit)}（每層都有幾個人穿這樣）"
         elif self.role == "catcher":
             g.goal_text.text = "目標：室友在 2F–6F 某一層。認出他抓住他，但別讓館員發現你在找人"
@@ -1980,6 +2166,18 @@ class Versus:
         else:
             g.goal_text.text = "目標：找出混在人群裡的抓人的，靠近按 E 盤查"
             g.look_text.text = "1F 監控室可以看全館；有人抓錯人會告訴你在哪層"
+
+    def foe_warns(self):
+        return sum(p.warn for p in self.foes())
+
+    def spectate_line(self):
+        """觀戰中：畫面上說誰還在場上。"""
+        mates = [p for p in self.mates() if not p.out]
+        if not mates:
+            return "觀戰中"
+        where = "、".join(f"{'隊友' + str(p.n) if len(self.mates()) > 1 else '隊友'}在 {p.s.get('f', '?') if p.s else '?'}"
+                         for p in mates)
+        return f"觀戰中：{where}（可以走樓梯去看）"
 
     SKILL_ICON = {"senior": "scan", "athlete": "dash", "guard": "lock", "stalker": "trap", "dresser": "dress",
                   "faker": "frame", "nerd": "elim", "shy": "cloak", "twin": "twin", "worker": "lift"}
@@ -1991,20 +2189,30 @@ class Versus:
             e.enabled = False
         left = max(0, int(self.time_left))
         n = len(self.done)
+        nr = self.team("roommate")
         if self.role == "roommate":
-            note = f"去 {self.exit_floor()} 出口溜出去！" if n >= NEED else "驚嘆號那格書櫃按 E"
-            rows = [("考古題", n, NEED, "circle", note), ("對手抓錯", self.their, self.warn_limit, "cross", "")]
+            note = f"去 {self.exit_floor()} 出口溜出去！" if n >= self.need else "驚嘆號那格書櫃按 E"
+            nf = max(1, len(self.foes()))
+            rows = [("考古題", n, self.need, "circle", note),
+                    ("對手抓錯", self.foe_warns(), self.warn_limit * nf, "cross", f"{nf} 個鬼" if nf > 1 else "")]
+            if nr > 1:
+                rows.append(("還在場上", self.standing("roommate"), nr, "circle", "全被抓光就輸"))
             look = (f"你穿：{wear(self.outfit)}" if self.disguise <= 0 else "變裝中：抓人的認不出你") + "　E 坐下假裝讀書"
             marks = {t["floor"]: ("done" if k in self.done else "todo") for k, t in enumerate(self.tasks)}
-            if n >= NEED:
+            if n >= self.need:
                 marks = {f: v for f, v in marks.items() if v == "done"}
         else:
             k = self.warn_limit - self.warnings
-            rows = [("室友進度", n, NEED, "circle", f"他要從 {self.exit_floor()} 溜走，快找！" if n >= NEED else ""),
-                    ("抓錯", self.warnings, self.warn_limit, "cross", f"再錯 {k} 次就輸" if k == 1 else "")]
+            rows = [("室友進度", n, self.need, "circle", f"他要從 {self.exit_floor()} 溜走，快找！" if n >= self.need else ""),
+                    ("抓錯", self.warnings, self.warn_limit, "cross", f"再錯 {k} 次就出局" if k == 1 else "")]
+            if nr > 1:
+                rows.append(("室友剩", self.standing("roommate"), nr, "circle", "抓光才算贏"))
             look = f"室友穿：{wear(self.outfit)}"
             marks = {}
         role = ROLE_NAME[self.role] + (f"　{CHARS[self.role][self.char][0]}" if self.char else "")
+        if self.out:
+            look = self.spectate_line()
+            role += "（出局）"
         panel = dict(floor=self.floor, time=f"{left // 60}:{left % 60:02d}", secs_left=self.time_left, role=role,
                      rows=rows, look=look)
         slots = []
@@ -2051,91 +2259,144 @@ class Versus:
     def handle(self, m):
         t = m.get("t")
         g = self.g
+        if m.get("to") is not None and m.get("to") != self.me:
+            return
+        pid = m.get("from")
+        pr = self.peers.get(pid)
+        if pr is None and t not in ("lost", "bye", "go", "n", "npcswap", "car", "pick", "end"):
+            return          # 不認識的人（舊版、或已經不在名單上）
+        mate = pr is not None and pr.role == self.role
         if t == "s":
             seat = m.get("seat", -1)
             seat = (m.get("f", "1F"), seat) if seat >= 0 else None
-            if seat != self.remote_seat:
-                self.take_seat(self.remote_seat, False)
+            if seat != pr.seat:
+                self.take_seat(pr.seat, False)
                 self.take_seat(seat, True)
-            self.remote_seat = seat
-            self.remote = m
+            pr.seat = seat
+            pr.s = m
         elif t == "npcswap":
             # 房主那邊兩個路人走進樓梯間／電梯、交換了樓層；ia／ib 是交換「前」的編號
             ia = m["ia"]
             ib = m["ib"]
             self.swap_npcs(m["fa"], ia, m["fb"], ib, Vec3(m["ea"][0], 0, m["ea"][1]), Vec3(m["eb"][0], 0, m["eb"][1]))
         elif t == "n":
-            self.npc_rows = (m.get("f", "1F"), m["a"])
+            self.npc_rows[m.get("f", "1F")] = m["a"]
             self.time_left = m["time"]
         elif t == "ready":
-            self.ready_them = True
+            pr.ready = True
             self.check_go()
         elif t == "go":
             self.go()
         elif t == "warn":
-            self.their = m["n"]
+            pr.warn = m["n"]
             f = m.get("f")
-            if self.role == "roommate":
-                g.show_hint(f"抓人的在 {f} 抓錯人了！（{self.their}/{self.warn_limit}）", 2.5, level="report")
+            if pr.warn >= self.warn_limit and self.mode == "hide":
+                pr.out = True
+            if mate:
+                g.show_hint(f"隊友在 {f} 抓錯人了（{pr.warn}/{self.warn_limit}）" +
+                            ("，他出局了！" if pr.out else ""), 2.5, level="report")
+            elif self.role == "roommate":
+                g.show_hint(f"抓人的在 {f} 抓錯人了！（{pr.warn}/{self.warn_limit}）" +
+                            ("他出局了！" if pr.out else ""), 2.5, level="report")
             elif self.role == "librarian":
-                g.show_hint(f"{f} 有同學被騷擾！（抓人的抓錯 {self.their}/{self.warn_limit}）", 3, level="report")
+                g.show_hint(f"{f} 有同學被騷擾！（抓人的抓錯 {pr.warn}/{self.warn_limit}）", 3, level="report")
                 self.ping(f, Vec3(m.get("x", 0), 0, m.get("z", 0)))
             else:
-                g.show_hint(f"館員盤查錯人了。（{self.their}/{self.warn_limit}）", 2.5, level="report")
+                g.show_hint(f"館員盤查錯人了。（{pr.warn}/{self.warn_limit}）", 2.5, level="report")
+            if pr.out:
+                self.after_out()
+        elif t == "caught":          # 某個室友被抓了（多人：被抓的改當觀戰）
+            who = m.get("who")
+            if who == self.me:
+                g.play("punch")
+                self.become_spectator("你被抓到了！出局了，改當觀戰：可以自由走動（別人看不到你），看隊友能不能溜出去。")
+            elif who in self.peers:
+                self.peers[who].out = True
+                if self.peers[who].avatar is not None:
+                    self.peers[who].avatar.root.enabled = False
+                if self.role == "roommate":
+                    g.show_hint(f"隊友被抓到了！還剩 {self.standing('roommate')} 個室友在場上。", 3, level="danger")
+                else:
+                    g.show_hint(f"隊友抓到一個室友！還剩 {self.standing('roommate')} 個。", 3, level="good")
+            self.after_out()
         elif t == "fx":
-            if m["k"] == "puddle":
-                self.add_puddle(m["id"], m.get("f", "1F"), m["x"], m["z"], mine=False)
+            if m["k"] == "puddle":       # 隊友倒的水自己人踩不會滑
+                self.add_puddle(m["id"], m.get("f", "1F"), m["x"], m["z"], mine=mate)
             elif m["k"] == "dry" and m["id"] in self.puddles:
                 fastops.bulk_destroy([self.puddles.pop(m["id"])])
             elif m["k"] == "book":
                 self.throw(m.get("f", "1F"), Vec3(m["x"], m["y"], m["z"]), Vec3(m["dx"], m["dy"], m["dz"]), mine=False)
+        elif t == "lock" and mate:
+            g.show_hint(f"隊友把 {m['f']} 的樓梯、電梯封鎖了 {m['s']} 秒。", 2.5, level="info")
         elif t == "lock":
             self.locks[m["f"]] = m["s"]
-            here = m["f"] == self.floor and not self.in_car()
+            here = m["f"] == self.floor and not self.in_car() and not self.out
             if here and self.ride is not None:      # 還在門口等電梯就被封鎖：電梯不來了
                 self.cancel_ride("電梯被糾察隊長封鎖了，不來了！")
-            self.net.send({"t": "lock_ans", "f": m["f"], "here": here})     # 關門警報：只回答在不在這層
+            self.net.send({"t": "lock_ans", "f": m["f"], "here": here and not self.out, "to": pid})     # 關門警報：只回答在不在這層
             if here:
                 g.show_hint(f"喀嚓——{m['f']} 的樓梯、電梯被鎖住了（{m['s']} 秒）！糾察隊長知道你在這層，現在也不能翻考古題。", 4, level="danger")
         elif t == "lock_ans":
+            la = self.lock_answers
+            if la is None or la[0] != m["f"] or la[2]:
+                return
+            la[1] += 1
             if m.get("here"):
+                la[2] = True
                 g.play("sting", volume=0.4)
                 g.show_hint(f"！{m['f']} 有人！室友就在這層，{LOCK_TIME} 秒內他跑不掉、也不能翻考古題。", 4, level="report")
+            elif la[1] < len(self.foes()):      # 多人：等每個室友都回答了才知道是不是空樓層
+                return
             else:
                 full = CHARS["catcher"]["guard"][3]
                 self.skill_cd = min(self.skill_cd, full - full / 3)     # 使用者：退一半太多 → 退 1/3
                 g.show_hint(f"{m['f']} 沒人。封鎖空樓層，冷卻退 1/3。", 3, level="info")
-        elif t == "lock_alarm":
+        elif t == "lock_alarm" and not mate:
             g.play("sting", volume=0.5)
             g.show_hint(f"警鈴！有人想從 {m['f']} 的樓梯或電梯溜走！", 4, level="report")
         elif t == "trap":
             self.add_trap(m.get("id", 0), m["f"], m["x"], m["z"])
         elif t == "tripped":
             self.remove_trap(m.get("id"))
+            if self.role == "roommate":
+                return
             g.play("sting", volume=0.5)
             if m.get("full"):
-                self.outline = TRAP_OUTLINE
+                pr.outline = TRAP_OUTLINE
                 g.show_hint(f"感應器響了！室友在 {m['f']} 的埋伏點，輪廓亮 {int(TRAP_OUTLINE)} 秒，他也變慢了！", 4, level="report")
             else:
                 g.show_hint(f"感應器響了！有人經過 {m['f']} 的埋伏點……", 4, level="report")
             self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 6)
         elif t == "probe":           # 抓人的（學長）探查：回傳自己在哪層、大概哪裡
+            if mate or self.out:
+                return
             p = g.player.position
             r = random.Random()
-            self.net.send({"t": "probed", "f": self.floor,
+            self.net.send({"t": "probed", "f": self.floor, "to": pid,
                            "x": round(p.x + r.uniform(-PROBE_FUZZ, PROBE_FUZZ), 1),
                            "z": round(p.z + r.uniform(-PROBE_FUZZ, PROBE_FUZZ), 1)})
             g.show_hint("你覺得背後有人在打量你……", 2, level="danger")
         elif t == "probed":
-            g.show_hint(f"探查：室友現在在 {m['f']}！（到那層看小地圖的驚嘆號）", 3, level="report")
+            if len(self.foes()) > 1:
+                g.show_hint(f"探查：有一個室友在 {m['f']}！（到那層看小地圖的驚嘆號）", 3, level="report")
+            else:
+                g.show_hint(f"探查：室友現在在 {m['f']}！（到那層看小地圖的驚嘆號）", 3, level="report")
             self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 3)
         elif t == "task":
             k = m["i"]
             if not m.get("fake"):
                 self.done.add(k)
-            if 0 <= k < len(self.tasks):
+            if mate and 0 <= k < len(self.tasks):       # 隊友拿到了：全隊共用進度
+                n = len(self.done)
+                if n >= self.need:
+                    g.show_hint(f"隊友拿到最後一份考古題！大家快去 {self.exit_floor()} 的出口，任何一個人溜出去就贏。", 5, level="good")
+                else:
+                    g.show_hint(f"隊友在 {self.tasks[k]['floor']} 拿到{self.tasks[k]['label']}！（{n}/{self.need}）", 3, level="good")
+                if self.doing is not None and self.doing[0] == k:
+                    self.doing = None
+            elif 0 <= k < len(self.tasks):
                 tk = self.tasks[m.get("as", k)]          # 栽贓：通報報成別層
-                if m.get("n", 0) >= NEED:
+                if m.get("n", 0) >= self.need:
                     # 使用者（12/12）：抓人的知道出口確切位置就直接去堵門 → 只說在幾樓，不標位置
                     g.show_hint(f"室友的偷卷任務全做完了！出口在 {self.exit_floor()}，但不知道在那層哪裡，快去把他找出來！", 5,
                                 level="danger")
@@ -2156,17 +2417,21 @@ class Versus:
             if 0 <= m["i"] < len(self.pickups.get(f, [])):
                 self.take_pickup(f, m["i"])
         elif t == "ask":             # 對方（抓人的）問館員：室友這台把自己在哪層、大概哪裡傳回去
+            if mate or self.out:
+                return
             p = g.player.position
             r = random.Random()
-            self.net.send({"t": "near", "f": self.floor,
+            self.net.send({"t": "near", "f": self.floor, "to": pid,
                            "x": round(p.x + r.uniform(-5, 5), 1), "z": round(p.z + r.uniform(-5, 5), 1)})
         elif t == "car":             # 對方搭了電梯：樓層燈跳到他去的那層，到站時同層聽得到叮
             self.set_car(m["to"])
             self.car_busy = m.get("s", 3)
             self.dings.append([m.get("s", 3), m["to"]])
         elif t == "cover":           # 對方（室友）同學罩我：抓人的這台把自己在哪層、準確位置傳回去
+            if mate or self.out:
+                return
             p = g.player.position
-            self.net.send({"t": "seen", "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
+            self.net.send({"t": "seen", "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1), "to": pid})
         elif t == "seen":
             f = m.get("f", "1F")
             g.show_hint(f"同學：「抓人的現在就在 {f} 這裡！」（小地圖驚嘆號，{int(COVER_SEEN)} 秒）", COVER_SEEN, level="report")
@@ -2182,17 +2447,20 @@ class Versus:
                 if f in self.toilets:
                     self.ping(f, cell_pos(*self.toilets[f]["cell"]), 6)
         elif t == "clones":         # 對方（影分身）開技：這台也變出兩個分身，照同樣的方向跑
-            self.spawn_clones(m["f"], m["x"], m["z"], m["d"], m["o"])
-        elif t == "clones_gone":    # 抓人的抓到分身：分身全部散掉
+            self.spawn_clones(m["f"], m["x"], m["z"], m["d"], m["o"], owner=pid)
+        elif t == "clones_gone":    # 抓人的抓到分身：那個人的分身全部散掉
+            owner = m.get("owner")
             for c in self.clones:
-                self.puff(c["f"], c["n"].root.position)
-            self.clear_clones()
-            self.g.show_hint("抓人的撲向分身，愣住了！快走。", 2, level="good")
+                if c.get("owner") == owner:
+                    self.puff(c["f"], c["n"].root.position)
+            self.clear_clones(owner)
+            if owner == self.me:
+                self.g.show_hint("抓人的撲向分身，愣住了！快走。", 2, level="good")
         elif t == "outfit":
-            if self.avatar is not None and self.avatar is not g.librarian:
-                dress_outfit(self.avatar, tuple(m["o"]))
+            if pr.avatar is not None and pr.avatar is not g.librarian:
+                dress_outfit(pr.avatar, tuple(m["o"]))
         elif t == "end":
-            if self.over and not self.host and m["w"] != self.winner and self.winner is not None:
+            if self.over and not self.host and pid == 0 and m["w"] != self.winner and self.winner is not None:
                 # 兩台幾乎同時判定結束、結果不一樣（例如室友剛逃出去、同時被抓到）→ 以房主那台為準
                 self.winner = m["w"]
                 self.head, self.why = self.head_for(m["w"]), m["why"]
@@ -2200,20 +2468,35 @@ class Versus:
             else:
                 self.finish(m["w"], m["why"], send=False)
         elif t == "stats":
-            self.their_stats = m.get("s")
+            pr.stats = m.get("s")
             self.draw_result()
         elif t == "again":
-            self.again_them = "swap" if m.get("swap") else "same"
+            pr.again = "swap" if m.get("swap") else "same"
             self.draw_result()
             self.check_again()
         elif t in ("lobby", "start") and self.over:       # 房主說：再來一局
             self.hand_back(m)
         elif t in ("lost", "bye"):
-            if not self.over:
-                self.finish(None, "對方離開了，連線中斷。", send=False)
-            else:
-                self.gone = True
+            if pid == 0 or pr is None or (self.host and not self.net.connected):     # 跟房主斷線：整局結束
+                if not self.over:
+                    self.finish(None, "跟房主斷線了，連線中斷。" if len(self.roster) > 2 else "對方離開了，連線中斷。", send=False)
+                else:
+                    self.gone = True
+                    self.draw_result()
+                return
+            pr.left = True
+            if pr.avatar is not None:
+                pr.avatar.root.enabled = False
+            if self.over:
                 self.draw_result()
+                return
+            if not self.foes():
+                self.finish(None, "對手都離開了，連線中斷。" if len(self.roster) > 2 else "對方離開了，連線中斷。")
+                return
+            g.show_hint(f"{'隊友' if mate else ROLE_NAME.get(pr.role, '')}離開了遊戲。", 3, level="report")
+            pr.out = True
+            self.check_go()
+            self.after_out()
 
     def finish(self, winner, why, send=True):
         if self.over:
@@ -2250,12 +2533,16 @@ class Versus:
             return "—— 連線中斷 ——"
         if winner == "draw":
             return "—— 和局 ——"
-        return "—— 你贏了！ ——" if winner == self.role else "—— 你輸了…… ——"
+        team = self.team(self.role) > 1
+        if winner == self.role:
+            return "—— 你們贏了！ ——" if team else "—— 你贏了！ ——"
+        return "—— 你們輸了…… ——" if team else "—— 你輸了…… ——"
 
     # ---------- 結算畫面、再來一局 ----------
     def my_stats(self):
         return {"role": self.role, "char": self.char, "skills": self.n_skill, "items": self.n_item,
-                "tasks": len(self.done), "quiz_wrong": self.n_quiz_wrong, "wrong": self.warnings,
+                "tasks": self.n_tasks, "quiz_wrong": self.n_quiz_wrong, "wrong": self.warnings,
+                "caught": getattr(self, "n_caught", 0), "out": self.out,
                 "time": int(self.round - max(0, self.time_left))}
 
     def draw_result(self):
@@ -2264,39 +2551,64 @@ class Versus:
         if not self.over:
             return
         lines = []
-        for who, st in (("你", self.my_stats()), ("對手", self.their_stats)):
+        many = len(self.roster) > 2
+        who_list = [("你", self.my_stats(), False)]
+        for pr in sorted(self.peers.values(), key=lambda p: (p.role != self.role, p.pid)):
+            name = "隊友" if pr.role == self.role else "對手"
+            if many and sum(1 for p in self.peers.values() if p.role == pr.role) > 1:
+                name += str(pr.n)
+            who_list.append((name, pr.stats, pr.left))
+        for who, st, left in who_list:
             if not st:
-                lines.append((who, "（等對方的資料……）" if not self.gone else "—", []))
+                lines.append((who, "（離開了）" if left or self.gone else "（等資料……）", []))
                 continue
             role = st.get("role")
             ch = CHARS.get(role, {}).get(st.get("char"))
             title = f"{ROLE_NAME.get(role, role)}" + (f"·{ch[0]}" if ch else "")
             rows = []
             if role == "roommate" and self.mode == "hide":
-                rows.append(f"考古題 {st['tasks']}/{NEED}（答錯 {st['quiz_wrong']} 次）")
+                if many:
+                    rows += [f"考古題 {st['tasks']} 份", f"答錯 {st['quiz_wrong']} 次"]
+                else:
+                    rows.append(f"考古題 {st['tasks']}/{self.need}（答錯 {st['quiz_wrong']} 次）")
+                if st.get("out"):
+                    rows.append("被抓到了")
             if role in ("catcher", "librarian"):
                 rows.append(f"抓錯 {st['wrong']}/{self.warn_limit}")
-            rows.append(f"技能 {st['skills']} 次　道具 {st['items']} 次")
+                if many and st.get("caught"):
+                    rows.append(f"抓到 {st['caught']} 個")
+            if many:
+                rows.append(f"技能 {st['skills']}·道具 {st['items']}")
+            else:
+                rows.append(f"技能 {st['skills']} 次　道具 {st['items']} 次")
             lines.append((who, title, rows))
         t = self.my_stats()["time"]
         # 下面一排按鈕直接點（使用者 12/10：不用再記 R／T）；這行只講現在的狀態
-        if self.gone:
-            foot = "對方已經離開了。"
-        elif self.again_me and self.again_me == self.again_them:
-            foot = ("兩邊都要換邊！" if self.again_me == "swap" else "兩邊都要再來一局！") + "回選角大廳中……"
-        elif self.again_them and self.again_me:
-            want = "換邊" if self.again_them == "swap" else "同一邊"
-            foot = f"對方想{want}再來，跟你選的不一樣：點「{want}再來」跟他一樣"
+        live = [p for p in self.peers.values() if not p.left]
+        wants = [p.again for p in live]
+        them = wants[0] if wants and all(w == wants[0] for w in wants) else None
+        if self.gone or not live:
+            foot = "對方已經離開了。" if not many else "大家都離開了。"
+        elif any(p.left for p in self.peers.values()):
+            foot = "有人離開了，人數不夠再來一局。"
+        elif self.again_me and all(w == self.again_me for w in wants):
+            foot = ("大家都要換邊！" if self.again_me == "swap" else "大家都要再來一局！") + "回選角大廳中……"
+        elif them and self.again_me:
+            want = "換邊" if them == "swap" else "同一邊"
+            foot = f"其他人想{want}再來，跟你選的不一樣：點「{want}再來」跟大家一樣"
         elif self.again_me:
-            foot = f"你選了{'換邊' if self.again_me == 'swap' else '同一邊'}再來，等對方也點一樣的……"
-        elif self.again_them:
-            foot = f"對方想{'換邊' if self.again_them == 'swap' else '同一邊'}再來一局！"
+            n = sum(1 for w in wants if w == self.again_me)
+            foot = f"你選了{'換邊' if self.again_me == 'swap' else '同一邊'}再來，等其他人（{n}/{len(wants)}）……"
+        elif any(wants):
+            k = next(w for w in wants if w)
+            foot = f"有人想{'換邊' if k == 'swap' else '同一邊'}再來一局！"
         else:
             foot = "再來一局不用重連，換邊就能換你當另一方"
         img = result_image(self.g.font_path, self.head.strip("— "), self.why, f"這局玩了 {t // 60}:{t % 60:02d}",
-                           lines, foot, win=self.head.find("贏") >= 0)
+                           lines, foot, win=self.head.find("贏") >= 0, h=720 if len(lines) <= 2 else 820)
         if self.result is None:
             self.result = Entity(parent=camera.ui, model="quad", z=-0.8, scale=(1.2, 0.72))
+        self.result.scale_y = 1.2 * img.size[1] / img.size[0]
         self.result.texture = tex(img)
         self.result.enabled = True
         self.result_buttons()
@@ -2318,10 +2630,12 @@ class Versus:
                 b.text_entity.scale *= 0.85
                 b.kind = ("same", "swap", None)[i]
                 self.btns.append(b)
+        left = any(p.left for p in self.peers.values())
         for b in self.btns:
+            b.y = -self.result.scale_y / 2 + 0.065        # 多人的結算圖比較高：按鈕跟著往下，不蓋到說明文字
             chosen = b.kind is not None and self.again_me == b.kind
-            asked = b.kind is not None and self.again_them == b.kind and not chosen
-            off = b.kind is not None and (self.gone or self.handed)
+            asked = b.kind is not None and any(p.again == b.kind for p in self.peers.values()) and not chosen
+            off = b.kind is not None and (self.gone or self.handed or left)
             b.enabled = not off
             b.color = (color.rgb32(220, 170, 50) if chosen else color.rgb32(70, 130, 90) if asked else
                        color.rgb32(52, 54, 64))
@@ -2330,7 +2644,7 @@ class Versus:
     def want_again(self, swap=False):
         """R：同一邊再來一局；T：換邊再來一局（使用者 12/3）。兩邊選的要一樣才開始，按錯可以再按另一個改。"""
         pick = "swap" if swap else "same"
-        if not self.over or self.gone or self.again_me == pick or self.handed:
+        if not self.over or self.gone or self.again_me == pick or self.handed or any(p.left for p in self.peers.values()):
             return
         self.again_me = pick
         self.net.send({"t": "again", "swap": swap})
@@ -2339,15 +2653,15 @@ class Versus:
 
     def check_again(self):
         """兩邊都按了 R：房主決定新的種子，叫兩邊回選角大廳（巡館模式直接開始）。"""
-        if not (self.again_me and self.again_me == self.again_them and self.host):
+        if not (self.again_me and self.host and all(p.again == self.again_me and not p.left for p in self.peers.values())):
             return
         seed = random.randrange(1, 10 ** 9)
-        a, b = MODES[self.mode]
-        other = b if self.role == a else a
-        mine, theirs = (other, self.role) if self.again_me == "swap" else (self.role, other)
-        m = {"t": "lobby" if self.mode == "hide" else "start", "seed": seed, "role": theirs, "mode": self.mode}
-        self.net.send(m)
-        self.hand_back(dict(m, role=mine))
+        roster = swap_roster(self.roster) if self.again_me == "swap" else dict(self.roster)
+        m = {"t": "lobby" if self.mode == "hide" else "start", "seed": seed, "mode": self.mode,
+             "roster": {str(k): v for k, v in roster.items()}, "need": self.need}
+        for pid in self.peers:
+            self.net.send(dict(m, role=roster[pid], to=pid))
+        self.hand_back(dict(m, role=roster[self.me]))
 
     def hand_back(self, m):
         """把連線交還給雙人面板，收掉這局，回選角大廳（或直接開新局）。"""
@@ -2356,6 +2670,8 @@ class Versus:
         self.g.to_lobby(keep_net=True)
         duo.net = net
         duo.mode = m["mode"]
+        duo.roster = {int(k): v for k, v in (m.get("roster") or {}).items()} or None
+        duo.need = m.get("need", self.need)
         if m["t"] == "lobby":
             duo.enter_pick(m["role"], m["seed"], m["mode"])
         else:
@@ -2391,9 +2707,10 @@ class Versus:
             self.close_cctv()
         g = self.g
         g.dialog.reset()
-        if self.avatar and self.avatar is not g.librarian:
-            fastops.bulk_destroy(fastops._descendants(self.avatar.root) + [self.avatar.root])
-        self.avatar = None
+        for pr in self.peers.values():
+            if pr.avatar and pr.avatar is not g.librarian:
+                fastops.bulk_destroy(fastops._descendants(pr.avatar.root) + [pr.avatar.root])
+            pr.avatar = None
         for crowd in self.crowds.values():
             crowd.clear()
         self.crowds = {}
@@ -2418,8 +2735,9 @@ class Versus:
 
 
 class DuoPanel:
-    """雙人連線的流程：選模式 → 開房間／加入（自動找到的房間或輸入 IP）→ 等待 → 選角大廳 → 開始。
-    畫面由 menu.Lobby 畫（duo_mode／duo_room／duo_wait），這裡只管連線和狀態。"""
+    """連線的流程：選模式 → 開房間（選邊、幾對幾、幾份考古題）／加入（自動找到的房間或輸入 IP）→ 等人到齊 → 選角大廳 → 開始。
+    畫面由 menu.Lobby 畫（duo_mode／duo_room／duo_wait），這裡只管連線和狀態。
+    多人（使用者 12/13）：躲貓貓最多 4 人（1 對 1、1 鬼對 2／3 室友、2 鬼對 2 室友）；巡館還是 2 人。"""
 
     def __init__(self, lobby, game):
         self.lobby, self.game = lobby, game
@@ -2428,16 +2746,37 @@ class DuoPanel:
         self.mode = "hide"
         self.my_role = "catcher"
         self.host_pick = 0           # 開房間時要當哪一邊（MODES[mode] 的第幾個）
+        self.combo_i = 0             # COMBOS 的第幾個
+        self.need = NEED
+        self.roster = None           # 編號 → 角色
+        self.joined = []             # 房主：已經加入的人（編號）
+        self.size = 2
         self.ip_text = "192.168."
         self.status = ""
         self.waiting = None          # "host"：開好房間等人；"join"：連線中
         self.join_ip = None
         self._ip = None
         self.picking = False
+        self.picks = {}              # 編號 → {"c": 角色, "ready", "chosen"}
+        self.char = None
+        self.ready_me = False
         self.root = Entity(enabled=False)       # 舊程式（測試腳本）會碰到：留一個空的
         from pickroom import PickRoom
         self.room = PickRoom(game)      # 3D 選角大廳（使用者：做成真的大廳，走到角色前按 E）
         self.driver = Entity(update=self.update)
+
+    # 舊名字（選角大廳、測試用）
+    @property
+    def ready_them(self):
+        return bool(self.picks) and all(v["ready"] for v in self.picks.values())
+
+    @property
+    def their_chosen(self):
+        return bool(self.picks) and all(v["chosen"] for v in self.picks.values())
+
+    @property
+    def combo(self):
+        return COMBOS[self.combo_i] if self.mode == "hide" else (1, 1)
 
     def my_ip(self):
         if self._ip is None:
@@ -2465,6 +2804,15 @@ class DuoPanel:
         self.mode = mode
         self.status = ""
 
+    def cycle_combo(self, step):
+        self.combo_i = (self.combo_i + step) % len(COMBOS)
+        self.lobby.dirty = True
+
+    def cycle_need(self, step):
+        k = NEED_CHOICES.index(self.need) if self.need in NEED_CHOICES else 1
+        self.need = NEED_CHOICES[(k + step) % len(NEED_CHOICES)]
+        self.lobby.dirty = True
+
     def open(self, status=""):
         """從主選單進來：先選模式。"""
         self.status = status
@@ -2477,6 +2825,7 @@ class DuoPanel:
             self.net = None
         self.waiting = None
         self.picking = False
+        self.joined = []
         self.status = ""
 
     def stop_scan(self):
@@ -2492,12 +2841,29 @@ class DuoPanel:
         self.pick_role, self.pick_seed, self.pick_mode = role, seed, mode
         self.keys = list(CHARS[role])
         self.char = self.keys[0]
-        self.ready_me = self.ready_them = False
-        self.their_char = None
-        self.their_chosen = False
+        self.ready_me = False
+        me = self.net.pid if self.net else 0
+        if not self.roster:
+            a, b = MODES[mode]
+            self.roster = {me: role, 1 - me if me in (0, 1) else 0: b if role == a else a}
+        self.picks = {pid: {"c": None, "ready": False, "chosen": False} for pid in self.roster if pid != me}
         self.lobby.hide()
         self.room.enter(self)
         self.refresh_pick()
+
+    def peer_rows(self):
+        """選角大廳上方：其他每個人的狀態 [(名字, 選好了沒, 準備好了沒)]。"""
+        me = self.net.pid if self.net else 0
+        out = []
+        count = {}
+        for pid in sorted(self.picks):
+            role = self.roster.get(pid, "?")
+            count[role] = count.get(role, 0) + 1
+            many = sum(1 for k, v in self.roster.items() if v == role and k != me) > 1
+            name = ("隊友" if role == self.pick_role else ROLE_NAME.get(role, "對方")) + (str(count[role]) if many else "")
+            v = self.picks[pid]
+            out.append((name, v["chosen"], v["ready"]))
+        return out
 
     def back_to_room(self, status):
         self.game.to_lobby()
@@ -2535,10 +2901,13 @@ class DuoPanel:
 
     def check_both(self):
         if self.net and self.net.is_host and self.ready_me and self.ready_them:
-            self.net.send({"t": "start", "seed": self.pick_seed, "mode": self.pick_mode,
-                           "role": MODES[self.pick_mode][1] if MODES[self.pick_mode][0] == self.pick_role
-                           else MODES[self.pick_mode][0]})
-            self.begin(self.pick_role, self.pick_seed, self.pick_mode)
+            chars = {str(k): v["c"] for k, v in self.picks.items()}
+            chars[str(self.net.pid)] = self.char
+            m = {"t": "start", "seed": self.pick_seed, "mode": self.pick_mode, "need": self.need,
+                 "roster": {str(k): v for k, v in self.roster.items()}, "chars": chars}
+            for pid in self.picks:
+                self.net.send(dict(m, role=self.roster[pid], to=pid))
+            self.begin(self.pick_role, self.pick_seed, self.pick_mode, chars)
 
     def fresh(self):
         if self.net:
@@ -2550,8 +2919,14 @@ class DuoPanel:
         role = MODES[self.mode][k]
         self.my_role = role
         self.stop_scan()
+        nc, nr = self.combo
+        self.size = nc + nr
+        self.joined = []
+        self.roster = None
+        info = {"name": host_name(), "mode": self.mode, "role": role, "size": self.size,
+                "combo": [nc, nr], "need": self.need}
         try:
-            self.fresh().host({"name": host_name(), "mode": self.mode, "role": role})
+            self.fresh().host(info, max_peers=self.size - 1)
         except OSError as e:
             self.net = None
             self.status = f"開不了房間：{e.strerror or e}"
@@ -2574,12 +2949,32 @@ class DuoPanel:
             self.lobby.dirty = True
             return
         self.stop_scan()
+        self.roster = None
         self.fresh().join(ip)
         self.waiting = "join"
         self.join_ip = ip
         self.status = f"連線到 {ip} 中……"
         if self.lobby.root.enabled:
             self.lobby.go("duo_wait")
+
+    def all_in(self):
+        """房主：人到齊了 → 分配角色，大家一起進選角大廳（巡館直接開始）。"""
+        net = self.net
+        net.seal()
+        seed = random.randrange(1, 10 ** 9)
+        others = sorted(self.joined)
+        base = roster_roles(self.my_role, self.combo, len(others) + 1)
+        self.roster = {0: self.my_role, **{pid: base[k + 1] for k, pid in enumerate(others)}}
+        m = {"seed": seed, "mode": self.mode, "need": self.need,
+             "roster": {str(k): v for k, v in self.roster.items()}}
+        if self.mode == "hide":     # 躲貓貓：先進選角大廳
+            for pid in others:
+                net.send(dict(m, t="lobby", role=self.roster[pid], to=pid))
+            self.enter_pick(self.my_role, seed, self.mode)
+        else:
+            for pid in others:
+                net.send(dict(m, t="start", role=self.roster[pid], to=pid))
+            self.begin(self.my_role, seed, self.mode)
 
     def update(self):
         # 停在「開房間／加入」畫面時一直找房間
@@ -2596,21 +2991,29 @@ class DuoPanel:
             except Exception:
                 return
             t = m.get("t")
-            if t == "joined":           # 我是房主：對方進來了，決定種子和角色
-                seed = random.randrange(1, 10 ** 9)
-                a, b = MODES[self.mode]
-                other = b if self.my_role == a else a
-                if self.mode == "hide":     # 躲貓貓：先進選角大廳
-                    self.net.send({"t": "lobby", "seed": seed, "role": other, "mode": self.mode})
-                    self.enter_pick(self.my_role, seed, self.mode)
-                else:
-                    self.net.send({"t": "start", "seed": seed, "role": other, "mode": self.mode})
-                    self.begin(self.my_role, seed, self.mode)
+            src = m.get("from")
+            if t == "joined":           # 我是房主：有人進來了
+                if src not in self.joined:
+                    self.joined.append(src)
+                n = len(self.joined) + 1
+                self.net.send({"t": "count", "n": n, "size": self.size})
+                self.status = f"{n}/{self.size} 人"
+                self.lobby.dirty = True
+                if n >= self.size:
+                    self.all_in()
+            elif t == "count":
+                self.status = f"連上了！房間 {m['n']}/{m['size']} 人，等其他人加入……"
+                self.lobby.dirty = True
+            elif t == "welcome":
+                self.status = "連上了！等其他人加入……"
+                self.lobby.dirty = True
             elif t == "lobby":
+                self.roster = {int(k): v for k, v in (m.get("roster") or {}).items()} or None
+                self.need = m.get("need", NEED)
                 self.enter_pick(m["role"], m["seed"], m["mode"])
             elif t == "char":
-                self.their_char, self.ready_them = m.get("c"), bool(m.get("ready"))
-                self.their_chosen = bool(m.get("chosen"))
+                if src in self.picks:
+                    self.picks[src] = {"c": m.get("c"), "ready": bool(m.get("ready")), "chosen": bool(m.get("chosen"))}
                 if self.picking:
                     self.refresh_pick()
                     self.check_both()
@@ -2622,7 +3025,10 @@ class DuoPanel:
             elif t == "connected":
                 self.status = "連上了！等房主開始……"
             elif t == "start":
-                self.begin(m["role"], m["seed"], m.get("mode", "hide"))
+                if m.get("roster"):
+                    self.roster = {int(k): v for k, v in m["roster"].items()}
+                self.need = m.get("need", self.need)
+                self.begin(m["role"], m["seed"], m.get("mode", "hide"), m.get("chars"))
             elif t == "fail":
                 self.net.close()
                 self.net = None
@@ -2632,27 +3038,39 @@ class DuoPanel:
                 self.status = m["why"]
                 self.lobby.dirty = True
             elif t in ("lost", "bye"):
+                host_gone = not self.net.is_host and (src in (None, 0) or t == "lost")
+                if self.net.is_host and self.waiting == "host" and not self.picking:     # 還在等人：有人走了就少一個
+                    if src in self.joined:
+                        self.joined.remove(src)
+                    n = len(self.joined) + 1
+                    self.net.send({"t": "count", "n": n, "size": self.size})
+                    self.status = f"{n}/{self.size} 人"
+                    self.lobby.dirty = True
+                    continue
+                if not host_gone and not self.picking:     # 加入的人：等人時別人走了，房主會更新人數
+                    continue
                 self.net.close()
                 self.net = None
                 self.waiting = None
+                why = "房主離開了。" if host_gone else "有人斷線了，回到開房間畫面。"
                 if self.picking:
                     self.picking = False
                     self.room.exit()
-                    self.back_to_room("對方斷線了。")
+                    self.back_to_room(why if len(self.roster or {}) > 2 else "對方斷線了。")
                 else:
                     if self.lobby.root.enabled and self.lobby.screen == "duo_wait":
                         self.lobby.go("duo_room", sound=False)
-                    self.status = "對方斷線了。"
+                    self.status = "對方斷線了。" if len(self.roster or {}) <= 2 else why
                     self.lobby.dirty = True
 
-    def begin(self, role, seed, mode):
+    def begin(self, role, seed, mode, chars=None):
         net, self.net = self.net, None       # 連線交給遊戲，大廳不再收訊息
         char = self.char if self.picking else None
+        if chars is None:
+            chars = {str(k): v["c"] for k, v in self.picks.items()}
         self.picking = False
         self.room.exit()
         self.waiting = None
         self.stop_scan()
         self.lobby.hide()
-        self.game.start_versus(net, role, seed, mode, char)
-        if self.game.versus and char:
-            self.game.versus.their_char = self.their_char
+        self.game.start_versus(net, role, seed, mode, char, roster=self.roster, chars=chars, need=self.need)

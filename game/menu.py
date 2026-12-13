@@ -323,7 +323,7 @@ TIPS = [
 
 MAIN_ITEMS = [
     ("單人模式", "22:00 閉館前，抓到偷卷的室友"),
-    ("雙人連線", "兩台電腦：躲貓貓或巡館"),
+    ("多人連線", "2–4 台電腦：躲貓貓或巡館"),
     ("說明", "怎麼過關、故事、操作"),
     ("設定", "音量、靈敏度、全螢幕"),
     ("排行榜", "看誰最快抓到室友"),
@@ -787,9 +787,9 @@ class Lobby:
         from versus import MODES, ROLE_NAME, ROUND
         p.shade(dim=150, warm=True)
         p.title((48, 30), 34)
-        p.text((p.W / 2, 90), "雙人連線·選模式", 40, anchor="mm", stroke=1)
-        p.text((p.W / 2, 132), "兩台電腦連同一個 Wi-Fi 或手機熱點", 20, fill=GRY, anchor="mm")
-        info = {"hide": ("躲貓貓", ["室友混在穿得一樣的同學裡，翻 3 份考古題", "再從 1F 溜出去；抓人的抓錯 2 次就輸。"]),
+        p.text((p.W / 2, 90), "多人連線·選模式", 40, anchor="mm", stroke=1)
+        p.text((p.W / 2, 132), "大家連同一個 Wi-Fi 或手機熱點（躲貓貓最多 4 人）", 20, fill=GRY, anchor="mm")
+        info = {"hide": ("躲貓貓", ["室友混在穿得一樣的同學裡翻考古題，再從出口溜", "出去；2–4 人，可以 1 鬼對 3 室友或 2 對 2。"]),
                 "patrol": ("巡館", ["抓人的要裝成路人去抓 AI 室友，", "館員從人群裡找出真人，指認錯 3 次就輸。"])}
         cw, gap = 470, 40
         x0 = (p.W - (2 * cw + gap)) / 2
@@ -817,10 +817,11 @@ class Lobby:
     def room_items(self):
         """開房／加入畫面能選的東西（鍵盤上下移動的順序）。"""
         rooms = self.duo.room_list() if self.duo else []
-        return ["role0", "role1", "host"] + [("room", ip) for ip, _ in rooms] + ["ip", "join"]
+        extra = ["combo", "need"] if self.duo and self.duo.mode == "hide" else []
+        return ["role0", "role1"] + extra + ["host"] + [("room", ip) for ip, _ in rooms] + ["ip", "join"]
 
     def draw_duo_room(self, p):
-        from versus import MODE_NAME, MODES, ROLE_NAME
+        from versus import COMBOS, MODE_NAME, MODES, ROLE_NAME, combo_name
         duo = self.duo
         mode = duo.mode
         p.shade(dim=150)
@@ -834,17 +835,34 @@ class Lobby:
         # 左：開房間
         p.panel((lx, 170, lx + cw, 600), a=210, r=18)
         p.text((lx + 35, 195), "開房間", 36, fill=YEL)
-        p.text((lx + 35, 252), "你想當哪一邊？", 22, fill=GRY)
-        for k, role in enumerate(MODES[mode]):
-            y = 295 + k * 70
+        hide = mode == "hide"
+        p.text((lx + 35, 248), "你想當哪一邊？", 22, fill=GRY)
+        half = (cw - 70 - 14) / 2
+        for k, role in enumerate(MODES[mode]):     # 兩個選項並排
+            x = lx + 35 + k * (half + 14)
+            y = 282
             on = duo.host_pick == k
             colr = RED if role == "roommate" else (BLU if role == "catcher" else (150, 110, 220))
-            p.panel((lx + 35, y, lx + cw - 35, y + 56), a=60 if on else 25, r=12, col=(255, 255, 255),
+            p.panel((x, y, x + half, y + 54), a=60 if on else 25, r=12, col=(255, 255, 255),
                     outline=colr + (255,) if on else (YEL + (255,) if cur == f"role{k}" else (0, 0, 0, 0)),
                     width=3)
-            p.ellipse((lx + 58, y + 18, lx + 78, y + 38), fill=colr)
-            p.text((lx + 96, y + 28), "我當" + ROLE_NAME[role], 26, anchor="lm")
-            self.hit((lx + 35, y, lx + cw - 35, y + 56), lambda k=k: self.room_pick_role(k), ("duo_room", f"role{k}"))
+            p.ellipse((x + 18, y + 17, x + 38, y + 37), fill=colr)
+            p.text((x + 52, y + 27), "我當" + ROLE_NAME[role], 24, anchor="lm")
+            self.hit((x, y, x + half, y + 54), lambda k=k: self.room_pick_role(k), ("duo_room", f"role{k}"))
+        if hide:            # 多人（使用者 12/13）：幾對幾、幾份考古題
+            nc, nr = COMBOS[duo.combo_i]
+            for key, y, label, value, fn in (
+                    ("combo", 350, "人數", f"{combo_name(nc, nr)}（{nc + nr} 台電腦）", duo.cycle_combo),
+                    ("need", 408, "考古題", f"要拿 {duo.need} 份才能溜", duo.cycle_need)):
+                on = cur == key
+                p.panel((lx + 35, y, lx + cw - 35, y + 48), a=45 if on else 22, r=12, col=(255, 255, 255),
+                        outline=YEL + (255,) if on else (0, 0, 0, 0), width=2)
+                p.text((lx + 55, y + 24), label, 22, fill=GRY, anchor="lm")
+                p.text((lx + cw / 2 + 20, y + 24), f"←  {value}  →", 22, anchor="mm")
+                self.hit((lx + 35, y, lx + 35 + (cw - 70) / 2, y + 48), lambda fn=fn: fn(-1), ("duo_room", key))
+                self.hit((lx + 35 + (cw - 70) / 2, y, lx + cw - 35, y + 48), lambda fn=fn: fn(1), ("duo_room", key))
+        else:
+            p.text((lx + cw / 2, 390), "巡館固定兩個人：抓人的 vs 館員", 20, fill=GRY, anchor="mm")
         hb = (lx + 35, 470, lx + cw - 35, 525)
         p.chip(hb, "開房間", 28, YEL if cur == "host" else (235, 190, 60))
         if cur == "host":
@@ -859,7 +877,7 @@ class Lobby:
         self.room_spin = None
         if not rooms:            # 空的時候：轉圈＋提示，不要一大片空白
             self.room_spin = self.to_ui(rx + cw / 2, 330)
-            p.text((rx + cw / 2, 385), "確認兩台連同一個 Wi-Fi 或手機熱點", 19, fill=(225, 226, 232), anchor="mm")
+            p.text((rx + cw / 2, 385), "確認大家連同一個 Wi-Fi 或手機熱點", 19, fill=(225, 226, 232), anchor="mm")
             p.text((rx + cw / 2, 415), "對方要先按「開房間」", 18, fill=GRY, anchor="mm")
         for k, (ip, info) in enumerate(rooms[:3]):
             y = 290 + k * 74
@@ -869,6 +887,8 @@ class Lobby:
             p.text((rx + 55, y + 7), info.get("name", "房間"), 24)
             mn = MODE_NAME.get(info.get("mode"), "").split("：")[0]
             sub = f"{mn}·他當{ROLE_NAME.get(info.get('role'), '?')}" if mn else ""
+            if info.get("size", 2) > 2 and info.get("combo"):
+                sub = f"{mn}·{combo_name(*info['combo'])}·{info.get('n', 1)}/{info['size']} 人"
             p.text((rx + 55, y + 37), sub, 18, fill=GRY)
             p.text((rx + cw - 55, y + 31), ip, 18, fill=GRY, anchor="rm")
             self.hit((rx + 35, y, rx + cw - 35, y + 62), lambda ip=ip: self.room_join(ip), ("duo_room", ("room", ip)))
@@ -893,7 +913,16 @@ class Lobby:
         x0, x1 = p.W / 2 - 330, p.W / 2 + 330
         p.panel((x0, 160, x1, 580), a=215, r=20)
         mode = MODE_NAME[duo.mode].split("：")[0]
-        if duo.waiting == "host":
+        if duo.waiting == "host" and duo.size > 2:
+            from versus import combo_name
+            p.text((p.W / 2, 215), f"房間開好了，等大家加入……（{len(duo.joined) + 1}/{duo.size} 人）", 34, anchor="mm")
+            p.text((p.W / 2, 400), "其他人在「加入」會看到這個房間，或輸入", 22, fill=GRY, anchor="mm")
+            p.text((p.W / 2, 452), duo.my_ip(), 48, fill=YEL, anchor="mm")
+            p.text((p.W / 2, 510), f"{mode}·{combo_name(*duo.combo)}·你當{ROLE_NAME[duo.my_role]}·考古題 {duo.need} 份",
+                   22, fill=GRY, anchor="mm")
+            p.text((p.W / 2, 548), "人到齊就自動進選角大廳。Mac 問「允許傳入連線」、Windows 跳防火牆，請按允許", 17,
+                   fill=GRY, anchor="mm")
+        elif duo.waiting == "host":
             p.text((p.W / 2, 215), "房間開好了，等對方加入……", 34, anchor="mm")
             p.text((p.W / 2, 400), "對方在「加入」會看到這個房間，或輸入", 22, fill=GRY, anchor="mm")
             p.text((p.W / 2, 452), duo.my_ip(), 48, fill=YEL, anchor="mm")
@@ -914,7 +943,7 @@ class Lobby:
         name = MAIN_ITEMS[i][0]
         if name == "單人模式":
             self.go("diff")
-        elif name == "雙人連線":
+        elif name == "多人連線":
             if self.duo:
                 self.duo.open()
         elif name == "說明":
@@ -1063,10 +1092,16 @@ class Lobby:
                 self.move("duo_room", -1 if up else 1, len(items))
             elif (left or right) and cur in ("role0", "role1"):
                 self.room_pick_role(1 if right else 0)
+            elif (left or right) and cur in ("combo", "need"):
+                (self.duo.cycle_combo if cur == "combo" else self.duo.cycle_need)(1 if right else -1)
+                self.sound("tick")
             elif ok:
                 if cur in ("role0", "role1"):
                     self.room_pick_role(int(cur[-1]))
                     self.room_focus("host")
+                elif cur in ("combo", "need"):
+                    (self.duo.cycle_combo if cur == "combo" else self.duo.cycle_need)(1)
+                    self.sound("tick")
                 elif cur == "host":
                     self.room_host()
                 elif cur in ("ip", "join"):
