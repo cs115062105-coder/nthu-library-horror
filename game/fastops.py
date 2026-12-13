@@ -289,3 +289,30 @@ def install_text_skip():
         setter(self, value)
 
     Text.text = property(prop.fget, fset)
+
+
+def install_fast_rotation():
+    """Ursina 的 rotation / rotation_x/y/z 每次設定都要先讀回整個角度、組 Vec3、再乘方向（人物每幀擺幾百個關節）。
+    換成直接呼叫 Panda3D 的 setH/setP/setR，換算跟 Ursina 一模一樣：rotation (x, y, z) = HPR (-y, -x, z)。
+    環境變數 TJ_FASTROT=0 可以關掉（比對用）。"""
+    import os
+    from ursina import Entity
+    if os.environ.get("TJ_FASTROT") == "0":
+        return
+    old = Entity.rotation
+
+    def rot_get(self):
+        h, p, r = self.getHpr()
+        return Vec3(-p, -h, r)
+
+    def rot_set(self, v):
+        if isinstance(v, Vec3) or (isinstance(v, (tuple, list)) and len(v) == 3):
+            self.setHpr(-v[1], -v[0], v[2])
+        else:
+            old.fset(self, v)
+
+    Entity.rotation = property(rot_get, rot_set)
+    Entity.rotation_x = property(lambda self: -self.getP(), lambda self, v: self.setP(-v))
+    Entity.rotation_y = property(lambda self: -self.getH(), lambda self, v: self.setH(-v))
+    Entity.rotation_z = property(lambda self: self.getR(), lambda self, v: self.setR(v))
+

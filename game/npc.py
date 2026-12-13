@@ -289,9 +289,10 @@ class Person:
         self._part(self.torso, body.trunk_shape(skin, pants, build, belt))
         self.head = Entity(parent=self.torso, y=B["head_y"], scale=body.HEAD_SCALE)     # 頭（含頭髮）約身高的 1/7
         self._lods, self._far = [], False
-        self._part(self.head, body.head_shape(skin, body.shade(hair, 0.8), build), lod=True)
+        self.head_part = self._part(self.head, body.head_shape(skin, body.shade(hair, 0.8), build), lod=True)
         self.hair_part = self._part(self.head, body.hair_shape(style), tint(hair), lod=True)
         self.glasses = self._part(self.head, body.glasses_shape(build), lod=True)
+        self._head_m = None
         self.set_glasses(glasses)
         self.lids = self._part(self.head, body.lid_shape(skin, build))      # 眨眼用的眼皮，平常關著
         self.lids.enabled = False
@@ -343,6 +344,7 @@ class Person:
         if SKIN:
             self._build_skin()
         self.stand()
+        self._merge_head()
 
     def _build_skin(self):
         """把身體、四肢的零件換成蒙皮：零件搬到 self.skin_np 底下，點的位置交給 shader 照骨頭算。
@@ -398,9 +400,71 @@ class Person:
             for e in tops:
                 self._drop(e)
         if len(static) > 1:
-            self._merge_group(static, bake_color=True)
+            plain = self._merge_group(static, bake_color=True)
+            # 手也合進身體：做「有近手」「有遠手」兩份，插口袋（藏手）時換成沒有手的那份
+            lods = {id(x._lod) for x in self.hand_parts if x._lod}
+            near = [e for e in self.hand_parts if id(e) not in lods and e.parent is self.skin_np]
+            far = [e._lod for e in near if e._lod]
+            if near:
+                self._bodies = (plain, self._merge_group(static + near, bake_color=True),
+                                self._merge_group(static + far, bake_color=True) if far else None)
+                self._apply_hands()
             for e in static:
                 self._drop(e)
+
+    _bodies = None        # (沒手, 近手, 遠手) 合併好的身體；None = 沒合併，手照舊分開
+    _hands_on = True      # 手現在該不該出現（插口袋時藏起來）
+
+    def _apply_hands(self):
+        if not self._bodies:
+            for e in self.hand_parts:
+                e.enabled = self._hands_on
+            return
+        for e in self.hand_parts:
+            e.enabled = False
+        plain, near, far = self._bodies
+        use_far = self._far and far is not None
+        plain.enabled = not self._hands_on
+        near.enabled = self._hands_on and not use_far
+        if far is not None:
+            far.enabled = self._hands_on and use_far
+
+    def _merge_head(self):
+        """頭、頭髮、眼鏡、帽子（不會動的、都掛在頭上）合成一塊，遠近各一份。換帽子、戴拿眼鏡時重新合。"""
+        if os.environ.get("TJ_MERGE") == "0" or not SKIN:
+            return
+        if self._head_m:
+            for e in self._head_m:
+                self._drop(e)
+        on = [self.head_part, self.hair_part] + ([self.glasses] if self._glasses_on else [])
+        hat = [self.hat] if self.hat is not None else []
+        out = []
+        for grp in (on + hat, [e._lod or e for e in on] + hat):
+            verts, tris, cols, norms = [], [], [], []
+            for e in grp:
+                m, t, base = e.model, e.color, len(verts)
+                verts += list(m.vertices)
+                tris += [(a + base, b + base, c + base) for a, b, c in m.triangles]
+                src = m.colors if len(m.colors) == len(m.vertices) else [(1, 1, 1, 1)] * len(m.vertices)
+                cols += [(c[0] * t[0], c[1] * t[1], c[2] * t[2], c[3] * t[3]) for c in src]
+                norms += list(m.normals)
+            o = Entity(parent=self.head, model=Mesh(vertices=verts, triangles=tris, colors=cols, normals=norms),
+                       add_to_scene_entities=False)
+            o.shader = person_shader
+            o._lod = None
+            self.parts.append(o)
+            out.append(o)
+        self._head_m = tuple(out)
+        for e in [self.head_part, self.hair_part, self.glasses] + hat:
+            e.enabled = False
+            if e._lod:
+                e._lod.enabled = False
+        self._apply_head()
+
+    def _apply_head(self):
+        near, far = self._head_m
+        near.enabled = not self._far
+        far.enabled = self._far
 
     def _merge_group(self, group, bake_color):
         verts, tris, cols, norms, uvs = [], [], [], [], []
@@ -453,6 +517,10 @@ class Person:
         for e in self._lods:
             (e._lod if far else e).show()
             (e if far else e._lod).hide()
+        if self._bodies:
+            self._apply_hands()
+        if self._head_m:
+            self._apply_head()
 
     def _drop(self, e):
         if e is not None:
@@ -474,6 +542,10 @@ class Person:
         self.bruises = []
 
     def set_glasses(self, on):
+        self._glasses_on = on
+        if self._head_m:
+            self._merge_head()
+            return
         self.glasses.enabled = on
         if self.glasses._lod:
             self.glasses._lod.enabled = on
@@ -499,6 +571,8 @@ class Person:
         if hat:
             shape = body.cap_shape(hat[1]) if hat[0] == "cap" else body.beanie_shape(hat[1])
             self.hat = self._part(self.head, shape)
+        if self._head_m:
+            self._merge_head()
         if bag:
             self.bag = self._part(self.torso, body.backpack_shape(bag, self.build))
         elif self.habit == "strap":
@@ -530,9 +604,9 @@ class Person:
         """把習慣的手勢蓋在擺手上（swing = 兩手原本的擺幅，習慣的手只留一點點）。"""
         h = self.habit
         hide = h == "pockets"            # 手插進帽T 口袋：手藏起來，只看到袖口塞在口袋邊
-        if self.hand_parts and self.hand_parts[0].enabled == hide:
-            for e in self.hand_parts:
-                e.enabled = not hide
+        if self._hands_on == hide:
+            self._hands_on = not hide
+            self._apply_hands()
         if not h:
             return
         for i, arm in enumerate(self.arms):
@@ -676,8 +750,9 @@ class Person:
             self._show_hands()
 
     def _show_hands(self):
-        for e in self.hand_parts:
-            e.enabled = True
+        if not self._hands_on:
+            self._hands_on = True
+            self._apply_hands()
 
     def sit(self, table=True, book=False):
         """坐下：大腿往前微微向下、小腿垂直、腳掌平貼地板；有桌子就前臂放桌上，沒桌子就手放大腿上；
