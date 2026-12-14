@@ -248,6 +248,9 @@ def _skin_task(task):
             d = v.length()
             # 在鏡頭正後方 2 公尺以外、或比最遠能看到的距離還遠：反正畫不出來，不用算蒙皮（轉回來那一幀就會算）
             p._seen = d < far and v.dot(fwd) > -2.0
+            if p._head_dirty:
+                p._head_dirty = False
+                p._merge_head()
             if p._seen and p._pose_now:          # 這一幀關節有重擺過才要重算蒙皮
                 p.skin_update()
             step = next((k for dist, k in ANIM_STEPS if d > dist), 1)
@@ -344,7 +347,7 @@ class Person:
         if SKIN:
             self._build_skin()
         self.stand()
-        self._merge_head()
+        self._head_dirty = SKIN       # 頭的零件等第一次畫之前才合（換帽子、眼鏡連著好幾次只合一次）
 
     def _build_skin(self):
         """把身體、四肢的零件換成蒙皮：零件搬到 self.skin_np 底下，點的位置交給 shader 照骨頭算。
@@ -412,6 +415,7 @@ class Person:
             for e in static:
                 self._drop(e)
 
+    _head_dirty = False   # 頭要重新合併（_skin_task 下一幀做）
     _bodies = None        # (沒手, 近手, 遠手) 合併好的身體；None = 沒合併，手照舊分開
     _hands_on = True      # 手現在該不該出現（插口袋時藏起來）
 
@@ -460,6 +464,21 @@ class Person:
             if e._lod:
                 e._lod.enabled = False
         self._apply_head()
+
+    def _unmerge_head(self):
+        """換帽子／眼鏡：先拆回原本的零件（馬上看得到新樣子），下一幀再合。"""
+        if self._head_m:
+            for e in self._head_m:
+                self._drop(e)
+            self._head_m = None
+            for e in (self.head_part, self.hair_part, self.glasses, self.hat):
+                if e is None:
+                    continue
+                on = self._glasses_on if e is self.glasses else True
+                e.enabled = on
+                if e._lod:
+                    e._lod.enabled = on
+        self._head_dirty = SKIN
 
     def _apply_head(self):
         near, far = self._head_m
@@ -543,9 +562,7 @@ class Person:
 
     def set_glasses(self, on):
         self._glasses_on = on
-        if self._head_m:
-            self._merge_head()
-            return
+        self._unmerge_head()
         self.glasses.enabled = on
         if self.glasses._lod:
             self.glasses._lod.enabled = on
@@ -571,8 +588,7 @@ class Person:
         if hat:
             shape = body.cap_shape(hat[1]) if hat[0] == "cap" else body.beanie_shape(hat[1])
             self.hat = self._part(self.head, shape)
-        if self._head_m:
-            self._merge_head()
+        self._unmerge_head()
         if bag:
             self.bag = self._part(self.torso, body.backpack_shape(bag, self.build))
         elif self.habit == "strap":

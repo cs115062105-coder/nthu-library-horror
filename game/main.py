@@ -1953,6 +1953,31 @@ if not VSYNC:
 fastops.install_fast_update(app)     # 每幀只檢查真的有 update 的物件（效果一樣、比較快）
 fastops.install_text_skip()          # 文字內容沒變就不重排（效果一樣、比較快）
 fastops.install_fast_rotation()      # 轉關節直接呼叫 Panda3D（換算一樣、比較快）
+
+
+def _install_freeze_log():
+    """使用者 12/15：連線中「莫名卡住然後斷線」→ 遊戲卡超過 6 秒就把每條執行緒正在跑哪一行寫進 freeze_log.txt
+    （遊戲資料夾裡），傳給我們就知道卡在哪。faulthandler 的計時器不用 Python 也能跑，卡死也寫得出來。"""
+    import faulthandler
+    import time as _t
+    try:
+        f = open(Path(__file__).resolve().parent.parent / "freeze_log.txt", "a", encoding="utf-8")
+    except OSError:
+        return
+    f.write(f"\n===== 開遊戲 {_t.strftime('%Y-%m-%d %H:%M:%S')} =====\n")
+    f.flush()
+    faulthandler.enable(file=f)          # 整個當掉（不是 Python 的錯）也記下來
+
+    def arm(task):
+        faulthandler.cancel_dump_traceback_later()
+        g = globals().get("game")
+        if g is not None and g.state == "play":         # 只看玩的時候（開遊戲、換樓層蓋場景本來就要等）
+            faulthandler.dump_traceback_later(6.0, file=f)
+        return task.cont
+    app.taskMgr.add(arm, "freeze_log", sort=-200)
+
+
+_install_freeze_log()
 refresh_shader_nodes()     # Mac：啟動時就套上的舊 shader 換成翻譯過的版本
 # 開遊戲的頭幾秒（選單、場景還在蓋）先蓋一張全黑，不要露出白底和還沒上色的東西（使用者 12/9）
 boot_cover = Entity(parent=camera.ui, model="quad", scale=(4, 2), z=-0.99, color=color.black)

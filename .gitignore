@@ -220,3 +220,6 @@ __marimo__/
 .streamlit/secrets.toml
 __pycache__/
 game/_sfx/
+
+# 卡住時遊戲自動寫的紀錄
+freeze_log.txt
