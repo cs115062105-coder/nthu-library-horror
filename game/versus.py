@@ -89,6 +89,8 @@ LOCK_TIME = 20
 LOCK_FAST = 3.4 / 3.2   # 使用者（12/3）：糾察隊長在自己封鎖的樓層跑步 3.4（不跟腎上腺素、暴衝疊加）
 TRAP_TIME = 75.0
 TRAP_MAX_CHARGE, TRAP_RECHARGE, TRAP_MAX_ON = 2, 18.0, 3   # 存幾顆、幾秒回一顆、場上最多幾顆
+# 多人平衡（使用者 12/15：少人的一方要加強）：對面每多一個人，抓錯上限 +1；技能冷卻乘這個
+UNDERDOG_CD = {0: 1.0, 1: 0.75, 2: 0.6}
 TRAP_RADIUS, TRAP_HIDE = 3.5, 2.0                          # 感應半徑、放下後幾秒隱形（也是幾秒後才開始感應）
 TRAP_OUTLINE, TRAP_SLOW, TRAP_SLOW_TIME = 3.0, 0.75, 2.5   # 室友輪廓亮幾秒、減速成幾倍、減速幾秒
 SPEEDREAD = 12.0
@@ -276,7 +278,8 @@ class Versus:
         self.over = False
         self.winner = None
         self.round = ROUND[mode]
-        self.warn_limit = HIDE_WARN_LIMIT if mode == "hide" else WARN_LIMIT
+        self.base_warn = HIDE_WARN_LIMIT if mode == "hide" else WARN_LIMIT
+        self.warn_limit = self.base_warn          # 我自己的抓錯上限（開局時照人數補，見 go）
         self.time_left = self.round
         self.warnings = 0           # 我抓錯／盤查錯幾次
         self.alerts = []            # [還要等幾秒, 通報文字]
@@ -455,6 +458,20 @@ class Versus:
         """這個玩家身體的亂數種子（每台算出來一樣：他的分身也用這個，才會一模一樣）。"""
         return random.Random(self.seed + 7 + 101 * pid)
 
+    def underdog(self, role):
+        """這一邊比對面少幾個人（1 對 3 的那一個人 → 2）；只有躲貓貓多人有。"""
+        if self.mode != "hide":
+            return 0
+        a, b = MODES[self.mode]
+        return max(0, self.team(b if role == a else a) - self.team(role))
+
+    def limit(self, role):
+        """這一邊每個人可以抓錯幾次（少人的那邊多給）。"""
+        return self.base_warn + self.underdog(role)
+
+    def cd_mult(self):
+        return UNDERDOG_CD.get(self.underdog(self.role), 0.6)
+
     def foes(self, alive=False):
         return [p for p in self.peers.values() if p.role != self.role and not p.left and not (alive and p.out)]
 
@@ -622,7 +639,7 @@ class Versus:
 
     def update_traps(self, dt):
         if self.char == "stalker" and self.charges < TRAP_MAX_CHARGE:
-            self.charge_t += dt
+            self.charge_t += dt / self.cd_mult()      # 少人那邊感應器也回得快
             if self.charge_t >= TRAP_RECHARGE:
                 self.charge_t = 0.0
                 self.charges += 1
@@ -1046,6 +1063,7 @@ class Versus:
 
     def go(self):
         self.started = True
+        self.warn_limit = self.limit(self.role)
         msg = {"roommate": f"你在 {self.floor}。先找張椅子坐下，裝成在讀書的樣子。",
                "catcher": "閉眼 10 秒，室友正在躲……" if self.mode == "hide" else "室友在 2F–6F 某一層。裝成普通同學，去認出他！",
                "librarian": "開館了。注意哪個同學怪怪的；監控室就在你旁邊。"}[self.role]
@@ -1059,6 +1077,9 @@ class Versus:
             nr, nc = self.team("roommate"), self.team("catcher")
             msg += (f"\n{nc} 鬼對 {nr} 室友：考古題全隊共用 {self.need} 份，任何一個室友溜出去就贏；"
                     f"{'抓光所有室友' if nr > 1 else '抓到室友'}鬼才贏。被抓的人改當觀戰。")
+            k = self.underdog(self.role)
+            if k:
+                msg += f"\n你們人比較少：每人可以抓錯 {self.warn_limit} 次，技能冷卻只要 {int(self.cd_mult() * 100)}%。"
         self.g.show_hint("開始！" + msg, 5, level="info")
 
     # ---------- 換樓層 ----------
@@ -1291,7 +1312,7 @@ class Versus:
             self.finish("catcher", "室友全部被抓到了！偷卷聯盟解散。" if many else "抓到了！就是他，在偷卷！")
         elif nc == 0:
             many = self.team("catcher") > 1
-            self.finish("roommate", f"抓人的{'全部' if many else ''}抓錯 {self.warn_limit} 次，被請出圖書館了。室友贏！")
+            self.finish("roommate", f"抓人的{'全部' if many else ''}抓錯 {self.limit('catcher')} 次，被請出圖書館了。室友贏！")
 
     def become_spectator(self, why):
         """被抓了／出局了：不能再碰任何東西，別人看不到你，可以自由走動（也能走樓梯）看隊友。"""
@@ -1769,7 +1790,7 @@ class Versus:
                 return
             self.frame = True
             g.show_hint("栽贓準備好了！下一次拿到考古題，抓人的會收到一真一假兩個樓層。", 2.5, level="good")
-        self.skill_cd = cd
+        self.skill_cd = cd * self.cd_mult()
         self.n_skill += 1
 
     def update_skill(self, dt):
@@ -2162,7 +2183,7 @@ class Versus:
         minutes = 18 * 60 + int(used / self.round * 240)
         left = max(0, int(self.time_left))
         if self.role == "roommate":
-            miss = f"抓人的抓錯 {self.foe_warns()}/{self.warn_limit * max(1, len(self.foes()))}"
+            miss = f"抓人的抓錯 {self.foe_warns()}/{self.limit(self.other_role()) * max(1, len(self.foes()))}"
         else:
             miss = f"{'抓錯' if self.role == 'catcher' else '盤查錯'} {self.warnings}/{self.warn_limit}"
         g.clock_text.text = (f"{minutes // 60:02d}:{minutes % 60:02d}　{'多人' if len(self.roster) > 2 else '雙人'} {self.floor}　你是{ROLE_NAME[self.role]}　"
@@ -2215,7 +2236,7 @@ class Versus:
             note = f"去 {self.exit_floor()} 出口溜出去！" if n >= self.need else "驚嘆號那格書櫃按 E"
             nf = max(1, len(self.foes()))
             rows = [("考古題", n, self.need, "circle", note),
-                    ("對手抓錯", self.foe_warns(), self.warn_limit * nf, "cross", f"{nf} 個鬼" if nf > 1 else "")]
+                    ("對手抓錯", self.foe_warns(), self.limit(self.other_role()) * nf, "cross", f"{nf} 個鬼" if nf > 1 else "")]
             if nr > 1:
                 rows.append(("還在場上", self.standing("roommate"), nr, "circle", "全被抓光就輸"))
             look = (f"你穿：{wear(self.outfit)}" if self.disguise <= 0 else "變裝中：抓人的認不出你") + "　E 坐下假裝讀書"
@@ -2256,7 +2277,7 @@ class Versus:
             else:
                 busy = self.skill_cd > 0
                 label = skill + ("（備好）" if self.elim or self.frame else "")
-                slots.append((icon, label, self.skill_cd / cd if busy and cd else 0,
+                slots.append((icon, label, self.skill_cd / (cd * self.cd_mult()) if busy and cd else 0,
                               str(int(self.skill_cd) + 1) if busy else "", not busy and self.started))
         else:
             slots.append((None, "", 0, "", False))
@@ -2311,19 +2332,20 @@ class Versus:
         elif t == "warn":
             pr.warn = m["n"]
             f = m.get("f")
-            if pr.warn >= self.warn_limit and self.mode == "hide":
+            cap = self.limit(pr.role)
+            if pr.warn >= cap and self.mode == "hide":
                 pr.out = True
             if mate:
-                g.show_hint(f"隊友在 {f} 抓錯人了（{pr.warn}/{self.warn_limit}）" +
+                g.show_hint(f"隊友在 {f} 抓錯人了（{pr.warn}/{cap}）" +
                             ("，他出局了！" if pr.out else ""), 2.5, level="report")
             elif self.role == "roommate":
-                g.show_hint(f"抓人的在 {f} 抓錯人了！（{pr.warn}/{self.warn_limit}）" +
+                g.show_hint(f"抓人的在 {f} 抓錯人了！（{pr.warn}/{cap}）" +
                             ("他出局了！" if pr.out else ""), 2.5, level="report")
             elif self.role == "librarian":
-                g.show_hint(f"{f} 有同學被騷擾！（抓人的抓錯 {pr.warn}/{self.warn_limit}）", 3, level="report")
+                g.show_hint(f"{f} 有同學被騷擾！（抓人的抓錯 {pr.warn}/{cap}）", 3, level="report")
                 self.ping(f, Vec3(m.get("x", 0), 0, m.get("z", 0)))
             else:
-                g.show_hint(f"館員盤查錯人了。（{pr.warn}/{self.warn_limit}）", 2.5, level="report")
+                g.show_hint(f"館員盤查錯人了。（{pr.warn}/{cap}）", 2.5, level="report")
             if pr.out:
                 self.after_out()
         elif t == "caught":          # 某個室友被抓了（多人：被抓的改當觀戰）
@@ -2595,7 +2617,7 @@ class Versus:
                 if st.get("out"):
                     rows.append("被抓到了")
             if role in ("catcher", "librarian"):
-                rows.append(f"抓錯 {st['wrong']}/{self.warn_limit}")
+                rows.append(f"抓錯 {st['wrong']}/{self.limit(role)}")
                 if many and st.get("caught"):
                     rows.append(f"抓到 {st['caught']} 個")
             if many:
