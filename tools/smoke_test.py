@@ -240,8 +240,8 @@ def child_multi(idx):
     assert len(v.peers) == 3, f"應該看到 3 個其他玩家（{len(v.peers)}）"
     assert all(p.avatar is not None for p in v.peers.values()), "有玩家沒有身體"
     assert v.role == ("catcher" if idx == 0 else "roommate"), f"{idx} 號角色不對：{v.role}"
-    if v.role == "catcher":      # 1 對 3：少人的鬼抓錯上限 +2、技能冷卻 60%
-        assert v.warn_limit == versus.HIDE_WARN_LIMIT + 2 and v.cd_mult() == 0.6, f"少人補強不對 {v.warn_limit} {v.cd_mult()}"
+    if v.role == "catcher":      # 1 對 3：少人的鬼抓錯上限 +1、技能冷卻 75%
+        assert v.warn_limit == versus.HIDE_WARN_LIMIT + 1 and v.cd_mult() == 0.75, f"少人補強不對 {v.warn_limit} {v.cd_mult()}"
     else:
         assert v.warn_limit == versus.HIDE_WARN_LIMIT and v.cd_mult() == 1.0, f"多人那邊不該補強 {v.warn_limit}"
     _steps(app, 60)

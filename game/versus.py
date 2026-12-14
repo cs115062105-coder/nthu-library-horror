@@ -89,8 +89,8 @@ LOCK_TIME = 20
 LOCK_FAST = 3.4 / 3.2   # 使用者（12/3）：糾察隊長在自己封鎖的樓層跑步 3.4（不跟腎上腺素、暴衝疊加）
 TRAP_TIME = 75.0
 TRAP_MAX_CHARGE, TRAP_RECHARGE, TRAP_MAX_ON = 2, 18.0, 3   # 存幾顆、幾秒回一顆、場上最多幾顆
-# 多人平衡（使用者 12/15：少人的一方要加強）：對面每多一個人，抓錯上限 +1；技能冷卻乘這個
-UNDERDOG_CD = {0: 1.0, 1: 0.75, 2: 0.6}
+# 多人平衡（使用者 12/15：少人的一方要加強；同晚：太強了 → 減半）：少 2 人以上抓錯上限 +1；技能冷卻乘這個
+UNDERDOG_CD = {0: 1.0, 1: 0.85, 2: 0.75}
 TRAP_RADIUS, TRAP_HIDE = 3.5, 2.0                          # 感應半徑、放下後幾秒隱形（也是幾秒後才開始感應）
 TRAP_OUTLINE, TRAP_SLOW, TRAP_SLOW_TIME = 3.0, 0.75, 2.5   # 室友輪廓亮幾秒、減速成幾倍、減速幾秒
 SPEEDREAD = 12.0
@@ -466,11 +466,11 @@ class Versus:
         return max(0, self.team(b if role == a else a) - self.team(role))
 
     def limit(self, role):
-        """這一邊每個人可以抓錯幾次（少人的那邊多給）。"""
-        return self.base_warn + self.underdog(role)
+        """這一邊每個人可以抓錯幾次（1 對 3 那一個人多 1 次）。"""
+        return self.base_warn + max(0, self.underdog(role) - 1)
 
     def cd_mult(self):
-        return UNDERDOG_CD.get(self.underdog(self.role), 0.6)
+        return UNDERDOG_CD.get(self.underdog(self.role), 0.75)
 
     def foes(self, alive=False):
         return [p for p in self.peers.values() if p.role != self.role and not p.left and not (alive and p.out)]
