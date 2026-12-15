@@ -165,6 +165,46 @@ def child_duo(side):
     g.dialog.talk([("旁白", "答題中被抓")], quiz=("1+1=?", ["1", "2", "3", "4"], 1))   # 12/8：答題時回合結束，答題卡卡到下一場
     g.dialog.ask()
     _steps(app, 3)
+    old_char = v.char                            # 12/16 角色平衡：騙子假樓層、影分身走路、工讀生兩層、糾察解封保護
+    if v.role == "roommate":
+        v.char = "faker"
+        f, _p, lied = v.report_spot(5.0)
+        assert lied and f != v.floor and f in versus.FLOORS, f"騙子學弟被探查應該報假樓層（{f}）"
+        assert not v.report_spot(5.0)[2], "騙子學弟說謊冷卻中應該報真的"
+        v.lie_cd = 0
+        v.char = "dresser"
+        o = v.nearest_outfit()
+        assert o != tuple(v.cur_outfit) and len(o) == 3, f"變裝達人換到的衣服不對 {o}"
+        v.char = "twin"
+        p0 = Vec3(g.player.position)
+        v.spawn_clones(v.floor, p0.x, p0.z, v.clone_dirs(), list(v.cur_outfit), owner=-7)
+        assert len(v.clones) == 2, "影分身沒有兩個"
+        _steps(app, 60)
+        moved = [(c["n"].root.position - p0).length() for c in v.clones if c["owner"] == -7]
+        assert moved and all(k > 0.3 for k in moved), f"分身沒有走：{moved}"
+        v.clear_clones(-7)
+        from npc import to_cell as to_cell_fn
+        g.player.position = p0
+        v.swap_with_lookalike(p0)                    # 跟穿一樣的路人換位置（找不到就閃 1 公尺），都不能卡進牆
+        assert to_cell_fn(g.player.position) in v.world_of(v.floor).walkable, "影分身換位置換到牆裡"
+        g.player.position = p0
+        v.char = "worker"
+        v.lift = {"t": 99.0, "dir": None, "n": 0, "full": 99.0, "locked": False}
+        for _ in range(4):
+            v.input("w" if v.floor not in ("5F", "6F") else "s")
+        i = versus.FLOORS.index(v.floor) + v.lift["n"]
+        assert abs(v.lift["n"]) == versus.LIFT_MAX and 0 <= i < 6, f"運書電梯層數不對 {v.lift}"
+        assert v.lift["t"] == 102.0, f"跳兩層要多等 3 秒 {v.lift}"
+        v.lift = None
+    else:
+        v.char, keep = "guard", (v.time_left, v.skill_cd)
+        v.time_left, v.skill_cd = v.round - versus.HEADSTART - 1, 0
+        v.relock[v.floor] = 5.0
+        v.use_skill()
+        assert v.my_lock is None and v.skill_cd == 0, "糾察隊長剛解封的樓層不該能再鎖"
+        v.relock.clear()
+        v.time_left, v.skill_cd = keep
+    v.char = old_char
     if v.role == "roommate":
         v.done = set(range(versus.NEED))        # 假裝考古題都拿齊了：出口那層要出現「從出口溜出去」
         for _ in range(30):
