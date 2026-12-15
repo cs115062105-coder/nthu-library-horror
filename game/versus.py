@@ -83,6 +83,17 @@ CHARS = {
                  "worker": ("工讀生", "運書電梯", "按 Q 後站著不動 5 秒（跳兩層 8 秒），用 W／S 選往上或往下（最多兩層），時間到就到那層差不多同一個位置"
                             "（樓梯被封鎖時 10 秒／12 秒）。", 60)},
 }
+# 使用者 12/16（新手引導）：選角大廳每個角色一句話定位，不用看細節也能選
+TAGS = {"senior": "全圖探查・找人核心", "athlete": "聽聲辨位・直線硬追", "guard": "封鎖樓層・關門抓人",
+        "stalker": "佈置陷阱・守住動線", "dresser": "消除標記・混入人群", "faker": "假情報・騙過探查",
+        "nerd": "極速偷卷・答錯不通報", "shy": "瞬間隱身・新手友善", "twin": "換位分身・甩掉追兵",
+        "worker": "跨樓層移動・甩開守門"}
+STEPS = {"roommate": ("走路裝路人，別亂跑（跑步有腳步聲）",
+                      "找「！」書櫃翻考古題，答對才拿得到",
+                      "拿齊考古題，衝去出口溜出去"),
+         "catcher": ("聽腳步、看通報，找出室友在哪層",
+                     "找動作怪怪的人，靠近按 E 抓",
+                     "小心！抓錯 2 次就輸")}
 DISGUISE = 30.0         # 使用者 12/16：15 秒太短 → 30 秒（冷卻 45）
 DRESS_EXTRA = 5         # 躲貓貓：每層另外幾個路人穿成套的外套帽子書包（變裝達人照最近的那個換）
 DRESS_FAST, DRESS_RUN = 1.3, 2.0   # 使用者 12/16：變裝缺逃跑能力 → 換裝時小地圖標記清掉 + 2 秒 ×1.3
@@ -355,6 +366,10 @@ class Versus:
         self.cover_text = Text(parent=camera.ui, z=-1.6, origin=(0, 0), scale=1.6, color=color.rgb32(235, 228, 210),
                                enabled=False)
         self.book_screen = Entity(parent=camera.ui, model="quad", scale=(2.2, 1.2), z=-1.2, enabled=False)
+        self.brief = Entity(parent=camera.ui, model="quad", z=-1.7, enabled=False)   # 開局任務卡（新手引導）
+        self.brief_t = 0.0
+        self.run_tip = False      # 室友第一次跑步提示過了沒
+        self.beam = None          # 出口光柱（只有室友看得到）
         self.cctv_tint = Entity(parent=camera.ui, model="quad", scale=(4, 2), z=-1.1,
                                 color=color.rgba32(20, 60, 30, 90), enabled=False)
         self.cctv_text = Text(parent=camera.ui, z=-1.15, position=(-0.6, 0.44), scale=1.4,
@@ -1105,7 +1120,58 @@ class Versus:
             k = self.underdog(self.role)
             if k:
                 msg += f"\n你們人比較少：每人可以抓錯 {self.warn_limit} 次，技能冷卻只要 {int(self.cd_mult() * 100)}%。"
-        self.g.show_hint("開始！" + msg, 5, level="info")
+        if self.mode == "hide":
+            self.show_brief()            # 任務卡已經寫了這些，不用再跳一大段提示
+            self.g.show_hint("開始！", 2, level="info")
+        else:
+            self.g.show_hint("開始！" + msg, 5, level="info")
+
+    def show_brief(self):
+        """開局任務卡（使用者 12/16 新手引導）：鬼在閉眼的 10 秒看；室友開局坐著（最安全）時看，
+        一直留著，按任意鍵或站起來才關（沒位子坐就 10 秒自動關）。"""
+        from pickroom import SIDE_COL, card_image
+        from ursina import Texture
+        multi = len(self.roster) > 2
+        if self.role == "catcher":
+            title = "你是抓人的（鬼）"
+            lines = ["目標：在人群裡認出真人室友，靠近按 E 抓住他。",
+                     f"小心！抓錯 {self.warn_limit} 次就輸，抓錯後 5 秒不能再抓。",
+                     "線索：跑步聲、右上角的通報、道具 1「問館員」（開局 50 秒後能用）。"]
+            if multi:
+                lines.append("室友有好幾個：全部抓到才贏，任何一個溜出去你就輸。")
+        else:
+            title = "你是偷卷室友"
+            lines = [f"目標：找「！」書櫃翻考古題（答對才拿到），拿齊 {self.need} 份，從出口溜出去。",
+                     "混在穿一樣的路人裡：用走的，跑步會有腳步聲。",
+                     "道具 1「同學罩我」：看到鬼在哪，還能無聲衝刺。"]
+            if multi:
+                lines.append("考古題全隊共用，一個人溜出去全隊贏；被抓就改當觀戰。")
+        sub = "躲貓貓"
+        if self.char:
+            name, skill, _, _ = CHARS[self.role][self.char]
+            sub = f"{name}｜Q {skill}"
+            lines.append(f"你的技能：{TAGS.get(self.char, skill)}。")
+        names = [CHARS[p.role][p.char][0] for p in self.foes() if p.char in CHARS.get(p.role, {})]
+        if names:
+            lines.append(f"對手是{'、'.join(names)}！")
+        if self.underdog(self.role):
+            lines.append(f"你們人比較少：每人可以抓錯 {self.warn_limit} 次，技能冷卻只要 {int(self.cd_mult() * 100)}%。")
+        seated = self.role == "roommate" and self.seat is not None
+        img = card_image(self.g.font_path, title, sub, lines,
+                         "按任意鍵或站起來就關掉" if seated else "按任意鍵關掉（10 秒後自動關）",
+                         accent=SIDE_COL.get(self.role, (200, 120, 50)))
+        w = 1.0 if self.role == "catcher" else 0.9
+        h = w * img.size[1] / img.size[0]
+        self.brief.texture = Texture(img, filtering="bilinear")
+        self.brief.scale = (w, h)
+        self.brief.y = -0.1
+        self.brief.enabled = True
+        self.brief_seated = seated
+        self.brief_t = 0.0 if seated else HEADSTART
+
+    def close_brief(self):
+        self.brief.enabled = False
+        self.brief_t = 0.0
 
     # ---------- 換樓層 ----------
     def set_view(self, f):
@@ -1338,9 +1404,12 @@ class Versus:
             self.out = True
             self.after_out()
             if not self.over:
-                self.become_spectator(f"抓錯 {self.warn_limit} 次，被請出圖書館了。你出局了，接下來看隊友的。")
+                self.become_spectator(f"抓錯 {self.warn_limit} 次，被請出圖書館了。你出局了，改當觀戰：可以自由走動、走樓梯，"
+                                      "隊友抓光室友你們就贏。")
             return
-        g.show_hint(f"抓錯人了！同學拉著你理論了 5 秒……（抓錯 {self.warnings}/{self.warn_limit}）", 3, level="danger")
+        left = self.warn_limit - self.warnings
+        g.show_hint(f"抓錯人了！同學拉著你理論了 5 秒……（抓錯 {self.warnings}/{self.warn_limit}）" +
+                    (f"\n小心！再抓錯 {left} 次你就輸了！" if left == 1 else ""), 4 if left == 1 else 3, level="danger")
 
     def after_out(self):
         """有人被抓／出局之後：看哪一邊全滅了就結束。"""
@@ -1685,6 +1754,15 @@ class Versus:
             if todo:
                 spot = todo[0]["pos"]
         g.bang.enabled = spot is not None and self.cctv is None
+        exit_on = spot is not None and len(self.done) >= self.need and self.cctv is None
+        if exit_on and self.beam is None:      # 出口光柱（使用者 12/16 新手引導）：大老遠就看得到出口在哪
+            self.beam = Entity(model="cube", scale=(0.7, 14, 0.7), color=color.rgba32(90, 255, 140, 70),
+                               unlit=True, double_sided=True)
+            self.beam.setLightOff()
+        if self.beam is not None:
+            self.beam.enabled = exit_on
+            if exit_on:
+                self.beam.position = Vec3(spot.x, 7, spot.z)
         if spot is not None:
             g.bang.position = spot + Vec3(0, 2.3 + 0.12 * math.sin(time.time() * 3), 0)
             to = spot - g.player.position
@@ -1980,6 +2058,8 @@ class Versus:
 
     def input(self, key):
         """雙人模式自己處理的按鍵；回傳 True 表示吃掉了。"""
+        if self.brief.enabled and not key.endswith(" up"):     # 開局任務卡：按什麼都先關掉（按鍵照常有作用）
+            self.close_brief()
         if key in ("tab", "tab up") and self.hud.on:      # 按住 Tab 看事件紀錄
             self.hud.show_log(key == "tab")
             return True
@@ -2135,6 +2215,13 @@ class Versus:
             pick = FLOORS[FLOORS.index(self.floor) + n] if n else "還沒選"
             self.task_text.text = f"搭運書電梯……W 往上／S 往下，最多 {LIFT_MAX} 層（現在：{pick}）　E 取消"
         self.cover.enabled = self.cover_text.enabled = covered
+        self.cover_text.y = 0.33 if self.brief.enabled else 0       # 任務卡在下面，倒數字移上去
+        if self.brief_t > 0:
+            self.brief_t -= time.dt
+            if self.brief_t <= 0:
+                self.close_brief()
+        elif self.brief.enabled and getattr(self, "brief_seated", False) and self.seat is None:
+            self.close_brief()                  # 室友站起來了
         if blind:
             self.cover_text.text = f"閉上眼睛數到 10……　{int(self.time_left - (self.round - HEADSTART)) + 1}\n室友正在找地方躲"
         elif self.changing > 0:
@@ -2153,6 +2240,9 @@ class Versus:
         g.sneaking = bool(held_keys["control"] or held_keys["left control"])
         g.moving = any(held_keys[k] for k in "wasd") and not sitting and not frozen
         g.running = g.moving and bool(held_keys["shift"]) and not g.sneaking
+        if g.running and self.role == "roommate" and self.mode == "hide" and not self.run_tip and not self.out:
+            self.run_tip = True        # 新手引導：第一次跑步提醒一次
+            g.show_hint("提示：跑步會有腳步聲，而且比路人快很多，鬼一看就知道是你！", 3, level="info")
         speed = 3.2 if g.running else 0.9 if g.sneaking else 1.25     # 走路速度跟路人差不多（1.0–1.45），Shift 是快走
         fast = max(1.7 if self.boost > 0 else 1.0, 1.6 if self.dash > 0 else 1.0,
                    ATHLETE_FAST if self.char == "athlete" else 1.0,
@@ -2449,6 +2539,22 @@ class Versus:
                 status = (f"{text} {val:.1f} 秒", level, val / full)
                 break
         self.hud.update(time.dt, panel, slots, self.floor, marks, status)
+        self.update_team()
+
+    def update_team(self):
+        """多人：左上資訊下面列出隊友（角色、在哪層、存活／觀戰）。使用者 12/16 新手引導。"""
+        t = getattr(self.hud, "team_t", None)
+        if t is None:
+            t = self.hud.team_t = Text(parent=self.hud.left, position=(0.035, 0.275), scale=0.85,
+                                       color=color.rgb32(200, 230, 205))
+        lines = []
+        for pr in sorted(self.mates(), key=lambda p: p.n):
+            who = CHARS.get(pr.role, {}).get(pr.char, ("?",))[0] if pr.char else "?"
+            f = (pr.s or {}).get("f", "?")
+            lines.append(f"隊友{pr.n}（{who}）{f}｜{'觀戰中' if pr.out else '存活'}")
+        txt = "\n".join(lines)
+        if t.text != txt:
+            t.text = txt
 
     # ---------- 收訊息 ----------
     def handle(self, m):
@@ -2507,7 +2613,8 @@ class Versus:
             who = m.get("who")
             if who == self.me:
                 g.play("punch")
-                self.become_spectator("你被抓到了！出局了，改當觀戰：可以自由走動（別人看不到你），看隊友能不能溜出去。")
+                self.become_spectator("你被抓到了！改當觀戰：可以自由走動、走樓梯（別人看不到你）。"
+                                      "隊友任何一個溜出去，全隊就贏！")
             elif who in self.peers:
                 self.peers[who].out = True
                 if self.peers[who].avatar is not None:
@@ -2720,6 +2827,7 @@ class Versus:
             self.net.send({"t": "end", "w": winner, "why": why})
         self.cover.enabled = self.cover_text.enabled = False
         self.book_screen.enabled = False
+        self.close_brief()
         self.doing = None
         g.dialog.reset()
         self.task_bg.enabled = self.task_bar.enabled = self.task_text.enabled = False
@@ -2930,8 +3038,11 @@ class Versus:
             doomed += fastops._descendants(e) + [e]
         fastops.bulk_destroy(doomed)
         self.roots, self.puddles, self.books = {}, {}, []
+        if self.beam is not None:
+            fastops.bulk_destroy([self.beam])
+            self.beam = None
         g.bang.enabled = False
-        for e in (self.cover, self.cover_text, self.book_screen, self.cctv_tint, self.cctv_text,
+        for e in (self.cover, self.cover_text, self.brief, self.book_screen, self.cctv_tint, self.cctv_text,
                   self.task_bg, self.task_bar, self.task_text, self.skill_text, self.skill_bg):
             e.enabled = False
         for bg, t in self.slots:

@@ -145,6 +145,19 @@ def child_duo(side):
     _wait(app, lambda: d.picking, 90, "進選角大廳")
     r = d.room
     _steps(app, 20)
+    shots = os.environ.get("TJ_SHOT_DIR")
+    r.show_tut(0)                                 # 12/16 小教學：空白鍵翻 3 頁就關
+    _steps(app, 3)
+    if shots:
+        app.win.saveScreenshot(os.path.join(shots, f"tut_{side}.png"))
+    for _ in range(3):
+        r.input("space")
+    assert r.tut_page is None and not r.tut.enabled, "小教學翻完沒關掉"
+    if shots:                                     # 門邊的「怎麼玩」看板
+        g.player.position = BASE + r.howto["pos"] + Vec3(-1.2, 0, -2.2)
+        g.player.rotation_y = 25
+        _steps(app, 5)
+        app.win.saveScreenshot(os.path.join(shots, f"board_{side}.png"))
     st = r.stands[0]                              # 走到第一個角色前面，E 看卡、E 選他，站到門口
     g.player.position = BASE + st["pos"] + Vec3(-1.4 if st["pos"].x > 0 else 1.4, 0, 0)
     g.player.rotation_y = 90 if st["pos"].x > 0 else -90
@@ -156,7 +169,11 @@ def child_duo(side):
     g.player.position = BASE + r.mat_pos
     _wait(app, lambda: g.versus and g.versus.started, 600, "雙人開局")
     v = g.versus
-    _steps(app, 60)
+    assert v.brief.enabled, "開局任務卡沒出來"                 # 12/16 新手引導
+    _steps(app, 5)
+    if shots:
+        app.win.saveScreenshot(os.path.join(shots, f"brief_{side}.png"))
+    _steps(app, 55)
     m.handle_input("v")                          # 雙人也能開第三人稱（身體要跟對方螢幕上的自己一樣）
     _steps(app, 20)
     assert g.view3p.body is not None, "雙人第三人稱沒有身體"
@@ -294,8 +311,11 @@ def child_multi(idx):
             fl.append(v.start_floor())
         v.me = me0
         assert len(set(fl)) == len(fl), f"室友出生在同一層 {fl}"
+    assert v.brief.enabled, "開局任務卡沒出來"                 # 12/16 新手引導
     _steps(app, 60)
     _wait(app, lambda: all(p.s for p in v.peers.values()), 120, "收到每個人的位置")
+    if v.role == "roommate":
+        assert g.hud.team_t.text.count("隊友") == 2, f"隊友狀態列不對：{g.hud.team_t.text!r}"
     if v.role == "catcher":
         v.grab(None, 1)                           # 抓到 1 號室友
         assert v.peers[1].out and not v.over, "抓到一個室友就結束了（應該還有 2 個）"
