@@ -446,7 +446,8 @@ class Hud:
         self.look_t.text = panel.get("look", "")
         extra = 0.048 * max(0, len(panel["rows"]) - 2)
         self.look_t.y = 0.322 - extra
-        self.panel.scale_y = (0.2 if self.look_t.text else 0.175) + extra
+        more = 0.03 * self.look_t.text.count("\n")          # 穿著那行換成兩行（12/16：以前會擠出面板）
+        self.panel.scale_y = (0.2 if self.look_t.text else 0.175) + extra + more
         self.panel.scale_x = max(0.5, text_w(self.look_t.text, 0.8) + 0.04,
                                  *(n.x + text_w(n.text, 0.85) + 0.02 for _, _, n in self.row if n.enabled))
         # 訊息倒數

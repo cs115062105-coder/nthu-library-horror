@@ -341,6 +341,9 @@ def _font_img(font_path, size):
 
 def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w=900, h=380, cd=""):
     """角色卡（跟主選單同一個樣式）：圓角深色底、黃色名字、技能標籤、說明、最下面一行操作提示。"""
+    fb = _font_img(font_path, 30)
+    n = sum(len(wrap_px(line, fb, w - 88)) for line in body_lines)
+    h = max(h, 126 + 42 * n + 60)          # 字多就長高，不要壓到最下面那行提示
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([0, 0, w - 1, h - 1], 26, fill=(14, 16, 24, 225), outline=accent + (255,), width=3)
@@ -356,7 +359,7 @@ def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w
     y = 126
     fb = _font_img(font_path, 30)
     for line in body_lines:
-        for chunk in wrap(line, 27):
+        for chunk in wrap_px(line, fb, w - 88):
             d.text((44, y), chunk, font=fb, fill=(235, 235, 240))
             y += 42
     d.text((w - 40, h - 30), foot, font=_font_img(font_path, 25), fill=(165, 170, 185), anchor="rd")
@@ -365,6 +368,28 @@ def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w
 
 def wrap(s, n):
     return [s[i:i + n] for i in range(0, len(s), n)] or [""]
+
+
+NO_START = "，。、；：！？）」』…%"
+
+
+def wrap_px(s, font, width):
+    """照實際字寬換行（英數字比較窄），標點不放在行首、英數字串不拆開。"""
+    d = ImageDraw.Draw(Image.new("L", (1, 1)))
+    out, cur = [], ""
+    i = 0
+    while i < len(s):
+        j = i + 1
+        while j < len(s) and s[i].isascii() and s[i].isalnum() and s[j].isascii() and (s[j].isalnum() or s[j] in ":.–-"):
+            j += 1                                    # 22:00、1F–6F 這種不拆
+        tok = s[i:j]
+        if cur and d.textlength(cur + tok, font=font) > width and tok[0] not in NO_START:
+            out.append(cur)
+            cur = tok.lstrip()
+        else:
+            cur += tok
+        i = j
+    return out + [cur] if cur or not out else out
 
 
 def plate_image(font_path, name, skill, accent):
@@ -435,6 +460,90 @@ def poster_image(font_path, title, rows, accent, w=520, h=680):
     t = "走過來按 E 看技能"
     d.text(((w - d.textlength(t, font=f)) / 2, h - 50), t, font=f, fill=(120, 120, 126))
     return img
+
+
+def steps_image(font_path, rows, w=600, h=780):
+    """門右邊的「怎麼玩」看板：兩邊陣營各三步（使用者 12/16 新手引導）。rows = [(標題, 顏色, 三句)]。
+    跟角色卡同一套樣式：深色圓角底、黃色標題、陣營色小標。"""
+    img = Image.new("RGB", (w, h), (24, 26, 34))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([6, 6, w - 7, h - 7], 26, outline=(255, 206, 64), width=5)
+    f = _font_img(font_path, 64)
+    d.text((w / 2, 62), "怎麼玩？", font=f, fill=(255, 206, 64), anchor="mm")
+    y = 128
+    fb = _font_img(font_path, 33)
+    for title, col, steps in rows:
+        tw = d.textlength(title, font=_font_img(font_path, 36))
+        d.rounded_rectangle([30, y, 30 + tw + 36, y + 52], 26, fill=col)
+        d.text((48, y + 26), title, font=_font_img(font_path, 36), fill=(255, 255, 255), anchor="lm")
+        y += 70
+        for k, line in enumerate(steps):
+            for j, chunk in enumerate(wrap_px(line, fb, w - 120)):
+                d.text((36 if j == 0 else 80, y), (f"{k + 1}. " if j == 0 else "") + chunk, font=fb, fill=(236, 236, 240))
+                y += 44
+            y += 6
+        y += 26
+    d.text((w / 2, h - 36), "站在這裡按 E 看小教學", font=_font_img(font_path, 28), fill=(165, 170, 185), anchor="mm")
+    return img
+
+
+TUT_PAGES = [   # 使用者 12/16：第一次進選角大廳的小教學（躲貓貓）
+    ("躲貓貓在玩什麼？", (90, 90, 100), [
+        "偷卷室友混在路人裡偷考古題，抓人的（鬼）要在人群裡把他認出來。",
+        "整棟圖書館 1F–6F 都能跑，一局 5 分鐘，到 22:00 閉館。",
+        "每層都有好幾個路人跟室友穿得一模一樣，所以要看「動作」不是看衣服。",
+        "每個角色都有一個技能，按 Q 使用；道具按 1、2。"]),
+    ("偷卷室友怎麼贏", (60, 110, 190), [
+        "1. 用走的裝路人。跑步（Shift）有腳步聲，速度也比路人快，很顯眼。",
+        "2. 找頭上有「！」的書櫃，按 E 翻，答對題目才拿到考古題（答錯鬼會知道是哪層）。",
+        "3. 拿齊考古題，出口會冒出綠色光柱，走過去溜出去就贏。",
+        "撐到閉館都沒被抓算和局。多人時考古題全隊共用，一個人溜出去全隊贏。"]),
+    ("抓人的（鬼）怎麼贏", (200, 70, 50), [
+        "1. 開局先閉眼 10 秒，讓室友躲好。",
+        "2. 聽跑步聲、看右上角的通報、用道具「問館員」，找出室友在哪層。",
+        "3. 靠近動作怪怪的人按 E 抓。抓到室友就贏（多人要全部抓到）。",
+        "小心：抓錯 2 次就輸，抓錯後 5 秒不能再抓。"]),
+]
+
+
+def tutorial_image(font_path, page, w=1100, h=620):
+    """小教學一頁：跟角色卡同一套樣式（深色圓角底、陣營色外框、黃色標題、右上頁數標籤）。"""
+    title, col, lines = TUT_PAGES[page]
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([0, 0, w - 1, h - 1], 26, fill=(14, 16, 24, 235), outline=(*col, 255), width=4)
+    d.text((48, 30), title, font=_font_img(font_path, 58), fill=(255, 206, 64))
+    chip = f"{page + 1} / {len(TUT_PAGES)}"
+    fs = _font_img(font_path, 30)
+    tw = d.textlength(chip, font=fs)
+    d.rounded_rectangle([w - 48 - tw - 36, 40, w - 48, 90], 25, fill=(*col, 255))
+    d.text((w - 48 - 18, 65), chip, font=fs, fill=(255, 255, 255), anchor="rm")
+    y = 136
+    fb = _font_img(font_path, 33)
+    for line in lines:
+        for j, chunk in enumerate(wrap_px(line, fb, w - 136)):
+            d.text((48 if j == 0 else 88, y), chunk, font=fb, fill=(235, 235, 240))
+            y += 46
+        y += 16
+    foot = "空白鍵下一頁　Esc 跳過　（門邊的「怎麼玩」看板按 E 可以重看）" if page < len(TUT_PAGES) - 1 else \
+        "空白鍵或 Esc 關掉，去選角色吧！（門邊的「怎麼玩」看板按 E 可以重看）"
+    d.text((w - 40, h - 30), foot, font=_font_img(font_path, 25), fill=(165, 170, 185), anchor="rd")
+    return img
+
+
+def _tut_seen(mark=False):
+    """這台電腦看過小教學了沒（存在跟設定同一個檔案）。"""
+    import json
+    from pathlib import Path
+    path = Path.home() / ".tou_juan_settings.json"
+    try:
+        data = json.loads(path.read_text()) if path.exists() else {}
+        if mark:
+            data["tut_seen"] = True
+            path.write_text(json.dumps(data))
+        return bool(data.get("tut_seen"))
+    except Exception:
+        return mark
 
 
 def note_image(font_path, lines, ink, bg, w=560, h=340):
@@ -642,12 +751,14 @@ class PickRoom:
         self.prompt = Entity(parent=self.ui, model="quad", position=(0, -0.06), scale=(0.7 * 0.8, 0.084 * 0.8), enabled=False)
         self.note = Entity(parent=self.ui, model="quad", position=(0, 0.26), scale=(1.1 * 0.9, 0.084 * 0.9), enabled=False)
         self.note_t = 0.0
+        self.tut = Entity(parent=self.ui, model="quad", position=(0, 0.02), scale=(1.1, 0.62), z=-0.1, enabled=False)
+        self.tut_page = None
         self.cache = {}
         self.driver = Entity(update=self.update, enabled=False)
 
     # ---------- 蓋房間 ----------
     def build(self, role):
-        from versus import CHARS, MODES, ROLE_NAME
+        from versus import CHARS, MODES, ROLE_NAME, STEPS, TAGS
         root = Entity(position=BASE)
         self.root = root
         look = ROOM[role]
@@ -731,15 +842,13 @@ class PickRoom:
             box((x, 1.05, L - 0.21), (0.7, 0.05, 0.04), color.rgb32(200, 200, 205), solid=False)   # 推桿
             for dx in (-0.33, 0.33):
                 box((x + dx, 1.05, L - 0.195), (0.05, 0.08, 0.03), color.rgb32(170, 170, 176), solid=False)
-        # 門右邊：掛鐘（左邊是海報）
-        Entity(parent=root, model=_mesh(lambda s_: (
-            s_.tube(-0.02, 0.02, 0.24, 0.24, (40, 40, 44), seg=32, rot=(90, 0, 0)),
-            s_.tube(-0.03, 0.025, 0.215, 0.215, (246, 244, 238), seg=32, rot=(90, 0, 0)),
-            s_.box((0, 0.06, -0.03), (0.018, 0.13, 0.006), (30, 30, 34)),
-            s_.box((0.05, -0.04, -0.032), (0.016, 0.16, 0.006), (30, 30, 34), rot=(0, 0, -128)),
-            *[s_.box((0.18 * math.sin(k * math.pi / 6), 0.18 * math.cos(k * math.pi / 6), -0.028),
-                     (0.012, 0.035, 0.004), (60, 60, 64), rot=(0, 0, -k * 30)) for k in range(12)])),
-            position=(2.6, 2.0, L - 0.11), scale=1.3)
+        # 門右邊：「怎麼玩」看板（使用者 12/16 新手引導；原本是掛鐘），自己陣營寫在上面
+        mine_first = [role] + [r for r in ("roommate", "catcher") if r != role]
+        if self.duo.pick_mode == "hide":
+            rows = [(f"{ROLE_NAME[r]}{'（你）' if r == role else ''}", SIDE_COL[r], STEPS[r]) for r in mine_first]
+            Entity(parent=root, model="quad", position=(2.85, 1.95, L - 0.13), scale=(1.2, 1.56),   # 下緣在護牆板上面
+                   texture=tex(steps_image(self.font, rows)))
+        self.howto = dict(howto=True, pos=Vec3(2.85, 0, L - 0.6)) if self.duo.pick_mode == "hide" else None
         # 門的燈箱招牌：後面一圈陣營顏色的光
         box((0, 2.85, L - 0.105), (4.36, 0.96, 0.02), glow(SIDE_COL[role], 1.2), solid=False)
         Entity(parent=root, model="quad", position=(0, 2.85, L - 0.125), scale=(4.2, 0.8),
@@ -781,7 +890,7 @@ class PickRoom:
             if LOOK.get(key, {}).get("prop") == "rack":
                 rack(root, sx - math.copysign(0.05, sx), z + 0.85)
             plate = Entity(parent=root, model="quad", position=(sx, 2.14, z), scale=(0.64, 0.24), billboard=True,
-                           texture=tex(plate_image(self.font, name, skill, SIDE_COL[role])))
+                           texture=tex(plate_image(self.font, name, TAGS.get(key, skill), SIDE_COL[role])))
             self.stands.append(dict(role=role, key=key, pos=Vec3(sx, 0, z), person=p, ring=ring, plate=plate,
                                     ped=ped, t=z))
         light_scene([e for e in root.children if id(e) not in washes])     # 壁燈打在牆上的光不吃光影（才會亮）
@@ -943,6 +1052,9 @@ class PickRoom:
         g.player.speed = 3.5
         self.my_role_name = ROLE_NAME[duo.pick_role]
         self.last_bar = None
+        self.tut.enabled, self.tut_page = False, None
+        if duo.pick_mode == "hide" and not _tut_seen():     # 第一次玩：先跳小教學（不擋別人選角）
+            self.show_tut(0)
         self.refresh()
 
     def exit(self):
@@ -965,7 +1077,7 @@ class PickRoom:
     def nearest(self):
         me = self.game.player.position - BASE
         best, bd = None, NEAR
-        for s in self.stands + [self.poster]:
+        for s in self.stands + [self.poster] + ([self.howto] if getattr(self, "howto", None) else []):
             d = (Vec3(me.x, 0, me.z) - s["pos"]).length()
             if d < bd:
                 best, bd = s, d
@@ -992,7 +1104,11 @@ class PickRoom:
             st["plate"].enabled = st is not near
         if self.viewing and (near is not self.viewing):
             self.close_card()
-        if near and near.get("poster") and not self.viewing:
+        if self.tut_page is not None:
+            self.prompt.enabled = False
+        elif near and near.get("howto"):
+            self.show_prompt("E 看怎麼玩（小教學）")
+        elif near and near.get("poster") and not self.viewing:
             self.show_prompt("E 看對手有哪些角色")
         elif near and not self.viewing:
             mine = near["role"] == duo.pick_role
@@ -1047,10 +1163,12 @@ class PickRoom:
             foot = "已經選了這個角色。走到門口的地墊上就是準備好了。" if picked else "再按一次 E 選這個角色　　走開就關掉"
         else:
             foot = f"這是{ROLE_NAME[s['role']]}的角色，你不能選。知己知彼！"
-        img = card_image(self.font, name, f"技能：{skill}（Q）·{'充能制' if not cd else f'冷卻 {cd} 秒'}", [desc], foot,
-                         accent=SIDE_COL[s["role"]])
+        from versus import TAGS
+        img = card_image(self.font, name, f"技能：{skill}（Q）·{'充能制' if not cd else f'冷卻 {cd} 秒'}",
+                         [f"【{TAGS.get(s['key'], skill)}】", desc], foot, accent=SIDE_COL[s["role"]])
         self.card.texture = tex(img)
-        self.card.scale, self.card.y = (0.84, 0.355), -0.24
+        hh = 0.84 * img.size[1] / img.size[0]
+        self.card.scale, self.card.y = (0.84, hh), -0.42 + hh / 2      # 下緣固定，長的卡片往上長
         self.card.enabled = True
         self.viewing = s
         self.prompt.enabled = False
@@ -1085,6 +1203,18 @@ class PickRoom:
         self.viewing = s
         self.prompt.enabled = False
 
+    def show_tut(self, page):
+        """小教學第 page 頁；None 或翻完就關掉（並記住這台看過了）。"""
+        if page is None or page >= len(TUT_PAGES):
+            self.tut.enabled = False
+            self.tut_page = None
+            _tut_seen(mark=True)
+            return
+        self.close_card()
+        self.tut.texture = tex(tutorial_image(self.font, page))
+        self.tut.enabled = True
+        self.tut_page = page
+
     def close_card(self):
         self.card.enabled = False
         self.viewing = None
@@ -1093,6 +1223,13 @@ class PickRoom:
         if not self.active:
             return
         duo = self.duo
+        if self.tut_page is not None:           # 小教學開著：空白鍵／Enter／→ 翻頁，Esc 跳過（其他鍵照常，可以邊看邊走）
+            if key in ("space", "enter", "right arrow"):
+                self.show_tut(self.tut_page + 1)
+                return
+            if key == "escape":
+                self.show_tut(None)
+                return
         if key == "escape":
             if self.viewing:
                 self.close_card()
@@ -1103,6 +1240,9 @@ class PickRoom:
             return
         s = self.nearest()
         if not s:
+            return
+        if s.get("howto"):
+            self.show_tut(None if self.tut_page is not None else 0)
             return
         if s.get("poster"):
             if self.viewing is s:
