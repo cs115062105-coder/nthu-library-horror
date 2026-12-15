@@ -10,7 +10,7 @@
 from PIL import Image, ImageDraw
 import time
 
-from ursina import Entity, Mesh, Text, Texture, camera, color, window
+from ursina import Entity, Mesh, Text, Texture, camera, color, destroy, window
 
 from world import CELL
 
@@ -105,8 +105,10 @@ class Minimap:
         self.title.text = world.floor
         self.title.position = (w / 2, h / 2 + 0.032)
         # 回饋：小地圖標區域名稱（校史展示區找不到）→ 用每層吊牌的名字，標在吊牌那格
-        for t in self.labels:
-            t.enabled = False
+        for t in self.labels:          # 換樓層：舊的名字拆掉（以前只是關掉，換一次樓層就多十幾個字留在記憶體裡）
+            if getattr(t, "background_entity", None) is not None:      # 底色是另一個 Entity，Ursina 不會一起拆
+                destroy(t.background_entity)
+            destroy(t)
         self.labels = []
         seen, boxes = set(), []
         for (c, r), (zh, _) in world.spec.get("hanging", {}).items():
