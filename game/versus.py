@@ -88,12 +88,12 @@ TAGS = {"senior": "全圖探查・找人核心", "athlete": "聽聲辨位・直�
         "stalker": "佈置陷阱・守住動線", "dresser": "消除標記・混入人群", "faker": "假情報・騙過探查",
         "nerd": "極速偷卷・答錯不通報", "shy": "瞬間隱身・新手友善", "twin": "換位分身・甩掉追兵",
         "worker": "跨樓層移動・甩開守門"}
-STEPS = {"roommate": ("走路裝路人，別亂跑（跑步有腳步聲）",
-                      "找「！」書櫃翻考古題，答對才拿得到",
-                      "拿齊考古題，衝去出口溜出去"),
-         "catcher": ("聽腳步、看通報，找出室友在哪層",
-                     "找動作怪怪的人，靠近按 E 抓",
-                     "小心！抓錯 2 次就輸")}
+STEPS = {"roommate": ("用走的裝路人（跑步有聲音）",
+                      "找「！」書櫃，答對拿考古題",
+                      "拿齊後衝去出口（綠光）"),
+         "catcher": ("聽腳步、看通報找樓層",
+                     "動作怪的人，靠近按 E 抓",
+                     "抓錯 2 次就輸！")}
 DISGUISE = 30.0         # 使用者 12/16：15 秒太短 → 30 秒（冷卻 45）
 DRESS_EXTRA = 5         # 躲貓貓：每層另外幾個路人穿成套的外套帽子書包（變裝達人照最近的那個換）
 DRESS_FAST, DRESS_RUN = 1.3, 2.0   # 使用者 12/16：變裝缺逃跑能力 → 換裝時小地圖標記清掉 + 2 秒 ×1.3
@@ -2482,7 +2482,7 @@ class Versus:
                     ("對手抓錯", self.foe_warns(), self.limit(self.other_role()) * nf, "cross", f"{nf} 個鬼" if nf > 1 else "")]
             if nr > 1:
                 rows.append(("還在場上", self.standing("roommate"), nr, "circle", "全被抓光就輸"))
-            look = (f"你穿：{wear(self.outfit)}" if self.disguise <= 0 else "變裝中：抓人的認不出你") + "　E 坐下假裝讀書"
+            look = (f"你穿：{wear(self.outfit)}" if self.disguise <= 0 else "變裝中：抓人的認不出你") + "\nE 坐下假裝讀書"
             marks = {t["floor"]: ("done" if k in self.done else "todo") for k, t in enumerate(self.tasks)}
             if n >= self.need:
                 marks = {f: v for f, v in marks.items() if v == "done"}
@@ -2542,19 +2542,28 @@ class Versus:
         self.update_team()
 
     def update_team(self):
-        """多人：左上資訊下面列出隊友（角色、在哪層、存活／觀戰）。使用者 12/16 新手引導。"""
-        t = getattr(self.hud, "team_t", None)
-        if t is None:
-            t = self.hud.team_t = Text(parent=self.hud.left, position=(0.035, 0.275), scale=0.85,
-                                       color=color.rgb32(200, 230, 205))
+        """多人：左上資訊下面列出隊友（角色、在哪層、存活／觀戰）。使用者 12/16 新手引導。
+        跟左上面板同一個底（hud 的 panel 貼圖），放在面板正下方。"""
+        from hud import tex as hud_tex, text_w, ui_quad
+        h = self.hud
+        if getattr(h, "team_t", None) is None:
+            h.team_bg = ui_quad(h.left, hud_tex("panel"), origin=(-0.5, 0.5), position=(0.015, 0.27), scale=(0.3, 0.1),
+                                z=0.05)
+            h.team_t = Text(parent=h.left, position=(0.035, 0.26), scale=0.9, color=color.rgb32(200, 235, 205))
         lines = []
         for pr in sorted(self.mates(), key=lambda p: p.n):
             who = CHARS.get(pr.role, {}).get(pr.char, ("?",))[0] if pr.char else "?"
             f = (pr.s or {}).get("f", "?")
             lines.append(f"隊友{pr.n}（{who}）{f}｜{'觀戰中' if pr.out else '存活'}")
         txt = "\n".join(lines)
-        if t.text != txt:
-            t.text = txt
+        if h.team_t.text != txt:
+            h.team_t.text = txt
+        top = h.panel.y - h.panel.scale_y - 0.012
+        h.team_bg.enabled = bool(txt)
+        if txt:
+            h.team_bg.y = top
+            h.team_t.y = top - 0.012
+            h.team_bg.scale = (max(text_w(l, 0.9) for l in lines) + 0.05, 0.036 * len(lines) + 0.022)
 
     # ---------- 收訊息 ----------
     def handle(self, m):

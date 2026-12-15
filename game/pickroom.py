@@ -462,24 +462,28 @@ def poster_image(font_path, title, rows, accent, w=520, h=680):
     return img
 
 
-def steps_image(font_path, rows, w=520, h=680):
-    """門右邊的「怎麼玩」看板：兩邊陣營各三步（使用者 12/16 新手引導）。rows = [(標題, 顏色, 三句)]。"""
-    img = Image.new("RGB", (w, h), (250, 246, 236))
+def steps_image(font_path, rows, w=600, h=780):
+    """門右邊的「怎麼玩」看板：兩邊陣營各三步（使用者 12/16 新手引導）。rows = [(標題, 顏色, 三句)]。
+    跟角色卡同一套樣式：深色圓角底、黃色標題、陣營色小標。"""
+    img = Image.new("RGB", (w, h), (24, 26, 34))
     d = ImageDraw.Draw(img)
-    d.rectangle([0, 0, w - 1, 96], fill=(46, 48, 58))
-    f = _font_img(font_path, 50)
-    d.text(((w - d.textlength("怎麼玩？", font=f)) / 2, 20), "怎麼玩？", font=f, fill=(255, 206, 64))
-    y = 118
+    d.rounded_rectangle([6, 6, w - 7, h - 7], 26, outline=(255, 206, 64), width=5)
+    f = _font_img(font_path, 64)
+    d.text((w / 2, 62), "怎麼玩？", font=f, fill=(255, 206, 64), anchor="mm")
+    y = 128
+    fb = _font_img(font_path, 33)
     for title, col, steps in rows:
-        d.text((30, y), title, font=_font_img(font_path, 38), fill=col)
-        y += 54
+        tw = d.textlength(title, font=_font_img(font_path, 36))
+        d.rounded_rectangle([30, y, 30 + tw + 36, y + 52], 26, fill=col)
+        d.text((48, y + 26), title, font=_font_img(font_path, 36), fill=(255, 255, 255), anchor="lm")
+        y += 70
         for k, line in enumerate(steps):
-            for j, chunk in enumerate(wrap_px(line, _font_img(font_path, 28), w - 116)):
-                d.text((30 if j == 0 else 74, y), (f"{k + 1}. " if j == 0 else "") + chunk,
-                       font=_font_img(font_path, 28), fill=(40, 40, 46))
-                y += 38
+            for j, chunk in enumerate(wrap_px(line, fb, w - 120)):
+                d.text((36 if j == 0 else 80, y), (f"{k + 1}. " if j == 0 else "") + chunk, font=fb, fill=(236, 236, 240))
+                y += 44
             y += 6
-        y += 22
+        y += 26
+    d.text((w / 2, h - 36), "站在這裡按 E 看小教學", font=_font_img(font_path, 28), fill=(165, 170, 185), anchor="mm")
     return img
 
 
@@ -503,24 +507,27 @@ TUT_PAGES = [   # 使用者 12/16：第一次進選角大廳的小教學（躲�
 
 
 def tutorial_image(font_path, page, w=1100, h=620):
+    """小教學一頁：跟角色卡同一套樣式（深色圓角底、陣營色外框、黃色標題、右上頁數標籤）。"""
     title, col, lines = TUT_PAGES[page]
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle([0, 0, w - 1, h - 1], 28, fill=(14, 16, 24, 238), outline=(*col, 255), width=4)
-    d.rounded_rectangle([0, 0, w - 1, 110], 28, fill=(*col, 255))
-    d.rectangle([0, 80, w - 1, 110], fill=(*col, 255))
-    d.text((48, 26), title, font=_font_img(font_path, 60), fill=(255, 255, 255))
-    d.text((w - 48, 56), f"{page + 1} / {len(TUT_PAGES)}", font=_font_img(font_path, 34), fill=(255, 255, 255), anchor="rm")
-    y = 146
-    fb = _font_img(font_path, 34)
+    d.rounded_rectangle([0, 0, w - 1, h - 1], 26, fill=(14, 16, 24, 235), outline=(*col, 255), width=4)
+    d.text((48, 30), title, font=_font_img(font_path, 58), fill=(255, 206, 64))
+    chip = f"{page + 1} / {len(TUT_PAGES)}"
+    fs = _font_img(font_path, 30)
+    tw = d.textlength(chip, font=fs)
+    d.rounded_rectangle([w - 48 - tw - 36, 40, w - 48, 90], 25, fill=(*col, 255))
+    d.text((w - 48 - 18, 65), chip, font=fs, fill=(255, 255, 255), anchor="rm")
+    y = 136
+    fb = _font_img(font_path, 33)
     for line in lines:
         for j, chunk in enumerate(wrap_px(line, fb, w - 136)):
-            d.text((48 if j == 0 else 88, y), chunk, font=fb, fill=(236, 236, 240))
-            y += 48
+            d.text((48 if j == 0 else 88, y), chunk, font=fb, fill=(235, 235, 240))
+            y += 46
         y += 16
     foot = "空白鍵下一頁　Esc 跳過　（門邊的「怎麼玩」看板按 E 可以重看）" if page < len(TUT_PAGES) - 1 else \
         "空白鍵或 Esc 關掉，去選角色吧！（門邊的「怎麼玩」看板按 E 可以重看）"
-    d.text((w / 2, h - 40), foot, font=_font_img(font_path, 27), fill=(170, 175, 190), anchor="mm")
+    d.text((w - 40, h - 30), foot, font=_font_img(font_path, 25), fill=(165, 170, 185), anchor="rd")
     return img
 
 
@@ -839,9 +846,9 @@ class PickRoom:
         mine_first = [role] + [r for r in ("roommate", "catcher") if r != role]
         if self.duo.pick_mode == "hide":
             rows = [(f"{ROLE_NAME[r]}{'（你）' if r == role else ''}", SIDE_COL[r], STEPS[r]) for r in mine_first]
-            Entity(parent=root, model="quad", position=(2.6, 1.95, L - 0.13), scale=(1.12, 1.46),   # 下緣在護牆板上面
+            Entity(parent=root, model="quad", position=(2.85, 1.95, L - 0.13), scale=(1.2, 1.56),   # 下緣在護牆板上面
                    texture=tex(steps_image(self.font, rows)))
-        self.howto = dict(howto=True, pos=Vec3(2.6, 0, L - 0.6)) if self.duo.pick_mode == "hide" else None
+        self.howto = dict(howto=True, pos=Vec3(2.85, 0, L - 0.6)) if self.duo.pick_mode == "hide" else None
         # 門的燈箱招牌：後面一圈陣營顏色的光
         box((0, 2.85, L - 0.105), (4.36, 0.96, 0.02), glow(SIDE_COL[role], 1.2), solid=False)
         Entity(parent=root, model="quad", position=(0, 2.85, L - 0.125), scale=(4.2, 0.8),

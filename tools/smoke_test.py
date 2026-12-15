@@ -174,6 +174,10 @@ def child_duo(side):
     if shots:
         app.win.saveScreenshot(os.path.join(shots, f"brief_{side}.png"))
     _steps(app, 55)
+    if shots:
+        v.close_brief()
+        _steps(app, 5)
+        app.win.saveScreenshot(os.path.join(shots, f"hud_{side}.png"))
     m.handle_input("v")                          # 雙人也能開第三人稱（身體要跟對方螢幕上的自己一樣）
     _steps(app, 20)
     assert g.view3p.body is not None, "雙人第三人稱沒有身體"
@@ -316,6 +320,10 @@ def child_multi(idx):
     _wait(app, lambda: all(p.s for p in v.peers.values()), 120, "收到每個人的位置")
     if v.role == "roommate":
         assert g.hud.team_t.text.count("隊友") == 2, f"隊友狀態列不對：{g.hud.team_t.text!r}"
+        if os.environ.get("TJ_SHOT_DIR") and idx == 1:
+            v.close_brief()
+            _steps(app, 2)
+            app.win.saveScreenshot(os.path.join(os.environ["TJ_SHOT_DIR"], "team_1.png"))
     if v.role == "catcher":
         v.grab(None, 1)                           # 抓到 1 號室友
         assert v.peers[1].out and not v.over, "抓到一個室友就結束了（應該還有 2 個）"
