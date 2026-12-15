@@ -170,6 +170,11 @@ def child_duo(side):
         v.char = "faker"
         f, _p, lied = v.report_spot(5.0)
         assert lied and f != v.floor and f in versus.FLOORS, f"騙子學弟被探查應該報假樓層（{f}）"
+        assert not v.report_spot(5.0)[2], "騙子學弟說謊冷卻中應該報真的"
+        v.lie_cd = 0
+        v.char = "dresser"
+        o = v.nearest_outfit()
+        assert o != tuple(v.cur_outfit) and len(o) == 3, f"變裝達人換到的衣服不對 {o}"
         v.char = "twin"
         p0 = Vec3(g.player.position)
         v.spawn_clones(v.floor, p0.x, p0.z, v.clone_dirs(), list(v.cur_outfit), owner=-7)
@@ -178,12 +183,18 @@ def child_duo(side):
         moved = [(c["n"].root.position - p0).length() for c in v.clones if c["owner"] == -7]
         assert moved and all(k > 0.3 for k in moved), f"分身沒有走：{moved}"
         v.clear_clones(-7)
+        from npc import to_cell as to_cell_fn
+        g.player.position = p0
+        v.swap_with_lookalike(p0)                    # 跟穿一樣的路人換位置（找不到就閃 1 公尺），都不能卡進牆
+        assert to_cell_fn(g.player.position) in v.world_of(v.floor).walkable, "影分身換位置換到牆裡"
+        g.player.position = p0
         v.char = "worker"
-        v.lift = {"t": 99.0, "dir": None, "n": 0, "full": 99.0}
+        v.lift = {"t": 99.0, "dir": None, "n": 0, "full": 99.0, "locked": False}
         for _ in range(4):
-            v.input("w" if v.floor != "6F" else "s")
+            v.input("w" if v.floor not in ("5F", "6F") else "s")
         i = versus.FLOORS.index(v.floor) + v.lift["n"]
-        assert 1 <= abs(v.lift["n"]) <= versus.LIFT_MAX and 0 <= i < 6, f"運書電梯層數不對 {v.lift}"
+        assert abs(v.lift["n"]) == versus.LIFT_MAX and 0 <= i < 6, f"運書電梯層數不對 {v.lift}"
+        assert v.lift["t"] == 102.0, f"跳兩層要多等 3 秒 {v.lift}"
         v.lift = None
     else:
         v.char, keep = "guard", (v.time_left, v.skill_cd)

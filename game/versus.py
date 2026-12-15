@@ -62,46 +62,53 @@ ALERT_DELAY = 6.0      # 平衡：室友翻到考古題後，過幾秒抓人的�
 # 技能平衡（使用者：所有技能平衡一下，不要有些太強）。一局 6 分鐘，冷卻 60 秒大約能用 5–6 次。
 # 原則：資訊類技能給「大概」不給精確；位移類不能跟腎上腺素疊；每個技能對方都有辦法應對。
 CHARS = {
-    "catcher": {"senior": ("學長", "探查", "顯示室友在哪一層、大概哪一帶（範圍很大，3 秒）。室友會察覺被探查。", 60),
+    "catcher": {"senior": ("學長", "探查", "顯示室友在哪一層、大概哪一帶（範圍很大，3 秒）。室友會察覺被探查。被騙子學弟騙到時會出現「訊號異常」。", 45),
                 "athlete": ("體保生", "全力衝刺", "全場最快的腿、最靈的耳朵：平常就比別人快 10%，跑步聲 30 公尺外就聽得到（別人 22），6 公尺內連走路聲都聽得到。按 Q 全力衝刺 10 秒，跑速 ×1.6，冷卻只要 35 秒（衝完喘 1 秒）", 35),
-                "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯、電梯鎖住 20 秒，馬上知道室友在不在這層（沒人冷卻退 1/3）。"
-                          "封鎖中室友不能開始翻考古題，他去按樓梯電梯會響警鈴；你在這層跑步變 3.4。"
-                          "同一層解封後 30 秒內不能再鎖。", 67),
+                "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯、電梯鎖住 20 秒，馬上知道室友在不在這層（沒人冷卻退一半）。"
+                          "前 10 秒室友不能開始翻考古題，他去按樓梯電梯會響警鈴；你在這層跑步變 3.4。"
+                          "同一層解封後 30 秒內不能再鎖。", 50),
                 # 使用者（12/3）新版埋伏者：充能制
                 "stalker": ("埋伏者", "埋伏", "在腳下藏感應器：最多存 2 顆（每 18 秒回 1 顆），場上最多 3 顆，每顆 75 秒（放下 2 秒後隱形）。"
                             "室友走進 3.5 公尺：你收到通報、他的輪廓穿牆亮 3 秒、他變慢 2.5 秒。", 0)},
-    "roommate": {"dresser": ("變裝達人", "快速換裝", "當場披上另一套外套帽子 15 秒，不用去廁所（坐著也能用）。"
-                             "換裝瞬間抓人的小地圖上標你的驚嘆號全部消失，你還會快 30% 跑 2 秒。", 60),
-                 "faker": ("騙子學弟", "栽贓", "天生會說謊：被學長探查、被問館員時，對方拿到的一定是假樓層。先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會同時出現兩個樓層，一真一假，讓他自己猜（最多存一次）。", 45),
+    "roommate": {"dresser": ("變裝達人", "快速換裝", "當場換成這層最近一個路人的外套帽子書包 30 秒，不用去廁所（坐著也能用）。"
+                             "換裝瞬間抓人的小地圖上標你的驚嘆號全部消失，你還會快 30% 跑 2 秒。", 45),
+                 "faker": ("騙子學弟", "栽贓", "天生會說謊：被學長探查、被問館員時，對方拿到的是假樓層（騙過一次後 35 秒內騙不了）。先按 Q 再去翻書：你下一次拿到考古題時，抓人的收到的通報會同時出現兩個樓層，一真一假，讓他自己猜（最多存一次）。", 45),
                  "nerd": ("書呆子", "學霸模式", "最會裝路人：坐著時埋頭苦讀，頭不會跟著你的視線轉，看起來跟路人一模一樣。翻書櫃 3 秒（別人 4 秒），答錯直接換一題；拿到考古題時，抓人的晚 4 秒才收到通報。別人答錯會讓抓人的馬上知道是哪層，你不會。按 Q 學霸模式：下一份只要 2 秒，題目剩 2 選 1；這樣還答錯，冷卻全部退回（一局最多 2 次）。", 30),
                  "shy": ("社恐", "隱身", "6 秒內抓人的看不到你，也聽不到你的腳步聲（坐著、做任務時不能用）。", 50),
                  # 使用者（12/3）：不用走樓梯就能上下樓，防抓人的守樓梯口
                  # 使用者（12/3）：影分身——被追的時候讓鬼猜錯人；抓到分身不算抓錯，只會愣住
-                 "twin": ("影分身", "分頭行動", "原地冒煙，變出 2 個跟你一模一樣的分身，像路人一樣沿走道往兩邊走 10 秒。"
-                          "抓人的抓到分身不算抓錯，但會愣住 3 秒，分身全部散掉。", 60),
-                 "worker": ("工讀生", "運書電梯", "按 Q 後站著不動 5 秒，用 W／S 選往上或往下（最多兩層），時間到就到那層差不多同一個位置"
-                            "（樓梯被封鎖時要 10 秒）。", 60)},
+                 "twin": ("影分身", "分頭行動", "原地冒煙，你跟這層一個穿一樣的路人互換位置，原地再變出 2 個分身。"
+                          "走路時開：分身像路人一樣走 14 秒；跑步時開：分身往兩邊狂奔 6 秒。"
+                          "抓人的抓到分身不算抓錯，但會愣住 3 秒，分身全部散掉。", 45),
+                 "worker": ("工讀生", "運書電梯", "按 Q 後站著不動 5 秒（跳兩層 8 秒），用 W／S 選往上或往下（最多兩層），時間到就到那層差不多同一個位置"
+                            "（樓梯被封鎖時 10 秒／12 秒）。", 60)},
 }
-DISGUISE = 15.0
+DISGUISE = 30.0         # 使用者 12/16：15 秒太短 → 30 秒（冷卻 45）
+DRESS_EXTRA = 5         # 躲貓貓：每層另外幾個路人穿成套的外套帽子書包（變裝達人照最近的那個換）
 DRESS_FAST, DRESS_RUN = 1.3, 2.0   # 使用者 12/16：變裝缺逃跑能力 → 換裝時小地圖標記清掉 + 2 秒 ×1.3
 LIFT_TIME, LIFT_LOCKED = 5.0, 10.0
 LIFT_MAX = 2          # 使用者 12/16：運書電梯可以上下兩層（只能一層太好猜）
+LIFT_EXTRA = {False: 3.0, True: 2.0}   # 跳兩層多等幾秒（平常 5→8、封鎖時 10→12）
 CAR_PER_FLOOR, CAR_DOORS = 1.0, 2.0   # 共用電梯：每過一層 1 秒、開關門 2 秒   # 工讀生的運書電梯要等幾秒（樓梯被封鎖時比較久）
 DASH, DASH_TIRED = 10.0, 1.0   # 使用者（12/9）：體保生、書呆子出場率太低 → 加強
 ATHLETE_FAST = 1.1             # 體保生平常的跑速倍數（被動）
 LOCK_TIME = 20
+LOCK_NOTASK = 10      # 使用者 12/16：封鎖的前幾秒不能翻考古題（樓梯照樣鎖 20 秒）
 RELOCK = 30.0          # 使用者 12/16：同一層封鎖結束後幾秒內不能再鎖（不然室友一直被鎖在同一層，沒辦法做考古題）
 LOCK_FAST = 3.4 / 3.2   # 使用者（12/3）：糾察隊長在自己封鎖的樓層跑步 3.4（不跟腎上腺素、暴衝疊加）
 TRAP_TIME = 75.0
-TRAP_MAX_CHARGE, TRAP_RECHARGE, TRAP_MAX_ON = 2, 18.0, 3   # 存幾顆、幾秒回一顆、場上最多幾顆
+TRAP_MAX_CHARGE, TRAP_RECHARGE, TRAP_MAX_ON = 2, 18.0, 4   # 使用者 12/16：場上 3→4 顆   # 存幾顆、幾秒回一顆、場上最多幾顆
 # 多人平衡（使用者 12/15：少人的一方要加強；同晚：太強了 → 減半）：少 2 人以上抓錯上限 +1；技能冷卻乘這個
 UNDERDOG_CD = {0: 1.0, 1: 0.85, 2: 0.75}
 TRAP_RADIUS, TRAP_HIDE = 3.5, 2.0                          # 感應半徑、放下後幾秒隱形（也是幾秒後才開始感應）
 TRAP_OUTLINE, TRAP_SLOW, TRAP_SLOW_TIME = 3.0, 0.75, 2.5   # 室友輪廓亮幾秒、減速成幾倍、減速幾秒
 SPEEDREAD = 12.0
 CLOAK = 6.0          # 使用者 12/10：社恐太弱 → 4 秒拉長到 6 秒（隱身時本來就沒有腳步聲）
-CLONE_TIME, CLONE_SPEED, CLONE_STUN = 10.0, 1.25, 3.0   # 影分身：走幾秒、走多快（使用者 12/16：像路人一樣走才騙得到鬼）、抓到分身愣幾秒
-CLONE_REACH = (7.0, 13.0)   # 分身走向離你多遠的地方
+# 影分身（使用者 12/16）：開技當下在走路 → 分身像路人走 14 秒；在跑 → 分身狂奔 6 秒。抓到分身愣 3 秒
+CLONE_STUN = 3.0
+CLONE_MODES = {"walk": (14.0, 1.25, (7.0, 13.0)), "run": (6.0, 3.2, (12.0, 20.0))}   # 秒數、速度、目的地距離
+CLONE_SWAP = (4.0, 60.0)   # 跟同層穿一樣衣服、正在走動的路人互換位置（整層找，太近的不算）
+LIE_CD = 35.0         # 騙子學弟被動：騙過一次後幾秒內被查到是真的位置（使用者 12/16）
 PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
 MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
 TASK_TIME = 4.0        # 翻書櫃要幾秒（站點版）
@@ -246,6 +253,7 @@ class Versus:
         self.skill_cd = 0.0
         self.dash = 0.0
         self.dress_run = 0.0        # 變裝達人換裝後的短暫加速
+        self.lie_cd = 0.0           # 騙子學弟被動說謊的冷卻
         self.disguise = 0.0
         self.speedread = 0.0
         self.elim = False          # 書呆子的刪去法：下一題刪掉兩個錯的
@@ -397,6 +405,12 @@ class Versus:
                 for n in sitting[:LOOK_READERS] + walking[:LOOK_WALKERS]:
                     dress_outfit(n, self.outfit)
                     n.twin = True
+                    n.outfit = tuple(self.outfit)
+                dr = random.Random(self.seed + 51 + k)          # 兩台一樣
+                rest = [n for n in crowd.npcs if not getattr(n, "twin", False) and n.who == "學生"]
+                for n in dr.sample(rest, min(DRESS_EXTRA, len(rest))):
+                    n.outfit = random_outfit(dr, avoid=tuple(self.outfit))
+                    dress_outfit(n, n.outfit)
             elif f == mate_floor and sitting:   # 巡館：這層第一個坐著的就是 AI 室友，旁邊幾個穿得很像
                 mate = sitting[0]
                 dress_outfit(mate, self.outfit)
@@ -810,8 +824,9 @@ class Versus:
                                    look=spots[0][1]))
 
     def start_task(self, k, j):
-        if self.locks.get(self.floor, 0) > 0:      # 使用者：封鎖期間不能開始翻（已經在翻的不中斷）
-            self.g.show_hint(f"糾察隊長在這層巡邏，現在翻考古題太明顯了。（還有 {int(self.locks[self.floor]) + 1} 秒）", 2, level="danger")
+        left = self.locks.get(self.floor, 0) - (LOCK_TIME - LOCK_NOTASK)
+        if left > 0:      # 使用者：封鎖的前 10 秒不能開始翻（已經在翻的不中斷）
+            self.g.show_hint(f"糾察隊長在這層巡邏，現在翻考古題太明顯了。（還有 {int(left) + 1} 秒）", 2, level="danger")
             return
         stand, look = self.tasks[k]["spots"][j]
         self.doing, self.do_t = (k, j), 0.0
@@ -1374,8 +1389,8 @@ class Versus:
         g.show_hint("抓到的是一團煙！是分身……你愣住了一下。（不算抓錯）", 2.5, level="info")
 
     # ---------- 影分身 ----------
-    def clone_dirs(self):
-        """兩個分身的目的地：離你 7–13 公尺、一個偏左一個偏右的走道格子（傳 [x, z] 給每一台，各自算同一條路）。"""
+    def clone_dirs(self, mode="walk"):
+        """兩個分身的目的地：一個偏左一個偏右的走道格子（傳 [x, z] 給每一台，各自算同一條路）。"""
         p = self.g.player
         reach = sorted(self.world_of(self.floor).reach())
         fwd = Vec3(math.sin(math.radians(p.rotation_y)), 0, math.cos(math.radians(p.rotation_y)))
@@ -1384,7 +1399,8 @@ class Versus:
         for c in reach:
             q = cell_pos(*c)
             to = Vec3(q.x - p.x, 0, q.z - p.z)
-            if CLONE_REACH[0] <= to.length() <= CLONE_REACH[1]:
+            lo, hi = CLONE_MODES[mode][2]
+            if lo <= to.length() <= hi:
                 near.append((q, to.normalized()))
         if not near:
             near = [(cell_pos(*c), Vec3(0, 0, 1)) for c in reach]
@@ -1394,7 +1410,7 @@ class Versus:
             out.append([round(q.x, 2), round(q.z, 2)])
         return out
 
-    def spawn_clones(self, f, x, z, dirs, outfit, owner=None):
+    def spawn_clones(self, f, x, z, dirs, outfit, owner=None, mode="walk"):
         owner = self.me if owner is None else owner
         self.clear_clones(owner)
         start = Vec3(x, 0, z)
@@ -1407,7 +1423,8 @@ class Versus:
             n.root.enabled = f == self.view
             goal = Vec3(tx, 0, tz)
             path = [Vec3(q.x, 0, q.z) for q in (path_to(reach, start, goal) or [goal])]
-            self.clones.append({"n": n, "f": f, "path": path, "t": CLONE_TIME, "owner": owner, "hear": 0.0})
+            secs, speed, _ = CLONE_MODES.get(mode, CLONE_MODES["walk"])
+            self.clones.append({"n": n, "f": f, "path": path, "t": secs, "speed": speed, "owner": owner, "hear": 0.0})
         self.puff(f, start)
 
     def clear_clones(self, owner="all"):
@@ -1448,7 +1465,8 @@ class Versus:
             n.root.enabled = c["f"] == self.view
             c["t"] -= dt
             pos = n.root.position
-            step = CLONE_SPEED * dt
+            step = c["speed"] * dt
+            run = c["speed"] > 2
             while c["path"] and step > 0:                 # 跟路人一樣照著走道走、轉彎
                 to = c["path"][0] - pos
                 to.y = 0
@@ -1466,17 +1484,18 @@ class Versus:
                 self.clones.remove(c)
                 continue
             n.root.position = pos
-            n.walk_anim(6 * CLONE_SPEED / 1.3)            # 跟路人走路一樣的步伐
+            n.walk_anim(11 if run else 6 * c["speed"] / 1.3)   # 狂奔／跟路人一樣的步伐
             c["hear"] -= dt                               # 走路聲：跟玩家走路一樣，近才聽得到（抓人的那台）
             if (self.role == "catcher" and c["hear"] <= 0 and c["f"] == self.floor
                     and self.clone_ears and not self.over):
-                c["hear"] = 0.5
+                c["hear"] = 0.32 if run else 0.5
                 to = n.root.position - p.position
                 to.y = 0
                 dist = to.length()
-                if dist < 6:
+                far, loud = (22, 0.9) if run else (6, 0.35)     # 跑步聲跟玩家一樣遠；走路只有很近才聽得到
+                if dist < far:
                     a = self.clone_ears[self.clones.index(c) % len(self.clone_ears)]
-                    a.volume = (0.35 * (1 - dist / 6) + 0.03) * self.g.sfx_volume
+                    a.volume = (loud * (1 - dist / far) ** (1.5 if run else 1) + 0.03) * self.g.sfx_volume
                     a.balance = max(-0.5, min(0.5, (to.normalized().dot(p.right) if dist > 0.1 else 0) * 0.5))
                     a.play()
 
@@ -1725,10 +1744,52 @@ class Versus:
         self.net.send({"t": "outfit", "o": list(o)})
         self.g.show_hint(f"換好了：現在穿{wear(o)}。", 3, level="good")
 
+    def swap_with_lookalike(self, p):
+        """影分身（使用者 12/16 選 A）：跟同層穿一樣、正在走動的路人互換位置；找不到就在煙裡往旁邊閃 1 公尺。"""
+        g = self.g
+        cur = tuple(self.cur_outfit)
+        cands = []
+        for i, n in enumerate(self.crowds[self.floor].npcs):
+            d = (n.root.position - p).length()
+            if (getattr(n, "outfit", None) and tuple(n.outfit) == cur and n.mode == "walk" and n.root.enabled
+                    and not getattr(n, "away", False) and CLONE_SWAP[0] <= d <= CLONE_SWAP[1]):
+                cands.append((d, i, n))
+        if not cands:
+            a = random.uniform(0, 360)
+            g.player.position = g.safe_spot(p + Vec3(math.sin(math.radians(a)), 0, math.cos(math.radians(a)))) + Vec3(0, 0.1, 0)
+            return False
+        _, i, n = min(cands, key=lambda e: e[0])
+        there = Vec3(n.root.x, 0, n.root.z)
+        self.move_npc(self.floor, i, p)
+        self.net.send({"t": "npcmove", "f": self.floor, "i": i, "x": round(p.x, 2), "z": round(p.z, 2)})
+        g.player.position = g.safe_spot(there) + Vec3(0, 0.1, 0)
+        self.puff(self.floor, there)
+        return True
+
+    def move_npc(self, f, i, pos):
+        """把某層第 i 個路人搬到 pos（開房間那台算路人，加入的那台跟著它的位置走）。"""
+        if not self.host or not 0 <= i < len(self.crowds[f].npcs):
+            return
+        n = self.crowds[f].npcs[i]
+        n.root.position = Vec3(pos.x, 0, pos.z)
+        n.goal, n.path = None, []
+        n.pause = n.rng.uniform(0.3, 1.2)
+
+    def nearest_outfit(self):
+        """變裝達人：這層離你最近、穿成套衣服（而且跟你現在不一樣）的路人那一套。"""
+        p = self.g.player.position
+        cur = tuple(self.cur_outfit)
+        best = [n for n in self.crowds[self.floor].npcs
+                if getattr(n, "outfit", None) and tuple(n.outfit) != cur and n.root.enabled]
+        if not best:
+            return random_outfit(random.Random(), avoid=cur)
+        return tuple(min(best, key=lambda n: (n.root.position - p).length()).outfit)
+
     def report_spot(self, fuzz):
         """被探查／問館員時回報的位置。騙子學弟被動（使用者 12/16：100%）：一定報成別層的隨機位置。"""
         r = random.Random()
-        if self.char == "faker":
+        if self.char == "faker" and self.lie_cd <= 0:
+            self.lie_cd = LIE_CD
             f = r.choice([x for x in FLOORS if x != self.floor])
             return f, cell_pos(*r.choice(sorted(self.world_of(f).reach()))), True
         p = self.g.player.position
@@ -1753,7 +1814,7 @@ class Versus:
             if self.doing is not None:
                 g.show_hint("正在翻書，先按 E 停下來才能換裝。", 2, level="info")
                 return
-            o = random_outfit(random.Random(), avoid=self.outfit)
+            o = self.nearest_outfit()
             self.disguise = DISGUISE
             self.dress_run = DRESS_RUN
             self.cur_outfit = o
@@ -1766,7 +1827,7 @@ class Versus:
                 g.show_hint("運書電梯要站著才能搭（坐著、翻書、答題時不行）。", 2, level="info")
                 return
             locked = self.locks.get(self.floor, 0) > 0
-            self.lift = {"t": LIFT_LOCKED if locked else LIFT_TIME, "dir": None, "n": 0}
+            self.lift = {"t": LIFT_LOCKED if locked else LIFT_TIME, "dir": None, "n": 0, "locked": locked}
             self.lift["full"] = self.lift["t"]
             g.play("page")
             g.show_hint("你偷偷鑽進運書電梯……按 W 往上、S 往下（按兩下跳兩層），站著別動。" +
@@ -1818,13 +1879,18 @@ class Versus:
             if self.seat is not None or self.doing is not None or g.dialog.active or self.ride is not None:
                 g.show_hint("分身要站著才能用（坐著、翻書、答題時不行）。", 2.5, level="info")
                 return
-            p = g.player.position
-            dirs = self.clone_dirs()
+            mode = "run" if g.running else "walk"
+            p = Vec3(g.player.position)
+            dirs = self.clone_dirs(mode)
             o = list(self.cur_outfit)
-            self.spawn_clones(self.floor, p.x, p.z, dirs, o)
-            self.net.send({"t": "clones", "f": self.floor, "x": round(p.x, 2), "z": round(p.z, 2), "d": dirs, "o": o})
+            self.spawn_clones(self.floor, p.x, p.z, dirs, o, mode=mode)
+            self.net.send({"t": "clones", "f": self.floor, "x": round(p.x, 2), "z": round(p.z, 2), "d": dirs, "o": o, "m": mode})
+            swapped = self.swap_with_lookalike(p)
             g.play("sting", volume=0.3)
-            g.show_hint(f"分頭行動！兩個分身裝成路人往兩邊走了（{int(CLONE_TIME)} 秒），你也混進人群。", 2.5, level="good")
+            secs = int(CLONE_MODES[mode][0])
+            g.show_hint(("煙一散，你已經跟這層穿一樣的同學換了位置！" if swapped else "煙霧裡你往旁邊一閃！") +
+                        (f"分身往兩邊狂奔（{secs} 秒）。" if mode == "run" else f"分身裝成路人往兩邊走（{secs} 秒）。"),
+                        3, level="good")
         elif self.char == "faker":
             # 使用者：假警報新手不懂時機 → 改成「栽贓」：先按好，下一次拿到考古題時通報報成別層
             if g.dialog.active:
@@ -1854,6 +1920,7 @@ class Versus:
                 self.g.show_hint("外套脫掉了，換回原本的穿著。", 2, level="info")
         self.speedread = max(0.0, self.speedread - dt)
         self.dress_run = max(0.0, self.dress_run - dt)
+        self.lie_cd = max(0.0, self.lie_cd - dt)
         if self.cloak > 0:
             self.cloak -= dt
             if self.cloak <= 0:
@@ -1929,8 +1996,14 @@ class Versus:
                     self.g.show_hint(BLOCKED.get((FLOORS[0 if i < 0 else -1], "down" if i < 0 else "up"), "沒有那層。"),
                                      2, level="info")
                 else:
-                    self.lift["n"] = n
-                    self.lift["dir"] = None if n == 0 else "up" if n > 0 else "down"
+                    lf = self.lift
+                    extra = LIFT_EXTRA[lf.get("locked", False)]
+                    was2, now2 = abs(lf.get("n", 0)) >= 2, abs(n) >= 2
+                    if now2 != was2:               # 跳兩層要多等幾秒（使用者 12/16：防 3F 直接空降 1F）
+                        lf["t"] += extra if now2 else -extra
+                        lf["full"] += extra if now2 else -extra
+                    lf["n"] = n
+                    lf["dir"] = None if n == 0 else "up" if n > 0 else "down"
                 return True
             if key in ("e", "q"):
                 self.lift = None
@@ -2373,6 +2446,8 @@ class Versus:
                 self.take_seat(seat, True)
             pr.seat = seat
             pr.s = m
+        elif t == "npcmove":         # 影分身跟路人換位置：開房間那台把路人搬過去
+            self.move_npc(m["f"], m["i"], Vec3(m["x"], 0, m["z"]))
         elif t == "npcswap":
             # 房主那邊兩個路人走進樓梯間／電梯、交換了樓層；ia／ib 是交換「前」的編號
             ia = m["ia"]
@@ -2436,7 +2511,7 @@ class Versus:
                 self.cancel_ride("電梯被糾察隊長封鎖了，不來了！")
             self.net.send({"t": "lock_ans", "f": m["f"], "here": here and not self.out, "to": pid})     # 關門警報：只回答在不在這層
             if here:
-                g.show_hint(f"喀嚓——{m['f']} 的樓梯、電梯被鎖住了（{m['s']} 秒）！糾察隊長知道你在這層，現在也不能翻考古題。", 4, level="danger")
+                g.show_hint(f"喀嚓——{m['f']} 的樓梯、電梯被鎖住了（{m['s']} 秒）！糾察隊長知道你在這層，{LOCK_NOTASK} 秒內也不能翻考古題。", 4, level="danger")
         elif t == "lock_ans":
             la = self.lock_answers
             if la is None or la[0] != m["f"] or la[2]:
@@ -2445,13 +2520,13 @@ class Versus:
             if m.get("here"):
                 la[2] = True
                 g.play("sting", volume=0.4)
-                g.show_hint(f"！{m['f']} 有人！室友就在這層，{LOCK_TIME} 秒內他跑不掉、也不能翻考古題。", 4, level="report")
+                g.show_hint(f"！{m['f']} 有人！室友就在這層，{LOCK_TIME} 秒內他跑不掉，前 {LOCK_NOTASK} 秒也不能翻考古題。", 4, level="report")
             elif la[1] < len(self.foes()):      # 多人：等每個室友都回答了才知道是不是空樓層
                 return
             else:
-                full = CHARS["catcher"]["guard"][3]
-                self.skill_cd = min(self.skill_cd, full - full / 3)     # 使用者：退一半太多 → 退 1/3
-                g.show_hint(f"{m['f']} 沒人。封鎖空樓層，冷卻退 1/3。", 3, level="info")
+                full = CHARS["catcher"]["guard"][3] * self.cd_mult()
+                self.skill_cd = min(self.skill_cd, full / 2)     # 使用者 12/16：冷卻 50 秒、空鎖退一半
+                g.show_hint(f"{m['f']} 沒人。封鎖空樓層，冷卻退一半。", 3, level="info")
         elif t == "unping" and not mate:      # 變裝達人換裝：之前標的位置作廢
             if self.ping_t > 0 and self.role == "catcher":
                 self.ping_t = 0.0
@@ -2480,8 +2555,9 @@ class Versus:
             if mate or self.out:
                 return
             f, p, lied = self.report_spot(PROBE_FUZZ)
-            self.net.send({"t": "probed", "f": f, "to": pid, "x": round(p.x, 1), "z": round(p.z, 1)})
-            g.show_hint(f"學長在探查你……你扯了個謊，他以為你在 {f}。" if lied else "你覺得背後有人在打量你……",
+            self.net.send({"t": "probed", "f": f, "to": pid, "x": round(p.x, 1), "z": round(p.z, 1), "fake": lied})
+            g.show_hint(f"學長在探查你……你扯了個謊，他以為你在 {f}。" if lied else
+                        "你覺得背後有人在打量你……（剛騙過人，這次沒騙成）" if self.char == "faker" else "你覺得背後有人在打量你……",
                         2.5, level="good" if lied else "danger")
         elif t == "probed":
             if len(self.foes()) > 1:
@@ -2489,6 +2565,9 @@ class Versus:
             else:
                 g.show_hint(f"探查：室友現在在 {m['f']}！（到那層看小地圖的驚嘆號）", 3, level="report")
             self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 3)
+            if m.get("fake"):          # 使用者 12/16：被騙子學弟騙到時學長知道這次可能是假的（但不知道真的在哪）
+                g.play("beep", volume=0.4)
+                g.show_hint(f"探查：{m['f']}……訊號異常！這次的位置可能是假的。", 3.5, level="danger")
         elif t == "task":
             k = m["i"]
             if not m.get("fake"):
@@ -2530,6 +2609,8 @@ class Versus:
             self.net.send({"t": "near", "f": f, "to": pid, "x": round(p.x, 1), "z": round(p.z, 1)})
             if lied:
                 g.show_hint(f"抓人的去問館員了……館員被你騙過，說你在 {f}。", 2.5, level="good")
+            elif self.char == "faker":
+                g.show_hint("抓人的去問館員了……剛騙過人，這次館員說了實話！", 2.5, level="danger")
         elif t == "car":             # 對方搭了電梯：樓層燈跳到他去的那層，到站時同層聽得到叮
             self.set_car(m["to"])
             self.car_busy = m.get("s", 3)
@@ -2554,7 +2635,7 @@ class Versus:
                 if f in self.toilets:
                     self.ping(f, cell_pos(*self.toilets[f]["cell"]), 6)
         elif t == "clones":         # 對方（影分身）開技：這台也變出兩個分身，照同樣的方向跑
-            self.spawn_clones(m["f"], m["x"], m["z"], m["d"], m["o"], owner=pid)
+            self.spawn_clones(m["f"], m["x"], m["z"], m["d"], m["o"], owner=pid, mode=m.get("m", "walk"))
         elif t == "clones_gone":    # 抓人的抓到分身：那個人的分身全部散掉
             owner = m.get("owner")
             for c in self.clones:
