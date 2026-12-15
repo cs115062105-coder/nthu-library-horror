@@ -325,6 +325,17 @@ def child_multi(idx):
             _steps(app, 2)
             app.win.saveScreenshot(os.path.join(os.environ["TJ_SHOT_DIR"], "team_1.png"))
     if v.role == "catcher":
+        # 學長探查（使用者 12/16 回報多人有時不顯示驚嘆號）：兩個室友同層都要標，別層的等走到那層才開始算
+        here = v.floor
+        other = next(f for f in versus.FLOORS if f != here)
+        for pid in (1, 2):
+            v.handle({"t": "probed", "from": pid, "to": v.me, "f": here, "x": 1.0 + pid, "z": 1.0, "fake": False})
+        v.handle({"t": "probed", "from": 3, "to": v.me, "f": other, "x": 0.0, "z": 0.0, "fake": False})
+        _steps(app, 3)
+        assert g.minimap.bang_pos is not None and len(g.minimap.more_pos) == 1, \
+            f"同層兩個探查驚嘆號應該都在（{g.minimap.bang_pos} {g.minimap.more_pos}）"
+        assert any(pg[0] == other for pg in v.pings), "別層的探查標記不該先消失"
+        v.pings = []
         v.grab(None, 1)                           # 抓到 1 號室友
         assert v.peers[1].out and not v.over, "抓到一個室友就結束了（應該還有 2 個）"
     elif me == 1:

@@ -70,6 +70,8 @@ class Minimap:
         self.guard = Entity(parent=self.root, model="circle", color=color.rgb32(220, 40, 40), z=-0.02, scale=0.016)
         self.bang = Entity(parent=self.root, model="quad", texture=bang_texture(), z=-0.04, scale=0.03, enabled=False)
         self.bang_pos = None
+        self.more_pos = []          # 同一層同時有好幾個驚嘆號（多人：學長探查到兩個室友在同一層）
+        self.more = []
         self.on = True
         self.big = False            # 回饋：小地圖可以點開看 → M：小 → 大 → 關
         self.cols = self.rows = 1
@@ -149,6 +151,13 @@ class Minimap:
         if self.bang_pos is not None:
             self.bang.position = (*self.spot(self.bang_pos), -0.04)
             self.bang.scale = 0.03 + 0.006 * abs(((time.time() * 2) % 2) - 1)     # 一縮一放比較顯眼
+        while len(self.more) < len(self.more_pos):
+            self.more.append(Entity(parent=self.root, model="quad", texture=self.bang.texture, z=-0.04, scale=0.03))
+        for i, e in enumerate(self.more):
+            e.enabled = i < len(self.more_pos)
+            if e.enabled:
+                e.position = (*self.spot(self.more_pos[i]), -0.04)
+                e.scale = self.bang.scale
         g = librarian.root.position
         near = (g - player.position).length() < NEAR
         self.guard.enabled = near
@@ -158,6 +167,10 @@ class Minimap:
     def mark(self, pos):
         """在小地圖上標一個黃色驚嘆號；pos 是 None 就拿掉。"""
         self.bang_pos = pos
+
+    def mark_more(self, spots):
+        """bang 以外再多標幾個驚嘆號（空清單就全拿掉）。"""
+        self.more_pos = list(spots)
 
     def show(self, on):
         self.root.enabled = on and self.on
