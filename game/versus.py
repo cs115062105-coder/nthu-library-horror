@@ -62,7 +62,7 @@ ALERT_DELAY = 6.0      # 平衡：室友翻到考古題後，過幾秒抓人的�
 # 技能平衡（使用者：所有技能平衡一下，不要有些太強）。一局 6 分鐘，冷卻 60 秒大約能用 5–6 次。
 # 原則：資訊類技能給「大概」不給精確；位移類不能跟腎上腺素疊；每個技能對方都有辦法應對。
 CHARS = {
-    "catcher": {"senior": ("學長", "探查", "顯示室友在哪一層、大概哪一帶（範圍很大，走到那層後標 3 秒）。室友會察覺被探查。被騙子學弟騙到時會出現「訊號異常」。", 45),
+    "catcher": {"senior": ("學長", "探查", "顯示室友在哪一層、大概哪一帶（範圍很大，3 秒）。室友會察覺被探查。被騙子學弟騙到時會出現「訊號異常」。", 45),
                 "athlete": ("體保生", "全力衝刺", "全場最快的腿、最靈的耳朵：平常就比別人快 10%，跑步聲 30 公尺外就聽得到（別人 22），6 公尺內連走路聲都聽得到。按 Q 全力衝刺 10 秒，跑速 ×1.6，冷卻只要 35 秒（衝完喘 1 秒）", 35),
                 "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯、電梯鎖住 20 秒，馬上知道室友在不在這層（沒人冷卻退一半）。"
                           "前 10 秒室友不能開始翻考古題，他去按樓梯電梯會響警鈴；你在這層跑步變 3.4。"
@@ -121,7 +121,6 @@ CLONE_MODES = {"walk": (14.0, 1.25, (7.0, 13.0)), "run": (6.0, 3.2, (12.0, 20.0)
 CLONE_SWAP = (4.0,)   # 跟同層穿一樣衣服的路人互換位置（整層隨機挑，太近的不算）
 LIE_CD = 35.0         # 騙子學弟被動：騙過一次後幾秒內被查到是真的位置（使用者 12/16）
 PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
-PROBE_HOLD = 20.0     # 探查到別層：人走到那層之前，驚嘆號最多保留幾秒（到了才開始算 3 秒）
 MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
 TASK_TIME = 4.0        # 翻書櫃要幾秒（站點版）
 NERD_TASK_TIME = 2.0   # 書呆子刪去法準備好時，翻書只要幾秒
@@ -1722,12 +1721,7 @@ class Versus:
         self.book_screen.enabled = self.blind > 0
         if self.pings:
             for pg in self.pings:
-                if pg[3] > 0 and pg[0] != self.view:
-                    pg[3] -= dt          # 探查：人還沒到那層，3 秒先不開始算（最多等 PROBE_HOLD 秒）
-                    if pg[3] <= 0:
-                        pg[2] = 0
-                else:
-                    pg[2] -= dt
+                pg[2] -= dt
             self.pings = [pg for pg in self.pings if pg[2] > 0]
             here = [pg[1] for pg in self.pings if pg[0] == self.view]
             g.minimap.mark(here[-1] if here else None)
@@ -1781,9 +1775,9 @@ class Versus:
             return              # 同學罩我的標記正在顯示，小地圖先讓給它
         g.minimap.mark(spot)
 
-    def ping(self, f, pos, seconds=6, hold=0.0):
+    def ping(self, f, pos, seconds=6):
         """在小地圖上標驚嘆號（只有看著那一層時才畫出來）。"""
-        self.pings.append([f, Vec3(pos), seconds, hold])
+        self.pings.append([f, Vec3(pos), seconds])
 
     # ---------- 巡館：監視器、廁所 ----------
     def open_cctv(self):
@@ -2714,7 +2708,7 @@ class Versus:
                 g.show_hint(f"探查：室友在 {'、'.join(self.probe_hits)}！（到那層看小地圖的驚嘆號）", 3, level="report")
             else:
                 g.show_hint(f"探查：室友現在在 {m['f']}！（到那層看小地圖的驚嘆號）", 3, level="report")
-            self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 3, hold=PROBE_HOLD)
+            self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 3)
             if m.get("fake"):          # 使用者 12/16：被騙子學弟騙到時學長知道這次可能是假的（但不知道真的在哪）
                 g.play("beep", volume=0.4)
                 g.show_hint(f"探查：{m['f']}……訊號異常！這次的位置可能是假的。", 3.5, level="danger")
