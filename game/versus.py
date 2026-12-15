@@ -429,12 +429,12 @@ class Versus:
                 Text(parent=pr.avatar.root, text=f"隊友{pr.n}" if len(self.mates()) > 1 else "隊友",
                      y=2.15, origin=(0, 0), scale=8, billboard=True, color=color.rgb32(120, 230, 140))
         g.place_player()
-        if self.role == "roommate":     # 室友一開始就坐在 2F–6F 隨便一層的空位
-            f = random.choice([f for f in UPPER if self.spots[f]] or UPPER)
+        if self.role == "roommate":     # 室友一開始就坐在 2F–6F 某一層的空位
+            f = self.start_floor()
             self.go_to(f, "up")
             free = self.free_seats()
             if free:
-                self.sit(random.choice(free))
+                self.sit(self.start_seat(f, free))
         elif self.role == "librarian" and self.desk:
             g.player.position = g.safe_spot(cell_pos(*self.desk["cell"])) + Vec3(0, 0.1, 0)
         self.set_view(self.floor)
@@ -1124,6 +1124,24 @@ class Versus:
         g.show_hint(f"{self.floor}", 1.5, level="minor")
 
     # ---------- 座位 ----------
+    # 使用者（12/16）：室友不能出生在同一個地方；樓層越高（離出口越遠）坐得離那層考古題越近，越低越遠
+    START_NEAR = {"2F": 0.85, "3F": 0.68, "4F": 0.5, "5F": 0.32, "6F": 0.15}   # 空位照離考古題的遠近排，挑第幾成的位置
+
+    def start_floor(self):
+        """每個室友分到不同樓層：兩台用同一個種子洗牌，照編號順序拿（不用另外同步）。"""
+        floors = [f for f in UPPER if self.spots[f]] or list(UPPER)
+        random.Random(self.seed + 41).shuffle(floors)
+        mates = sorted(pid for pid, rl in self.roster.items() if rl == "roommate")
+        return floors[mates.index(self.me) % len(floors)] if self.me in mates else floors[0]
+
+    def start_seat(self, f, free):
+        task = next((t for t in self.tasks if t["floor"] == f), None)
+        if task is None:
+            return random.choice(free)
+        order = sorted(free, key=lambda i: (self.spots[f][i][0] - task["pos"]).length())
+        q = self.START_NEAR.get(f, 0.5) + random.uniform(-0.1, 0.1)
+        return order[min(len(order) - 1, max(0, int(q * len(order))))]
+
     def free_seats(self):
         """空位子（每 0.25 秒算一次就好：按 E 的提示每幀都會問，以前每幀把每張椅子對每個路人比一遍）。"""
         c = getattr(self, "_seat_cache", None)

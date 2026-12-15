@@ -244,6 +244,13 @@ def child_multi(idx):
         assert v.warn_limit == versus.HIDE_WARN_LIMIT + 1 and v.cd_mult() == 0.75, f"少人補強不對 {v.warn_limit} {v.cd_mult()}"
     else:
         assert v.warn_limit == versus.HIDE_WARN_LIMIT and v.cd_mult() == 1.0, f"多人那邊不該補強 {v.warn_limit}"
+        mates = sorted(k for k, r in v.roster.items() if r == "roommate")
+        me0, fl = v.me, []
+        for k in mates:
+            v.me = k
+            fl.append(v.start_floor())
+        v.me = me0
+        assert len(set(fl)) == len(fl), f"室友出生在同一層 {fl}"
     _steps(app, 60)
     _wait(app, lambda: all(p.s for p in v.peers.values()), 120, "收到每個人的位置")
     if v.role == "catcher":
