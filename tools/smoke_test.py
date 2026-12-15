@@ -185,7 +185,10 @@ def child_duo(side):
         v.clear_clones(-7)
         from npc import to_cell as to_cell_fn
         g.player.position = p0
-        v.swap_with_lookalike(p0)                    # 跟穿一樣的路人換位置（找不到就閃 1 公尺），都不能卡進牆
+        swapped = v.swap_with_lookalike(p0)          # 跟整層穿一樣的路人換位置（坐著的就坐他的位子）
+        if v.seat is not None:
+            v.stand_up()
+        assert swapped, "影分身這層找不到穿一樣的路人"
         assert to_cell_fn(g.player.position) in v.world_of(v.floor).walkable, "影分身換位置換到牆裡"
         g.player.position = p0
         v.char = "worker"
