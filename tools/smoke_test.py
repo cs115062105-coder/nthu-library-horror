@@ -165,6 +165,35 @@ def child_duo(side):
     g.dialog.talk([("旁白", "答題中被抓")], quiz=("1+1=?", ["1", "2", "3", "4"], 1))   # 12/8：答題時回合結束，答題卡卡到下一場
     g.dialog.ask()
     _steps(app, 3)
+    old_char = v.char                            # 12/16 角色平衡：騙子假樓層、影分身走路、工讀生兩層、糾察解封保護
+    if v.role == "roommate":
+        v.char = "faker"
+        f, _p, lied = v.report_spot(5.0)
+        assert lied and f != v.floor and f in versus.FLOORS, f"騙子學弟被探查應該報假樓層（{f}）"
+        v.char = "twin"
+        p0 = Vec3(g.player.position)
+        v.spawn_clones(v.floor, p0.x, p0.z, v.clone_dirs(), list(v.cur_outfit), owner=-7)
+        assert len(v.clones) == 2, "影分身沒有兩個"
+        _steps(app, 60)
+        moved = [(c["n"].root.position - p0).length() for c in v.clones if c["owner"] == -7]
+        assert moved and all(k > 0.3 for k in moved), f"分身沒有走：{moved}"
+        v.clear_clones(-7)
+        v.char = "worker"
+        v.lift = {"t": 99.0, "dir": None, "n": 0, "full": 99.0}
+        for _ in range(4):
+            v.input("w" if v.floor != "6F" else "s")
+        i = versus.FLOORS.index(v.floor) + v.lift["n"]
+        assert 1 <= abs(v.lift["n"]) <= versus.LIFT_MAX and 0 <= i < 6, f"運書電梯層數不對 {v.lift}"
+        v.lift = None
+    else:
+        v.char, keep = "guard", (v.time_left, v.skill_cd)
+        v.time_left, v.skill_cd = v.round - versus.HEADSTART - 1, 0
+        v.relock[v.floor] = 5.0
+        v.use_skill()
+        assert v.my_lock is None and v.skill_cd == 0, "糾察隊長剛解封的樓層不該能再鎖"
+        v.relock.clear()
+        v.time_left, v.skill_cd = keep
+    v.char = old_char
     if v.role == "roommate":
         v.done = set(range(versus.NEED))        # 假裝考古題都拿齊了：出口那層要出現「從出口溜出去」
         for _ in range(30):
