@@ -77,7 +77,7 @@ CHARS = {
                  "shy": ("社恐", "隱身", "6 秒內抓人的看不到你，也聽不到你的腳步聲（坐著、做任務時不能用）。", 50),
                  # 使用者（12/3）：不用走樓梯就能上下樓，防抓人的守樓梯口
                  # 使用者（12/3）：影分身——被追的時候讓鬼猜錯人；抓到分身不算抓錯，只會愣住
-                 "twin": ("影分身", "分頭行動", "原地冒煙，你跟這層一個穿一樣的路人互換位置，原地再變出 2 個分身。"
+                 "twin": ("影分身", "分頭行動", "原地冒煙，你跟這層隨便一個穿一樣的路人互換位置（他坐著你就坐他的位子），原地再變出 2 個分身。"
                           "走路時開：分身像路人一樣走 14 秒；跑步時開：分身往兩邊狂奔 6 秒。"
                           "抓人的抓到分身不算抓錯，但會愣住 3 秒，分身全部散掉。", 45),
                  "worker": ("工讀生", "運書電梯", "按 Q 後站著不動 5 秒（跳兩層 8 秒），用 W／S 選往上或往下（最多兩層），時間到就到那層差不多同一個位置"
@@ -107,7 +107,7 @@ CLOAK = 6.0          # 使用者 12/10：社恐太弱 → 4 秒拉長到 6 秒�
 # 影分身（使用者 12/16）：開技當下在走路 → 分身像路人走 14 秒；在跑 → 分身狂奔 6 秒。抓到分身愣 3 秒
 CLONE_STUN = 3.0
 CLONE_MODES = {"walk": (14.0, 1.25, (7.0, 13.0)), "run": (6.0, 3.2, (12.0, 20.0))}   # 秒數、速度、目的地距離
-CLONE_SWAP = (4.0, 60.0)   # 跟同層穿一樣衣服、正在走動的路人互換位置（整層找，太近的不算）
+CLONE_SWAP = (4.0,)   # 跟同層穿一樣衣服的路人互換位置（整層隨機挑，太近的不算）
 LIE_CD = 35.0         # 騙子學弟被動：騙過一次後幾秒內被查到是真的位置（使用者 12/16）
 PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
 MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
@@ -1745,32 +1745,55 @@ class Versus:
         self.g.show_hint(f"換好了：現在穿{wear(o)}。", 3, level="good")
 
     def swap_with_lookalike(self, p):
-        """影分身（使用者 12/16 選 A）：跟同層穿一樣、正在走動的路人互換位置；找不到就在煙裡往旁邊閃 1 公尺。"""
+        """影分身（使用者 12/16）：跟這層（整層隨便一個）穿一樣衣服的路人互換位置。
+        他坐著的話：你坐到他的位子，他站到你原本的地方。找不到人就在煙裡往旁邊閃 1 公尺。"""
         g = self.g
         cur = tuple(self.cur_outfit)
+        spots = self.spots.get(self.floor, [])
         cands = []
         for i, n in enumerate(self.crowds[self.floor].npcs):
-            d = (n.root.position - p).length()
-            if (getattr(n, "outfit", None) and tuple(n.outfit) == cur and n.mode == "walk" and n.root.enabled
-                    and not getattr(n, "away", False) and CLONE_SWAP[0] <= d <= CLONE_SWAP[1]):
-                cands.append((d, i, n))
+            if not (getattr(n, "outfit", None) and tuple(n.outfit) == cur and n.root.enabled):
+                continue
+            if (n.root.position - p).length() < CLONE_SWAP[0]:
+                continue
+            sitting = n.mode == "read" if self.host else getattr(n, "net_pose", None) == 2
+            if self.host and (n.mode not in ("walk", "to_seat", "read") or getattr(n, "away", False)
+                              or getattr(n, "exit", None) is not None):
+                continue
+            seat = None
+            if sitting:
+                near = [(((sp[0] - n.root.position).length()), k) for k, sp in enumerate(spots)]
+                d, k = min(near) if near else (9, None)
+                if d > 0.6:
+                    continue
+                seat = k
+            cands.append((i, n, seat))
         if not cands:
             a = random.uniform(0, 360)
             g.player.position = g.safe_spot(p + Vec3(math.sin(math.radians(a)), 0, math.cos(math.radians(a)))) + Vec3(0, 0.1, 0)
             return False
-        _, i, n = min(cands, key=lambda e: e[0])
+        i, n, seat = random.choice(cands)
         there = Vec3(n.root.x, 0, n.root.z)
         self.move_npc(self.floor, i, p)
         self.net.send({"t": "npcmove", "f": self.floor, "i": i, "x": round(p.x, 2), "z": round(p.z, 2)})
-        g.player.position = g.safe_spot(there) + Vec3(0, 0.1, 0)
+        if seat is not None:
+            self.sit(seat)
+        else:
+            g.player.position = g.safe_spot(there) + Vec3(0, 0.1, 0)
         self.puff(self.floor, there)
         return True
 
     def move_npc(self, f, i, pos):
-        """把某層第 i 個路人搬到 pos（開房間那台算路人，加入的那台跟著它的位置走）。"""
+        """把某層第 i 個路人搬到 pos（開房間那台算路人，加入的那台跟著它的位置走）。坐著的會站起來，位子讓出來。"""
         if not self.host or not 0 <= i < len(self.crowds[f].npcs):
             return
         n = self.crowds[f].npcs[i]
+        if n.mode in ("read", "to_seat"):      # 坐著的位子不放回空位清單：影分身本人馬上坐上去
+            if n.mode == "to_seat":
+                self.crowds[f].release(n.seat)
+            n.seat, n.timer = None, None
+            n.mode, n.trips = "walk", n.rng.randint(1, 3)
+            n.stand()
         n.root.position = Vec3(pos.x, 0, pos.z)
         n.goal, n.path = None, []
         n.pause = n.rng.uniform(0.3, 1.2)
