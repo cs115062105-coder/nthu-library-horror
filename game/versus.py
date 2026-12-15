@@ -337,8 +337,8 @@ class Versus:
         self.sprint = 0.0           # 同學罩我的衝刺：>0 加速、跑步沒聲音
         self.slip = 0.0
         self.blind = 0.0
-        self.ping_t = 0.0
-        self.ping_at = None         # (樓層, 位置)
+        self.pings = []             # [[樓層, 位置, 剩幾秒], ...]：多人時好幾個標記可以同時在（不會互蓋）
+        self.probe_hits = []        # 這次探查收到的樓層（多個室友各回一次）
         self.fx_id = 0
         # 巡館
         self.target = None          # AI 室友：(樓層, 第幾個路人)
@@ -1719,10 +1719,13 @@ class Versus:
         if self.blind > 0:
             self.blind -= dt
         self.book_screen.enabled = self.blind > 0
-        if self.ping_t > 0:
-            self.ping_t -= dt
-            on = self.ping_t > 0 and self.ping_at[0] == self.view
-            g.minimap.mark(self.ping_at[1] if on else None)
+        if self.pings:
+            for pg in self.pings:
+                pg[2] -= dt
+            self.pings = [pg for pg in self.pings if pg[2] > 0]
+            here = [pg[1] for pg in self.pings if pg[0] == self.view]
+            g.minimap.mark(here[-1] if here else None)
+            g.minimap.mark_more(here[:-1])
         for i, (bg, t) in enumerate(self.slots):
             on = self.mode == "hide" and not self.hud.on
             bg.enabled = t.enabled = on
@@ -1768,14 +1771,13 @@ class Versus:
             to = spot - g.player.position
             to.y = 0
             g.fade_bang(to.length(), hide=self.doing is not None)   # 靠近淡掉，翻書時藏起來（看得到鬼有沒有來）
-        if self.ping_t > 0 and self.ping_at and self.ping_at[0] == self.view:
+        if any(pg[0] == self.view for pg in self.pings):
             return              # 同學罩我的標記正在顯示，小地圖先讓給它
         g.minimap.mark(spot)
 
     def ping(self, f, pos, seconds=6):
         """在小地圖上標驚嘆號（只有看著那一層時才畫出來）。"""
-        self.ping_at = (f, Vec3(pos))
-        self.ping_t = seconds
+        self.pings.append([f, Vec3(pos), seconds])
 
     # ---------- 巡館：監視器、廁所 ----------
     def open_cctv(self):
@@ -1905,6 +1907,7 @@ class Versus:
             return
         name, skill, _, cd = CHARS[self.role][self.char]
         if self.char == "senior":
+            self.probe_hits = []
             self.net.send({"t": "probe"})
             g.show_hint("探查中……", 1.5, level="minor")
         elif self.char == "athlete":
@@ -2667,9 +2670,10 @@ class Versus:
                 self.skill_cd = min(self.skill_cd, full / 2)     # 使用者 12/16：冷卻 50 秒、空鎖退一半
                 g.show_hint(f"{m['f']} 沒人。封鎖空樓層，冷卻退一半。", 3, level="info")
         elif t == "unping" and not mate:      # 變裝達人換裝：之前標的位置作廢
-            if self.ping_t > 0 and self.role == "catcher":
-                self.ping_t = 0.0
+            if self.pings and self.role == "catcher":
+                self.pings = []
                 g.minimap.mark(None)
+                g.minimap.mark_more([])
                 g.show_hint("小地圖上的驚嘆號突然不見了……有人換了衣服？", 2.5, level="info")
         elif t == "misread" and not mate:
             g.play("sting", volume=0.35)
@@ -2699,8 +2703,9 @@ class Versus:
                         "你覺得背後有人在打量你……（剛騙過人，這次沒騙成）" if self.char == "faker" else "你覺得背後有人在打量你……",
                         2.5, level="good" if lied else "danger")
         elif t == "probed":
-            if len(self.foes()) > 1:
-                g.show_hint(f"探查：有一個室友在 {m['f']}！（到那層看小地圖的驚嘆號）", 3, level="report")
+            if len(self.foes()) > 1:     # 多人：每個室友各回一次，提示列出全部（之前後到的會蓋掉先到的）
+                self.probe_hits.append(m["f"])
+                g.show_hint(f"探查：室友在 {'、'.join(self.probe_hits)}！（到那層看小地圖的驚嘆號）", 3, level="report")
             else:
                 g.show_hint(f"探查：室友現在在 {m['f']}！（到那層看小地圖的驚嘆號）", 3, level="report")
             self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 3)
@@ -3061,6 +3066,8 @@ class Versus:
             e.enabled = True
         g.player.camera_pivot.rotation_z = 0
         g.minimap.mark(None)
+        g.minimap.mark_more([])
+        self.pings = []
         g.librarian.root.enabled = True
         g.hide_note()
 
