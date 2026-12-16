@@ -304,6 +304,8 @@ def child_multi(idx):
     assert len(v.peers) == 3, f"應該看到 3 個其他玩家（{len(v.peers)}）"
     assert all(p.avatar is not None for p in v.peers.values()), "有玩家沒有身體"
     assert v.role == ("catcher" if idx == 0 else "roommate"), f"{idx} 號角色不對：{v.role}"
+    twins = max(sum(1 for n in c.npcs if getattr(n, "twin", False)) for c in v.crowds.values())
+    assert twins >= 7, f"1 對 3 每層穿一樣的路人應該變多（最多才 {twins} 個）"     # 使用者 12/16：鬼勝率太高
     if v.role == "catcher":      # 1 對 3：少人的鬼抓錯上限 +1、技能冷卻 75%
         assert v.warn_limit == versus.HIDE_WARN_LIMIT + 1 and v.cd_mult() == 0.75, f"少人補強不對 {v.warn_limit} {v.cd_mult()}"
     else:

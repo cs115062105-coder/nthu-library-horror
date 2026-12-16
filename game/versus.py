@@ -45,6 +45,7 @@ HIDE_WARN_LIMIT = 2    # 平衡：躲貓貓每層只有 3–4 個穿一樣的人
 WRONG_CD = 5.0         # 平衡：抓錯之後同學跟你理論，5 秒內不能再抓
 CROWD = {"1F": (5, 8), "2F": (4, 6), "3F": (4, 6), "4F": (5, 10), "5F": (5, 10), "6F": (5, 10)}   # 每層（走動、坐著）
 LOOK_READERS, LOOK_WALKERS = 2, 1     # 躲貓貓：每層跟室友穿一樣的同學（坐著的、走動的）
+LOOK_PER_MATE = (1, 1)   # 使用者 12/16：多人時每多一個室友，每層再多幾個穿一樣的（坐、走）；1v2 = 5 個
 ROLE_NAME = {"catcher": "抓人的", "roommate": "偷卷室友", "librarian": "館員"}
 ITEM_NAME = {"water": "一瓶水", "boost": "腎上腺素", "book": "一本書", "ask": "問館員", "cover": "同學罩我"}
 TOILET_USES = 2
@@ -110,7 +111,7 @@ LOCK_FAST = 3.4 / 3.2   # 使用者（12/3）：糾察隊長在自己封鎖的�
 TRAP_TIME = 75.0
 TRAP_MAX_CHARGE, TRAP_RECHARGE, TRAP_MAX_ON = 2, 18.0, 4   # 使用者 12/16：場上 3→4 顆   # 存幾顆、幾秒回一顆、場上最多幾顆
 # 多人平衡（使用者 12/15：少人的一方要加強；同晚：太強了 → 減半）：少 2 人以上抓錯上限 +1；技能冷卻乘這個
-UNDERDOG_CD = {0: 1.0, 1: 0.85, 2: 0.75}
+UNDERDOG_CD = {0: 1.0, 1: 1.0, 2: 0.75}   # 使用者 12/16：1 鬼對 2 人鬼勝率 100% → 1v2 不再減冷卻
 TRAP_RADIUS, TRAP_HIDE = 3.5, 2.0                          # 感應半徑、放下後幾秒隱形（也是幾秒後才開始感應）
 TRAP_OUTLINE, TRAP_SLOW, TRAP_SLOW_TIME = 3.0, 0.75, 2.5   # 室友輪廓亮幾秒、減速成幾倍、減速幾秒
 SPEEDREAD = 12.0
@@ -417,7 +418,8 @@ class Versus:
             sitting = [n for n in crowd.npcs if n.mode == "read"]
             walking = [n for n in crowd.npcs if n.mode == "walk"]
             if self.mode == "hide":
-                for n in sitting[:LOOK_READERS] + walking[:LOOK_WALKERS]:
+                more = max(0, self.team("roommate") - 1)
+                for n in sitting[:LOOK_READERS + more * LOOK_PER_MATE[0]] + walking[:LOOK_WALKERS + more * LOOK_PER_MATE[1]]:
                     dress_outfit(n, self.outfit)
                     n.twin = True
                     n.outfit = tuple(self.outfit)
@@ -1118,7 +1120,7 @@ class Versus:
             msg += (f"\n{nc} 鬼對 {nr} 室友：考古題全隊共用 {self.need} 份，任何一個室友溜出去就贏；"
                     f"{'抓光所有室友' if nr > 1 else '抓到室友'}鬼才贏。被抓的人改當觀戰。")
             k = self.underdog(self.role)
-            if k:
+            if k and self.cd_mult() < 1:     # 1v2 不補（使用者 12/16），只有 1v3 有
                 msg += f"\n你們人比較少：每人可以抓錯 {self.warn_limit} 次，技能冷卻只要 {int(self.cd_mult() * 100)}%。"
         if self.mode == "hide":
             self.show_brief()            # 任務卡已經寫了這些，不用再跳一大段提示
