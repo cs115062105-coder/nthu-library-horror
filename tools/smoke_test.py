@@ -336,6 +336,8 @@ def child_multi(idx):
             f"同層兩個探查驚嘆號應該都在（{g.minimap.bang_pos} {g.minimap.more_pos}）"
         assert any(pg[0] == other for pg in v.pings), "別層的探查標記被同層的蓋掉了"
         v.pings = []
+        if os.environ.get("TJ_SHOT_DIR"):
+            _steps(app, 90)                       # 等室友那邊先拍隊友名單，不然這局已經結束了
         v.grab(None, 1)                           # 抓到 1 號室友
         assert v.peers[1].out and not v.over, "抓到一個室友就結束了（應該還有 2 個）"
     elif me == 1:

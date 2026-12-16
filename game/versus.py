@@ -2552,7 +2552,8 @@ class Versus:
         if getattr(h, "team_t", None) is None:
             h.team_bg = ui_quad(h.left, hud_tex("panel"), origin=(-0.5, 0.5), position=(0.015, 0.27), scale=(0.3, 0.1),
                                 z=0.05)
-            h.team_t = Text(parent=h.left, position=(0.035, 0.26), scale=0.9, color=color.rgb32(200, 235, 205))
+            h.team_t = Text(parent=h.left, position=(0.035, 0.26), scale=0.9, line_height=1.35,
+                            color=color.rgb32(200, 235, 205))
         lines = []
         for pr in sorted(self.mates(), key=lambda p: p.n):
             who = CHARS.get(pr.role, {}).get(pr.char, ("?",))[0] if pr.char else "?"
@@ -2563,10 +2564,12 @@ class Versus:
             h.team_t.text = txt
         top = h.panel.y - h.panel.scale_y - 0.012
         h.team_bg.enabled = bool(txt)
-        if txt:
+        if txt:      # 12/16 使用者：黑框要對齊 → 跟上面面板同寬、上下邊一樣
+            pad = 0.016
             h.team_bg.y = top
-            h.team_t.y = top - 0.012
-            h.team_bg.scale = (max(text_w(l, 0.9) for l in lines) + 0.05, 0.036 * len(lines) + 0.022)
+            h.team_t.y = top - pad
+            n = len(lines)        # 最後一行不算行距，不然底下會比上面空
+            h.team_bg.scale = (h.panel.scale_x, ((n - 1) * 1.35 + 1) * Text.size * h.team_t.scale_y + pad * 2.2)
 
     # ---------- 收訊息 ----------
     def handle(self, m):
