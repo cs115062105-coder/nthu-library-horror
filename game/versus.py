@@ -471,9 +471,11 @@ class Versus:
         if self.role == "roommate":     # 室友一開始就坐在 2F–6F 某一層的空位
             f = self.start_floor()
             self.go_to(f, "up")
-            free = self.free_seats()
-            if free:
-                self.sit(self.start_seat(f, free))
+            where = self.start_spot(f, self.free_seats())
+            if where and where[0] == "seat":
+                self.sit(where[1])
+            elif where:
+                g.player.position = where[1] + Vec3(0, 0.1, 0)
         elif self.role == "librarian" and self.desk:
             g.player.position = g.safe_spot(cell_pos(*self.desk["cell"])) + Vec3(0, 0.1, 0)
         self.set_view(self.floor)
@@ -1218,7 +1220,10 @@ class Versus:
 
     # ---------- 座位 ----------
     # 使用者（12/16）：室友不能出生在同一個地方；樓層越高（離出口越遠）坐得離那層考古題越近，越低越遠
-    START_NEAR = {"2F": 0.85, "3F": 0.68, "4F": 0.5, "5F": 0.32, "6F": 0.15}   # 空位照離考古題的遠近排，挑第幾成的位置
+    # 使用者 12/17：「沒有越高樓層離考古題越近」→ 以前照每層空位的「遠近排名」挑，各層座位分布差很多
+    # （3F 最近的位子也要走 70 公尺，2F 最遠才 44），結果 2F 反而比 6F 近。改成照實際走路距離挑：
+    START_WALK = {"2F": 60.0, "3F": 48.0, "4F": 36.0, "5F": 24.0, "6F": 14.0}   # 開局離這層考古題大約走幾公尺
+    START_SEAT_SLACK = 8.0      # 有位子在目標 ±8 公尺內就坐著開局，不然站在那個距離的走道上
 
     def start_floor(self):
         """每個室友分到不同樓層：兩台用同一個種子洗牌，照編號順序拿（不用另外同步）。"""
@@ -1227,13 +1232,40 @@ class Versus:
         mates = sorted(pid for pid, rl in self.roster.items() if rl == "roommate")
         return floors[mates.index(self.me) % len(floors)] if self.me in mates else floors[0]
 
-    def start_seat(self, f, free):
+    def walk_map(self, f, pos):
+        """這層每個走得到的格子，從 pos 走過去要幾公尺（照格子走，不穿牆）。"""
+        from collections import deque
+        reach = self.world_of(f).reach()
+        start = min(reach, key=lambda k: (cell_pos(*k) - pos).length())
+        dist = {start: 0.0}
+        q = deque([start])
+        while q:
+            c = q.popleft()
+            for dc, dr in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                n = (c[0] + dc, c[1] + dr)
+                if n in reach and n not in dist:
+                    dist[n] = dist[c] + CELL
+                    q.append(n)
+        return dist
+
+    def start_spot(self, f, free):
+        """開局在哪：("seat", 位子編號) 或 ("stand", 位置)。越高樓層離考古題越近（照走路距離）。"""
         task = next((t for t in self.tasks if t["floor"] == f), None)
         if task is None:
-            return random.choice(free)
-        order = sorted(free, key=lambda i: (self.spots[f][i][0] - task["pos"]).length())
-        q = self.START_NEAR.get(f, 0.5) + random.uniform(-0.1, 0.1)
-        return order[min(len(order) - 1, max(0, int(q * len(order))))]
+            return ("seat", random.choice(free)) if free else None
+        dist = self.walk_map(f, task["pos"])
+        want = self.START_WALK.get(f, 36.0) + random.uniform(-4, 4)
+
+        def walk(p):
+            c = (round(p.x / CELL), round(-p.z / CELL))
+            near = [dist[k] for k in ((c[0] + a, c[1] + b) for a in (-1, 0, 1) for b in (-1, 0, 1)) if k in dist]
+            return min(near) if near else 999.0
+
+        seats = [i for i in free if abs(walk(self.spots[f][i][0]) - want) <= self.START_SEAT_SLACK]
+        if seats:
+            return "seat", min(seats, key=lambda i: abs(walk(self.spots[f][i][0]) - want))
+        cells = sorted(dist, key=lambda k: abs(dist[k] - want))[:6]
+        return "stand", self.g.safe_spot(cell_pos(*random.choice(cells)))
 
     def free_seats(self):
         """空位子（每 0.25 秒算一次就好：按 E 的提示每幀都會問，以前每幀把每張椅子對每個路人比一遍）。"""

@@ -322,6 +322,13 @@ def child_multi(idx):
     _wait(app, lambda: all(p.s for p in v.peers.values()), 120, "收到每個人的位置")
     if v.role == "roommate":
         assert g.hud.team_t.text.count("隊友") == 2, f"隊友狀態列不對：{g.hud.team_t.text!r}"
+        # 使用者 12/17：越高樓層開局離考古題越近（照走路距離）
+        task = next(t for t in v.tasks if t["floor"] == v.floor)
+        dist = v.walk_map(v.floor, task["pos"])
+        p = g.player.position
+        here = min(dist, key=lambda k: (versus.cell_pos(*k) - p).length())
+        want = v.START_WALK[v.floor]
+        assert abs(dist[here] - want) <= 14, f"{v.floor} 開局離考古題走 {dist[here]:.0f} 公尺（應該約 {want:.0f}）"
         if os.environ.get("TJ_SHOT_DIR") and idx == 1:
             v.close_brief()
             _steps(app, 2)
