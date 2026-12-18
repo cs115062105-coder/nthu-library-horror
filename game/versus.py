@@ -121,6 +121,7 @@ CLONE_STUN = 3.0
 CLONE_MODES = {"walk": (14.0, 1.25, (7.0, 13.0)), "run": (6.0, 3.2, (12.0, 20.0))}   # 秒數、速度、目的地距離
 CLONE_SWAP = (4.0,)   # 跟同層穿一樣衣服的路人互換位置（整層隨機挑，太近的不算）
 LIE_CD = 35.0         # 騙子學弟被動：騙過一次後幾秒內被查到是真的位置（使用者 12/16）
+GRAB_OK = 3.6         # 鬼送來的抓人位置離我真正的位置多近才算數（按 E 的距離 2.4 + 延遲容錯）
 PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
 MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
 TASK_TIME = 4.0        # 翻書櫃要幾秒（站點版）
@@ -1416,18 +1417,11 @@ class Versus:
             self.finish("catcher", "抓到了！就是他，在偷卷！")
             return
         if i is None:
+            # 使用者 12/18：影分身換位傳走了還被算抓到 → 鬼這台看到的位置可能是舊的，
+            # 改成送「我在這裡抓你」給被抓的那台，由他用自己真正的位置判定（grab_try → caught / grab_miss）
             g.play("punch")
-            pr = self.peers.get(pid)
-            if pr is not None:
-                pr.out = True
-                if pr.avatar is not None:
-                    pr.avatar.root.enabled = False
-            self.n_caught = getattr(self, "n_caught", 0) + 1
-            self.net.send({"t": "caught", "who": pid})
-            self.after_out()
-            if not self.over:
-                k = self.standing("roommate")
-                g.show_hint(f"抓到一個室友！他出局了，還剩 {k} 個。", 3, level="good")
+            p = g.player.position
+            self.net.send({"t": "grab_try", "to": pid, "f": self.floor, "x": round(p.x, 2), "z": round(p.z, 2)})
             return
         self.warnings += 1
         self.grab_cd = WRONG_CD
@@ -2254,7 +2248,7 @@ class Versus:
         self.cover.enabled = self.cover_text.enabled = covered
         self.cover_text.y = 0.33 if self.brief.enabled else 0       # 任務卡在下面，倒數字移上去
         if self.brief_t > 0:
-            self.brief_t -= time.dt
+            self.brief_t -= min(time.dt, 0.1)     # 開局第一幀常常卡好幾秒（電腦慢），別一下就把任務卡關掉
             if self.brief_t <= 0:
                 self.close_brief()
         elif self.brief.enabled and getattr(self, "brief_seated", False) and self.seat is None:
@@ -2658,8 +2652,35 @@ class Versus:
                 g.show_hint(f"館員盤查錯人了。（{pr.warn}/{cap}）", 2.5, level="report")
             if pr.out:
                 self.after_out()
+        elif t == "grab_try":        # 鬼說他抓到我了：用我自己真正的位置判定（使用者 12/18）
+            p = g.player.position
+            d = (Vec3(m["x"], 0, m["z"]) - Vec3(p.x, 0, p.z)).length()
+            ok = (not self.out and not self.over and self.role == "roommate" and m.get("f") == self.floor
+                  and not self.in_car() and d <= GRAB_OK)
+            if ok:
+                self.net.send({"t": "caught", "who": self.me, "by": pid})
+                g.play("punch")
+                self.become_spectator("你被抓到了！改當觀戰：可以自由走動、走樓梯（別人看不到你）。"
+                                      "隊友任何一個溜出去，全隊就贏！")
+                self.after_out()
+            else:
+                self.net.send({"t": "grab_miss", "to": pid, "who": self.me})
+                if not self.out and not self.over:
+                    g.show_hint("鬼撲了個空！好險，你剛好不在那裡。", 2.5, level="good")
+        elif t == "grab_miss":
+            g.show_hint("撲了個空！他剛剛已經不在那裡了（不算抓錯）。", 2.5, level="info")
         elif t == "caught":          # 某個室友被抓了（多人：被抓的改當觀戰）
             who = m.get("who")
+            if m.get("by") == self.me and who in self.peers:      # 我抓到的（對方確認過）
+                pr = self.peers[who]
+                pr.out = True
+                if pr.avatar is not None:
+                    pr.avatar.root.enabled = False
+                self.n_caught = getattr(self, "n_caught", 0) + 1
+                self.after_out()
+                if not self.over:
+                    g.show_hint(f"抓到一個室友！他出局了，還剩 {self.standing('roommate')} 個。", 3, level="good")
+                return
             if who == self.me:
                 g.play("punch")
                 self.become_spectator("你被抓到了！改當觀戰：可以自由走動、走樓梯（別人看不到你）。"

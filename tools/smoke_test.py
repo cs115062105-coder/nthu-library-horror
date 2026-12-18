@@ -347,8 +347,24 @@ def child_multi(idx):
         v.pings = []
         if os.environ.get("TJ_SHOT_DIR"):
             _steps(app, 90)                       # 等室友那邊先拍隊友名單，不然這局已經結束了
-        v.grab(None, 1)                           # 抓到 1 號室友
-        assert v.peers[1].out and not v.over, "抓到一個室友就結束了（應該還有 2 個）"
+        # 使用者 12/18：抓人改成被抓的那台用自己真正的位置判定 → 離很遠「抓」要撲空、不算抓錯
+        misses = []
+        orig_show = g.show_hint
+        g.show_hint = lambda msg, *a, **k: (misses.append(msg), orig_show(msg, *a, **k))[1]
+        g.player.position = Vec3(9999, 0.1, 9999)
+        v.grab(None, 1)
+        _wait(app, lambda: any("撲了個空" in x for x in misses), 60, "離很遠抓 1 號要撲空")
+        assert not v.peers[1].out and v.warnings == 0, "撲空不該算抓到、也不該算抓錯"
+        g.show_hint = orig_show
+        _wait(app, lambda: v.peers[1].s and v.peers[1].s.get("f"), 60, "收到 1 號的位置")
+        s1 = v.peers[1].s
+        if s1["f"] != v.floor:
+            v.go_to(s1["f"], "up")
+        g.player.position = Vec3(s1["x"], 0.1, s1["z"])
+        v.grab_cd = 0
+        v.grab(None, 1)                           # 站在 1 號旁邊抓：他那台確認後才算
+        _wait(app, lambda: v.peers[1].out, 60, "1 號確認被抓")
+        assert not (v.over and v.winner == "catcher"), "抓到一個室友就結束了（應該還有 2 個）"   # 2 號可能已經馬上溜出去
     elif me == 1:
         _wait(app, lambda: v.out, 120, "1 號被抓、改觀戰")
         assert not v.targets() or all(lbl in ("上樓", "下樓") for _, _, lbl, _ in v.targets()), "觀戰的人還能做事"
