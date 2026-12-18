@@ -752,6 +752,8 @@ if not VSYNC:
     _lpd("", "sync-video false")
     _vs = type(window).vsync
     type(window).vsync = property(_vs.fget, lambda self, v: _vs.fset(self, 144 if v is True else v))
+import crashguard
+crashguard.install_input_guards()     # 按鍵處理出錯不閃退（要在 Ursina() 之前）
 app = Ursina(title="痛扁偷卷室友", borderless=False, development_mode=False)
 if not VSYNC:
     from panda3d.core import ClockObject as _CO
@@ -800,6 +802,7 @@ app.taskMgr.add(game.diag_end, "diag_end", sort=49)
 lobby = Lobby(on_start=game.start, on_quit=application.quit, aim_camera=game.aim_menu_camera,
               music=game.bgm_volume, on_music=game.set_bgm_volume, font_path=font_path)
 lobby.game = game
+crashguard.on_error = lambda: game.show_hint("剛剛有個小錯誤，已記在 crash_log.txt，遊戲繼續。", 3)
 game.lobby = lobby          # 拆檔後 Game 的方法用 self.lobby 找大廳
 if load_setting("fullscreen", False):
     window.fullscreen = True

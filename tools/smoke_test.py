@@ -9,6 +9,7 @@ Linux 雲端沒有螢幕時會自動用 xvfb-run。設定檔和排行榜寫在�
 最後一行印「全部通過」才算過；任何一步出錯會印出錯誤並回傳失敗。
 """
 import os
+os.environ.setdefault("TJ_STRICT", "1")   # 測試時出錯要直接丟出來（遊戲本身會吞掉錯誤、記到 crash_log.txt）
 import shutil
 import subprocess
 import sys
@@ -202,8 +203,15 @@ def child_duo(side):
         p0 = Vec3(g.player.position)
         v.spawn_clones(v.floor, p0.x, p0.z, v.clone_dirs(), list(v.cur_outfit), owner=-7)
         assert len(v.clones) == 2, "影分身沒有兩個"
-        _steps(app, 60)
-        moved = [(c["n"].root.position - p0).length() for c in v.clones if c["owner"] == -7]
+        moved = []
+        for _ in range(120):                     # 電腦忙的時候一幀很久，分身可能已經走到散掉：邊走邊量
+            _steps(app, 1)
+            now = [(c["n"].root.position - p0).length() for c in v.clones if c["owner"] == -7]
+            if not now:
+                break
+            moved = now
+            if all(k > 0.3 for k in moved):
+                break
         assert moved and all(k > 0.3 for k in moved), f"分身沒有走：{moved}"
         v.clear_clones(-7)
         from npc import to_cell as to_cell_fn

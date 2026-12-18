@@ -104,6 +104,11 @@ SEARCH_SPOTS = 1
 QUIZ_KIND = {"1F": "physics", "2F": "nthu", "3F": "discrete", "4F": "riddle", "5F": "calc", "6F": "prog"}   # 找到後要答的題目       # 每層的考古題藏在哪幾格裡（只給這一帶，要一格一格翻）
 BLOCKED = {("1F", "down"): "B1 密集書庫：館員專用。", ("6F", "up"): "7F 是行政中心，不對外開放。"}
 
+KEYS_TIP = {"roommate": "WASD 走路　Shift 跑（會有腳步聲）　E 翻書櫃／坐下　1 2 道具　Q 技能　M 小地圖",
+            "catcher": "WASD 走路　Shift 跑　E 抓人　1 2 道具　Q 技能　M 小地圖",
+            "librarian": "WASD 走路　E 盤查　1 2 道具　Q 技能　M 小地圖"}
+KEYS_TIP_TIME = 60      # 開局後幾秒內畫面最下面顯示按鍵說明
+
 HELP = {
     "hide": ("2–4 台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」（選幾鬼對幾室友、幾份考古題），\n"
              "其他台按「加入」或輸入對方的 IP。人到齊就進選角大廳。多人時考古題全隊共用，被抓的人改當觀戰。\n\n"
