@@ -4,17 +4,31 @@
 · 開房間的那台每秒用 UDP 廣播一次「這裡有房間」，加入的那台按「自動找房間」就收得到，不用打 IP。
   （有些校園 Wi-Fi 會擋廣播，這時候改用 IP 加入。）
 """
+import hashlib
 import json
 import queue
 import socket
 import threading
 import time
+from pathlib import Path
 
 PORT = 50517          # 遊戲連線
 BEACON = 50518        # 找房間的廣播
 MAGIC = b"TOUJUAN1"
 HEARTBEAT = 1.0       # 每秒送一次「我還在」
 TIMEOUT = 8.0         # 對方超過這麼久都沒有任何資料（Wi-Fi 斷掉、電腦睡著）→ 當作斷線，不要卡在那裡
+
+
+def code_version():
+    """這台的遊戲版本：game/ 底下所有 .py 的雜湊（使用者 12/18：版本不同連線會出怪問題 → 加入時檢查）。"""
+    h = hashlib.sha1()
+    for f in sorted(Path(__file__).resolve().parent.glob("*.py")):
+        h.update(f.name.encode())
+        h.update(f.read_bytes().replace(b"\r\n", b"\n"))      # Windows 換行不算不同版本
+    return h.hexdigest()[:8]
+
+
+VERSION = code_version()
 
 
 def local_ip():
@@ -38,6 +52,7 @@ class Conn:
         self.alive = True
         self.last_rx = time.time()
         self.peer_hb = False          # 對方的版本有送心跳才開始算逾時（舊版不會送，免得誤判斷線）
+        self.rtt = None               # 來回延遲（秒，平滑過），心跳順便量
 
     def send_raw(self, data):
         if not self.alive:
@@ -119,7 +134,7 @@ class Net:
                     pass
                 continue
             c = self._attach(conn, pid)
-            c.send_raw((json.dumps({"t": "welcome", "pid": pid, "from": 0}) + "\n").encode())
+            c.send_raw((json.dumps({"t": "welcome", "pid": pid, "from": 0, "ver": VERSION}) + "\n").encode())
             self.inbox.put({"t": "joined", "ip": addr[0], "from": pid})
 
     def seal(self, on=True):
@@ -131,7 +146,7 @@ class Net:
         b.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         while not self.closed:
             if not self.is_full() and not getattr(self, "sealed", False):
-                info = dict(getattr(self, "info", {}), n=len(self.peers()) + 1)
+                info = dict(getattr(self, "info", {}), n=len(self.peers()) + 1, ver=VERSION)
                 data = MAGIC + json.dumps(info, ensure_ascii=False).encode()[:400]
                 for addr in ("<broadcast>", "255.255.255.255"):
                     try:
@@ -219,7 +234,7 @@ class Net:
     def _heartbeat(self, c):
         while not self.closed and c.alive:
             time.sleep(HEARTBEAT)
-            c.send_raw(b'{"t":"hb"}\n')
+            c.send_raw(b'{"t":"hb","s":%.4f}\n' % time.time())
             if c.peer_hb and time.time() - c.last_rx > TIMEOUT:
                 self._drop(c)
                 return
@@ -245,6 +260,15 @@ class Net:
                 t = m.get("t")
                 if t == "hb":
                     c.peer_hb = True
+                    if "s" in m:                     # 量延遲：原封不動丟回去
+                        c.send_raw(b'{"t":"hbr","s":%s}\n' % json.dumps(m["s"]).encode())
+                    continue
+                if t == "hbr":
+                    try:
+                        r = max(0.0, time.time() - float(m["s"]))
+                    except (KeyError, TypeError, ValueError):
+                        continue
+                    c.rtt = r if c.rtt is None else c.rtt * 0.7 + r * 0.3
                     continue
                 if t == "full":
                     self.inbox.put({"t": "fail", "why": "這個房間人數滿了（或已經開始了），請另外開房間"})
@@ -252,6 +276,12 @@ class Net:
                     c.close()
                     return
                 if t == "welcome" and not self.is_host:
+                    if m.get("ver") != VERSION:      # 兩台程式不一樣：直接擋下來，不要玩到一半出怪問題
+                        self.inbox.put({"t": "fail", "why": f"兩台遊戲版本不同（房主 {m.get('ver') or '舊版'}，你 {VERSION}），"
+                                                           "請兩台都先 git pull 更新再連"})
+                        self.closed = True
+                        c.close()
+                        return
                     self.pid = m["pid"]
                 if self.is_host:
                     m["from"] = c.pid            # 不相信對方自己填的
@@ -294,6 +324,10 @@ class Net:
             c = self.conns.get(0)
             if c and c.alive and not c.send_raw((json.dumps(msg, separators=(",", ":")) + "\n").encode()):
                 self._drop(c)
+
+    def pings(self):
+        """每條連線的延遲（毫秒）：房主這台是每個加入的人，加入的那台只有房主（編號 0）。"""
+        return {k: int(c.rtt * 1000) for k, c in self.conns.items() if c.alive and c.rtt is not None}
 
     def kick(self, pid):
         c = self.conns.get(pid)

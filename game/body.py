@@ -596,6 +596,10 @@ def top_shape(kind="jacket", build="m", hood=False):
                 k -= 0.08 * _gauss(0, y - (hem + rib + 0.025), 1, 0.018)       # 下襬上面衣服堆起來的皺摺
             if y < hem + rib:
                 k *= 0.88                                                     # 羅紋下襬
+            # 12/18 視覺升級：布料不是塑膠——往下垂的直皺摺、一點點深淺不均（側縫暗線拿掉：肩膀看起來會變窄）
+            if kind != "tee" and z > cz:
+                k -= 0.06 * max(0.0, math.sin(x * 58 + 1.3)) ** 5 * _smooth(hem + 0.2, hem + 0.02, y)
+            k *= 1 + 0.025 * math.sin(x * 47 + y * 31) * math.sin(y * 53 - z * 29)
             return shade(white, k)
         dip = _neck_dip(build)
         top = B["neck_top"]
@@ -782,7 +786,9 @@ def sleeve_shape(kind="jacket", build="m", short=False):
         cuff -= 0.33
         s = limb(Shape(), rows, white, bottom=False, top_h=0.6,
                  paint=lambda x, y, z: shade(white, 0.86 if y < cuff else
-                                             1.0 - 0.07 * _gauss(0, y + 0.3, 1, 0.03) - 0.06 * _gauss(0, y + 0.36, 1, 0.03)))
+                                             (1.0 - 0.07 * _gauss(0, y + 0.3, 1, 0.03) - 0.06 * _gauss(0, y + 0.36, 1, 0.03)
+                                              - 0.05 * _gauss(0, y + 0.5, 1, 0.025) * (z > 0))     # 前臂往上堆的皺摺
+                                             * (1 + 0.02 * math.sin(math.atan2(z, x) * 5 + y * 40))))
         r = rows[-1]
         s.loft([(r[0], r[1], r[2]), (r[0] - 0.003, r[1] - 0.003, r[2] - 0.003), (r[0] + 0.012, 0.0, 0.0)],
                shade(white, 0.35), seg=12)
@@ -868,7 +874,12 @@ def leg_shape(fit="loose", build="m"):
                  paint=lambda x, y, z: shade(white, 0.86 if y < cuff + 0.002 else
                                              1.0 - 0.1 * _gauss(0, y + 0.38, 1, 0.03) * (z < 0)
                                              - 0.06 * _gauss(0, y + 0.03, 1, 0.04) * (z > 0)
-                                             - 0.06 * _gauss(0, y + THIGH_L + 0.32, 1, 0.025)))
+                                             - 0.06 * _gauss(0, y + THIGH_L + 0.32, 1, 0.025)
+                                             # 12/18 視覺升級：膝蓋前面的橫皺摺、褲管垂下來的直摺、側縫
+                                             - 0.05 * _gauss(0, y + THIGH_L - 0.03, 1, 0.025) * (z > 0)
+                                             - (0.05 if fit == "loose" else 0.025)
+                                             * max(0.0, math.sin(math.atan2(z, x) * 3 + 0.7)) ** 6 * (y < -0.25)
+                                             - 0.05 * _gauss(0, abs(z) / max(abs(x) + abs(z), 1e-4), 1, 0.08)))
         r = rows[-1]
         cz = r[4] if len(r) > 4 else 0.0
         s.loft([(r[0], r[1], r[2], 0, cz), (r[0] - 0.003, r[1] - 0.003, r[2] - 0.003, 0, cz),
@@ -1490,7 +1501,8 @@ def hair_shape(style="short", hat=None):
         for j, th in enumerate(thetas):
             a = abs((th + 180) % 360 - 180)
             e, y_end = ends[th]
-            streak = 0.1 * (_rnd(j * 7 + 3) - 0.5) + 0.035 * math.sin(j * 1.7)
+            streak = 0.17 * (_rnd(j * 7 + 3) - 0.5) + 0.05 * math.sin(j * 1.7)     # 12/18 視覺升級：髮束深淺更明顯
+            sheen = 0.07 + 0.11 * _rnd(j * 5 + 11)
             col_o, col_i, col_c = [], [], []
             for i in range(NS):
                 t = i / (NS - 1)
@@ -1499,7 +1511,7 @@ def hair_shape(style="short", hat=None):
                 p = _hair_base(th, ph, d)
                 col_o.append(p)
                 col_i.append(_hair_base(th, ph, max(d - 0.008, 0.0)))
-                k = 0.86 + streak + 0.1 * _gauss(ph - 40, 0, 15, 1) - 0.08 * _smooth(0.7, 1.0, t)
+                k = 0.84 + streak + sheen * _gauss(ph - 40, 0, 13, 1) - 0.12 * _smooth(0.6, 1.0, t)
                 if part is not None and abs(th - part) < 2.5 and ph < hairline(th) - 6:
                     k = 0.5                                                      # 分線看得到頭皮
                 col_c.append(k)

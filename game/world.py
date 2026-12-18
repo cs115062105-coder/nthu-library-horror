@@ -925,10 +925,11 @@ class World:
             if ws.y < 0.2 or wp.y - ws.y / 2 > 0.4 or max(ws.x, ws.z) > CELL * 6:
                 continue        # 地板、懸空的東西、超大的碰撞箱（整片區域）不要
             tall = ws.y >= WALL_H - 0.3
+            # 12/18 視覺升級：暗一點、外圈大一點（AO：家具和地板的接觸感更明顯）
             add(wp.x, wp.z, ws.x / 2, ws.z / 2, e.world_rotation_y,
-                0.7 if tall else 0.4, 0.38 if tall else min(0.6, 0.3 + ws.y * 0.2))
+                0.8 if tall else 0.45, 0.5 if tall else min(0.7, 0.38 + ws.y * 0.22))
         for pos, _ in self.seats:
-            add(pos.x, pos.z, 0.22, 0.22, 0, 0.25, 0.4)
+            add(pos.x, pos.z, 0.22, 0.22, 0, 0.28, 0.5)
         if not verts:
             return
         sh = Entity(model=Mesh(vertices=verts, triangles=tris, colors=cols, static=True), color=color.white,

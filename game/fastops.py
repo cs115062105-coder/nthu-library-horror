@@ -170,6 +170,7 @@ def install_fast_update(app):
     但真正有 update() 要跑的只有十幾個。這裡把順序換一下：先看它有沒有事要做，有才去檢查祖先。
     做的事和原本完全一樣，只是不用每幀白跑幾百次檢查（雲端量 1F 每幀省約 6 ms）。
     在 Ursina() 建立後馬上呼叫（換掉引擎的每幀工作）。"""
+    import crashguard
     import ursina.main as um
     from panda3d.core import ClockObject
 
@@ -180,9 +181,15 @@ def install_fast_update(app):
             um.time.dt = um.time.dt_unscaled * application.time_scale
         um.mouse.update()
         if hasattr(um.__main__, 'update') and um.__main__.update and not application.paused:
-            um.__main__.update()
+            try:
+                um.__main__.update()
+            except Exception:
+                crashguard.report("__main__.update")
         for seq in application.sequences:
-            seq.update()
+            try:
+                seq.update()
+            except Exception:
+                crashguard.report("Sequence")
         if scene._entities_marked_for_removal:
             scene.entities = [e for e in scene.entities if e not in scene._entities_marked_for_removal]
             scene._entities_marked_for_removal.clear()
@@ -203,31 +210,37 @@ def install_fast_update(app):
                     busy.append(e)
             c[:] = [ents, len(ents), now, busy]
         for e in list(c[3]):
-            upd = getattr(e, 'update', None)
-            scripts = getattr(e, 'scripts', None)
-            if e in scene._entities_marked_for_removal:
-                continue
-            if not e.enabled or e.ignore:
-                continue
-            if paused and e.ignore_paused is False:
-                continue
-            if e.has_disabled_ancestor():
-                continue
-            if callable(upd):
-                upd()
-            if not e:
-                continue
-            if scripts:
-                for script in e.scripts:
-                    if script.enabled and hasattr(script, 'update') and callable(script.update):
-                        script.update()
-            if not e:
-                continue
-            if e.shader and hasattr(e.shader, "continuous_input"):
-                for key, value in e.shader.continuous_input.items():
-                    e.set_shader_input(key, value())
+            try:
+                _one(e, paused)
+            except Exception:            # 一個物件出錯不要讓整個遊戲閃退（crashguard：記下來、繼續跑）
+                crashguard.report(f"{type(e).__name__}.update")
         um._audio_manager.update()
         return um.Task.cont
+
+    def _one(e, paused):
+        upd = getattr(e, 'update', None)
+        scripts = getattr(e, 'scripts', None)
+        if e in scene._entities_marked_for_removal:
+            return
+        if not e.enabled or e.ignore:
+            return
+        if paused and e.ignore_paused is False:
+            return
+        if e.has_disabled_ancestor():
+            return
+        if callable(upd):
+            upd()
+        if not e:
+            return
+        if scripts:
+            for script in e.scripts:
+                if script.enabled and hasattr(script, 'update') and callable(script.update):
+                    script.update()
+        if not e:
+            return
+        if e.shader and hasattr(e.shader, "continuous_input"):
+            for key, value in e.shader.continuous_input.items():
+                e.set_shader_input(key, value())
 
     _busy_cache = [None, -1, -99.0, []]
     import types

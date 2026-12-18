@@ -9,6 +9,7 @@ Linux 雲端沒有螢幕時會自動用 xvfb-run。設定檔和排行榜寫在�
 最後一行印「全部通過」才算過；任何一步出錯會印出錯誤並回傳失敗。
 """
 import os
+os.environ.setdefault("TJ_STRICT", "1")   # 測試時出錯要直接丟出來（遊戲本身會吞掉錯誤、記到 crash_log.txt）
 import shutil
 import subprocess
 import sys
@@ -171,6 +172,8 @@ def child_duo(side):
     v = g.versus
     assert v.brief.enabled, "開局任務卡沒出來"                 # 12/16 新手引導
     _steps(app, 5)
+    _wait(app, lambda: v.net.pings(), 30, "量到網路延遲")          # 使用者 12/18：Ping 顯示
+    assert "網路延遲" in g.net_line(), f"連線狀態沒有延遲：{g.net_line()!r}"
     if shots:
         app.win.saveScreenshot(os.path.join(shots, f"brief_{side}.png"))
     _steps(app, 55)
@@ -200,8 +203,15 @@ def child_duo(side):
         p0 = Vec3(g.player.position)
         v.spawn_clones(v.floor, p0.x, p0.z, v.clone_dirs(), list(v.cur_outfit), owner=-7)
         assert len(v.clones) == 2, "影分身沒有兩個"
-        _steps(app, 60)
-        moved = [(c["n"].root.position - p0).length() for c in v.clones if c["owner"] == -7]
+        moved = []
+        for _ in range(120):                     # 電腦忙的時候一幀很久，分身可能已經走到散掉：邊走邊量
+            _steps(app, 1)
+            now = [(c["n"].root.position - p0).length() for c in v.clones if c["owner"] == -7]
+            if not now:
+                break
+            moved = now
+            if all(k > 0.3 for k in moved):
+                break
         assert moved and all(k > 0.3 for k in moved), f"分身沒有走：{moved}"
         v.clear_clones(-7)
         from npc import to_cell as to_cell_fn
@@ -245,13 +255,17 @@ def child_duo(side):
     assert v.btns and all(b.enabled for b in v.btns), "結算畫面沒有按鈕"          # 12/10：再來一局改成用點的
     if os.environ.get("TJ_SHOT_DIR"):
         app.win.saveScreenshot(os.path.join(os.environ["TJ_SHOT_DIR"], f"result_{side}.png"))
-    v.btns[1].on_click()                          # 兩邊都點「換邊再來」：回選角大廳，角色互換
-    _wait(app, lambda: v.handed, 60, "換邊再來")
-    _wait(app, lambda: d.picking, 60, "換邊後回選角大廳")
-    assert d.pick_role == ("catcher" if side == "host" else "roommate"), f"換邊再來沒有換邊（{d.pick_role}）"
+    # Demo 模式（12/18）：結算畫面沒人按，幾秒後兩台自動「同一邊再來」回選角大廳（換邊按鈕在多人測試點）
+    g.demo = True
+    versus.DEMO_AGAIN = 2.0
+    _wait(app, lambda: v.handed, 60, "Demo 自動再來一局")
+    _wait(app, lambda: d.picking, 60, "Demo 自動回選角大廳")
+    assert d.pick_role == ("roommate" if side == "host" else "catcher"), f"同一邊再來卻換邊了（{d.pick_role}）"
     assert v.btns is None, "回選角大廳了結算按鈕還在"
     g.to_lobby()
     _steps(app, 5)
+    assert m.lobby.screen == "duo_room", f"Demo 模式回大廳應該停在開房畫面（{m.lobby.screen}）"
+    g.demo = False
     assert not g.dialog.panel.enabled and not g.dialog.active, "回大廳了答題卡還在"
     print(f"SMOKE-OK duo {side}", flush=True)
 
@@ -322,6 +336,13 @@ def child_multi(idx):
     _wait(app, lambda: all(p.s for p in v.peers.values()), 120, "收到每個人的位置")
     if v.role == "roommate":
         assert g.hud.team_t.text.count("隊友") == 2, f"隊友狀態列不對：{g.hud.team_t.text!r}"
+        # 使用者 12/17：越高樓層開局離考古題越近（照走路距離）
+        task = next(t for t in v.tasks if t["floor"] == v.floor)
+        dist = v.walk_map(v.floor, task["pos"])
+        p = g.player.position
+        here = min(dist, key=lambda k: (versus.cell_pos(*k) - p).length())
+        want = v.START_WALK[v.floor]
+        assert abs(dist[here] - want) <= 14, f"{v.floor} 開局離考古題走 {dist[here]:.0f} 公尺（應該約 {want:.0f}）"
         if os.environ.get("TJ_SHOT_DIR") and idx == 1:
             v.close_brief()
             _steps(app, 2)
@@ -340,8 +361,24 @@ def child_multi(idx):
         v.pings = []
         if os.environ.get("TJ_SHOT_DIR"):
             _steps(app, 90)                       # 等室友那邊先拍隊友名單，不然這局已經結束了
-        v.grab(None, 1)                           # 抓到 1 號室友
-        assert v.peers[1].out and not v.over, "抓到一個室友就結束了（應該還有 2 個）"
+        # 使用者 12/18：抓人改成被抓的那台用自己真正的位置判定 → 離很遠「抓」要撲空、不算抓錯
+        misses = []
+        orig_show = g.show_hint
+        g.show_hint = lambda msg, *a, **k: (misses.append(msg), orig_show(msg, *a, **k))[1]
+        g.player.position = Vec3(9999, 0.1, 9999)
+        v.grab(None, 1)
+        _wait(app, lambda: any("撲了個空" in x for x in misses), 60, "離很遠抓 1 號要撲空")
+        assert not v.peers[1].out and v.warnings == 0, "撲空不該算抓到、也不該算抓錯"
+        g.show_hint = orig_show
+        _wait(app, lambda: v.peers[1].s and v.peers[1].s.get("f"), 60, "收到 1 號的位置")
+        s1 = v.peers[1].s
+        if s1["f"] != v.floor:
+            v.go_to(s1["f"], "up")
+        g.player.position = Vec3(s1["x"], 0.1, s1["z"])
+        v.grab_cd = 0
+        v.grab(None, 1)                           # 站在 1 號旁邊抓：他那台確認後才算
+        _wait(app, lambda: v.peers[1].out, 60, "1 號確認被抓")
+        assert not (v.over and v.winner == "catcher"), "抓到一個室友就結束了（應該還有 2 個）"   # 2 號可能已經馬上溜出去
     elif me == 1:
         _wait(app, lambda: v.out, 120, "1 號被抓、改觀戰")
         assert not v.targets() or all(lbl in ("上樓", "下樓") for _, _, lbl, _ in v.targets()), "觀戰的人還能做事"

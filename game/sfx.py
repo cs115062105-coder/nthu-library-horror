@@ -174,6 +174,7 @@ def punch():
     return out
 
 
+REAL_ONLY = ("win", "lose", "caught", "title", "go", "skill", "count")
 SOUNDS = Path(__file__).parent / "sounds"     # 免費 CC0 音效（Kenney 等，見 sounds/CREDITS.txt）：有就用，沒有就用合成的
 
 
@@ -185,6 +186,10 @@ def variants():
     for name, p in synth.items():
         real = sorted(SOUNDS.glob(f"{name}_*.ogg"))
         out[name] = real or [p]
+    for name in REAL_ONLY:            # 只有真實音效、沒有合成版的（12/18 P2：雙人模式的勝負、倒數、技能……）
+        real = sorted(SOUNDS.glob(f"{name}_*.ogg"))
+        if real:
+            out[name] = real
     return out
 
 
