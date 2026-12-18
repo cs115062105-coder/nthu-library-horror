@@ -28,7 +28,7 @@ import random
 from crowd import Crowd, NPC, dress_outfit, random_outfit
 from ursina import Entity, Text, Vec3, camera, color, destroy, held_keys, time
 from world import cell_pos
-from vs_common import (ATHLETE_FAST, BLOCKED, CHARS, COVER_FAST, CROWD, DRESS_EXTRA, DRESS_FAST, FLOORS, HEADSTART, HIDE_WARN_LIMIT, LAG_WARN, LIFT_EXTRA, LIFT_MAX, LOCK_FAST, LOOK_PER_MATE, LOOK_READERS, LOOK_WALKERS, MAX_SPEEDUP, MODES, NEED, Peer, ROUND, TOILET_USES, TRAP_MAX_CHARGE, TRAP_SLOW, UNDERDOG_CD, UPPER, WARN_LIMIT, _Far, swap_roster)
+from vs_common import (ATHLETE_FAST, BLOCKED, CHARS, COVER_FAST, CROWD, DRESS_EXTRA, DRESS_FAST, FLOORS, HEADSTART, HIDE_WARN_LIMIT, KEYS_TIP, KEYS_TIP_TIME, LAG_WARN, LIFT_EXTRA, LIFT_MAX, LOCK_FAST, LOOK_PER_MATE, LOOK_READERS, LOOK_WALKERS, MAX_SPEEDUP, MODES, NEED, Peer, ROUND, TOILET_USES, TRAP_MAX_CHARGE, TRAP_SLOW, UNDERDOG_CD, UPPER, WARN_LIMIT, _Far, swap_roster)
 from vs_car import CarMixin
 from vs_tasks import TaskMixin
 from vs_npcs import NpcMixin
@@ -172,6 +172,10 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
         self.book_screen = Entity(parent=camera.ui, model="quad", scale=(2.2, 1.2), z=-1.2, enabled=False)
         self.brief = Entity(parent=camera.ui, model="quad", z=-1.7, enabled=False)   # 開局任務卡（新手引導）
         self.brief_t = 0.0
+        # 開局前一段時間畫面最下面常駐按鍵說明（12/18 P0：第一次玩的同學看得懂操作）
+        self.keys_tip = Text(parent=camera.ui, position=(0, -0.33), origin=(0, 0), scale=0.85, z=-0.5,
+                             color=color.rgb32(240, 236, 220), background=True, enabled=False,
+                             text=KEYS_TIP.get(role, ""))
         self.run_tip = False      # 室友第一次跑步提示過了沒
         self.beam = None          # 出口光柱（只有室友看得到）
         self.cctv_tint = Entity(parent=camera.ui, model="quad", scale=(4, 2), z=-1.1,
@@ -508,6 +512,8 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
                 self.close_brief()
         elif self.brief.enabled and getattr(self, "brief_seated", False) and self.seat is None:
             self.close_brief()                  # 室友站起來了
+        self.keys_tip.enabled = (self.started and not self.over and not self.out and not self.brief.enabled
+                                 and self.round - self.time_left < KEYS_TIP_TIME)
         if blind:
             self.cover_text.text = f"閉上眼睛數到 10……　{int(self.time_left - (self.round - HEADSTART)) + 1}\n室友正在找地方躲"
         elif self.changing > 0:
@@ -681,7 +687,7 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
             fastops.bulk_destroy([self.beam])
             self.beam = None
         g.bang.enabled = False
-        for e in (self.cover, self.cover_text, self.brief, self.book_screen, self.cctv_tint, self.cctv_text,
+        for e in (self.cover, self.cover_text, self.brief, self.keys_tip, self.book_screen, self.cctv_tint, self.cctv_text,
                   self.task_bg, self.task_bar, self.task_text, self.skill_text, self.skill_bg):
             e.enabled = False
         for bg, t in self.slots:

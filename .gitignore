@@ -223,3 +223,4 @@ game/_sfx/
 
 # 卡住時遊戲自動寫的紀錄
 freeze_log.txt
+crash_log.txt
