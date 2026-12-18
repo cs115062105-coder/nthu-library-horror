@@ -242,7 +242,7 @@ class SyncMixin:
                 return
             else:
                 full = CHARS["catcher"]["guard"][3] * self.cd_mult()
-                self.skill_cd = min(self.skill_cd, full / 2)     # 使用者 12/16：冷卻 50 秒、空鎖退一半
+                self.skill_cd = min(self.skill_cd, full / 2)     # 使用者 12/17：冷卻 65 秒、空鎖退一半
                 g.show_hint(f"{m['f']} 沒人。封鎖空樓層，冷卻退一半。", 3, level="info")
         elif t == "unping" and not mate:      # 變裝達人換裝：之前標的位置作廢
             if self.pings and self.role == "catcher":
