@@ -107,7 +107,9 @@ BLOCKED = {("1F", "down"): "B1 密集書庫：館員專用。", ("6F", "up"): "7
 KEYS_TIP = {"roommate": "WASD 走路　Shift 跑（會有腳步聲）　E 翻書櫃／坐下　1 2 道具　Q 技能　M 小地圖",
             "catcher": "WASD 走路　Shift 跑　E 抓人　1 2 道具　Q 技能　M 小地圖",
             "librarian": "WASD 走路　E 盤查　1 2 道具　Q 技能　M 小地圖"}
-KEYS_TIP_TIME = 60      # 開局後幾秒內畫面最下面顯示按鍵說明
+KEYS_TIP_TIME = 60
+DEMO_AGAIN = 20       # Demo 模式：結算畫面幾秒後自動「同一邊再來」
+DEMO_BACK = 8         # Demo 模式：對方斷線時幾秒後回開房畫面      # 開局後幾秒內畫面最下面顯示按鍵說明
 
 HELP = {
     "hide": ("2–4 台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」（選幾鬼對幾室友、幾份考古題），\n"

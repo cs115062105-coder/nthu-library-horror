@@ -195,6 +195,7 @@ class SyncMixin:
                 self.n_caught = getattr(self, "n_caught", 0) + 1
                 self.after_out()
                 if not self.over:
+                    g.play("caught")
                     g.show_hint(f"抓到一個室友！他出局了，還剩 {self.standing('roommate')} 個。", 3, level="good")
                 return
             if who == self.me:

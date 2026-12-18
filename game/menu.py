@@ -180,6 +180,13 @@ class Painter:
 
     def title(self, xy, n, anchor="la"):
         """大標題（描邊大字很花時間）：第一次畫好存起來，之後直接貼上。"""
+        from PIL import ImageDraw
+        img, ox, oy = self.title_img(n, anchor)
+        self.img.alpha_composite(img, (int(xy[0] * self.k) - ox, int(xy[1] * self.k) - oy))
+        self.d = ImageDraw.Draw(self.img)
+
+    def title_img(self, n, anchor="la"):
+        """大標題的圖（和貼上去的偏移）。標題畫面用它做進場動畫。"""
         from PIL import Image, ImageDraw
         key = ("title", self.font_path, n, self.k, anchor)
         if key not in TITLE_CACHE:
@@ -195,9 +202,7 @@ class Painter:
             big.text((bx, by), "痛扁偷卷室友", n, fill=(255, 236, 200), anchor=anchor, stroke=max(2, n // 28),
                      sc=(150, 30, 30))
             TITLE_CACHE[key] = (big.img, ox, oy)
-        img, ox, oy = TITLE_CACHE[key]
-        self.img.alpha_composite(img, (int(xy[0] * self.k) - ox, int(xy[1] * self.k) - oy))
-        self.d = ImageDraw.Draw(self.img)
+        return TITLE_CACHE[key]
 
     def chip(self, box, s, n, col, fg=INK):
         self.rrect(box, (box[3] - box[1]) / 2, fill=col)
@@ -374,6 +379,8 @@ class Lobby:
         self.show_gen = 0
         self._clock_tex = {}
         self.clock = Entity(parent=self.root, model="quad", z=-0.02, enabled=False)
+        self.logo = Entity(parent=self.root, model="quad", z=-0.03, enabled=False)
+        self.logo_sound = False
         self.overlay_back = None          # 遊戲中暫停時開「設定」：關掉後回暫停選單
         self.driver = Entity(update=self.update, ignore_paused=True)
 
@@ -552,7 +559,13 @@ class Lobby:
         self.clock.scale = (306 / 720, 80 / 720)
         self.clock_k = p.k
         p.text((p.W / 2, 170), "清大總圖·閉館前", 30, fill=(255, 220, 170), anchor="mm", stroke=2)
-        p.title((p.W / 2, 290), 120, "mm")
+        # 遊戲名稱不畫在底圖上：自己一張貼圖，開場「砸」下來再輕輕呼吸（12/18 P2 開場畫面）
+        img, ox, oy = p.title_img(120, "mm")
+        self.logo_spot = (p.W / 2 - ox / p.k + img.width / (2 * p.k), 290 - oy / p.k + img.height / (2 * p.k),
+                          img.width / p.k, img.height / p.k)
+        if getattr(self, "_logo_src", None) is not img:
+            self._logo_src = img
+            self.logo.texture = self.Texture(img, filtering="bilinear")
         p.text((p.W / 2, 405), "說好一起擺爛，結果你偷卷？", 34, anchor="mm", stroke=2)
         p.text((p.W - 30, 676), "清大程設 Final Project·第 17 組", 18, fill=GRY, anchor="rd")
         p.text((p.W - 30, 700), VERSION, 16, fill=(130, 132, 145), anchor="rd")
@@ -569,6 +582,31 @@ class Lobby:
         p.text((24, 52), f"離閉館還有 {left // 60} 分 {left % 60:02d} 秒" if left else "閉館了！快回家", 18,
                fill=(230, 230, 235))
         return p.img.crop((0, 0, int(306 * p.k), int(80 * p.k)))
+
+    def update_logo(self):
+        """標題進場：0.45 秒後從大大的、歪歪的砸下來（回彈一下），落地時「登登」一聲；之後輕輕呼吸。"""
+        on = self.screen == "title" and getattr(self, "logo_spot", None) is not None and self.root.enabled
+        self.logo.enabled = on
+        if not on:
+            return
+        x, y, w, h = self.logo_spot
+        u = (self.t - 0.45) / 0.55
+        if u < 0:
+            self.logo.color = color.rgba(1, 1, 1, 0)
+            return
+        if u < 1:
+            v = u - 1
+            e = 1 + 2.70158 * v ** 3 + 1.70158 * v ** 2           # ease-out-back：衝過頭一點再回來
+            sc, a, rz = 2.4 - 1.4 * e, min(1.0, u * 3), -9 * (1 - e)
+        else:
+            sc, a, rz = 1 + 0.012 * math.sin((self.t - 1.0) * 2.2), 1.0, 0
+            if not self.logo_sound:
+                self.logo_sound = True
+                self.sound("title")
+        self.logo.position = (*self.to_ui(x, y), -0.03)
+        self.logo.scale = (w / 720 * sc, h / 720 * sc)
+        self.logo.rotation_z = rz
+        self.logo.color = color.rgba(1, 1, 1, a)
 
     def leave_title(self):
         self.sound("page")
@@ -1179,6 +1217,7 @@ class Lobby:
         if self.clock.enabled and self.clock_sig != max(0, 120 - int(self.t)):
             self.clock_sig = max(0, 120 - int(self.t))
             upload(self.clock, self._clock_img(self.clock_sig), self._clock_tex)
+        self.update_logo()
         self.blink.enabled = self.screen == "title"
         if self.blink.enabled:
             self.blink.color = color.rgba(1, 1, 1, 0.45 + 0.55 * abs(math.sin(self.t * 2.2)))

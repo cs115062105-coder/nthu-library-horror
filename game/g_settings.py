@@ -151,11 +151,12 @@ class SettingsMixin:
         try:
             paths = sfx.variants()
             volumes = dict(step=0.35, sting=0.5, page=0.6, rumble=0.7, beep=0.6, chime=0.7, ring=0.5,
-                           thud=0.8, shh=0.8, punch=0.9, tick=0.35, click=0.5)
+                           thud=0.8, shh=0.8, punch=0.9, tick=0.35, click=0.5,
+                           win=0.8, lose=0.7, caught=0.7, title=0.7, go=0.6, skill=0.5, count=0.5)
             self.sfx_base = dict(volumes, hum=0.06)
             # 同一個音效有好幾個版本（真實錄音）：每次隨機挑一個
             self.sound_sets = {name: [Audio(f, autoplay=False, volume=v * self.sfx_volume) for f in paths[name]]
-                               for name, v in volumes.items()}
+                               for name, v in volumes.items() if name in paths}
             self.sounds = {name: vs[0] for name, vs in self.sound_sets.items()}
             self.sounds["hum"] = Audio(paths["hum"][0], loop=True, autoplay=True,
                                        volume=0.06 * self.sfx_volume)   # 冷氣和日光燈
@@ -181,7 +182,7 @@ class SettingsMixin:
         if s:
             s.volume = (volume if volume is not None else self.sfx_base.get(name, 1.0)) * self.sfx_volume
             s.play()
-            if name not in ("step", "hum", "tick", "click"):          # 重要音效：背景音樂先讓開
+            if name not in ("step", "hum", "tick", "click", "count"):          # 重要音效：背景音樂先讓開
                 try:
                     length = float(s.length) or 1.0
                 except Exception:

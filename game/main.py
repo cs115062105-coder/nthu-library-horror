@@ -478,7 +478,11 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.librarian.reset(cell_pos(*MENU_LIBRARIAN))
         self.librarian.root.look_at_2d(self.player.position, "y")
         self.spawn_menu_people()
-        lobby.show()
+        if getattr(self, "demo", False) and getattr(self, "duo", None):   # Demo：回到躲貓貓開房，不回主選單
+            self.duo.pick("hide")
+            lobby.show("duo_room")
+        else:
+            lobby.show()
 
 
     def later(self, fn, delay):
@@ -809,6 +813,12 @@ if load_setting("fullscreen", False):
 game.to_lobby()
 lobby.duo = DuoPanel(lobby, game)
 game.duo = lobby.duo
+# Demo 專用（12/18 P2）：python3 game/main.py --demo → 跳過標題直接到躲貓貓開房／加入；
+# 結算畫面 20 秒沒人按就自動「同一邊再來」，回選角大廳給下一組同學
+game.demo = "--demo" in sys.argv
+if game.demo:
+    lobby.duo.pick("hide")
+    lobby.show("duo_room")
 
 
 class PauseMenu:
