@@ -22,11 +22,7 @@ HATS = {"黑色棒球帽": ("cap", (30, 30, 34)), "紅色毛帽": ("beanie", (20
 BAGS = {"黑色": (35, 35, 40), "紅色": (170, 50, 45), "藍色": (40, 80, 150)}
 
 LOOKS = {   # 路人的樣子：(外套顏色候選, 褲子, 頭髮, 帽子機率, 書包機率)
-    # 12/18 視覺升級：多幾種現實裡常見、不那麼鮮豔的顏色（海軍藍、麻灰、卡其、橄欖綠、酒紅、黑、淺丹寧）；
-    # 刻意避開躲貓貓的 JACKETS 那五色，路人才不會剛好撞衫成室友
-    "學生": ([(90, 140, 200), (230, 230, 225), (60, 60, 66), (200, 120, 60), (120, 170, 110), (160, 90, 140),
-              (38, 48, 78), (150, 150, 156), (196, 182, 156), (104, 110, 78), (118, 46, 54), (34, 34, 38),
-              (128, 156, 186)],
+    "學生": ([(90, 140, 200), (230, 230, 225), (60, 60, 66), (200, 120, 60), (120, 170, 110), (160, 90, 140)],
              (50, 60, 90), (30, 26, 24), 0.25, 0.8),
     "教授": ([(70, 70, 78), (110, 90, 70), (60, 70, 90)], (50, 50, 56), (150, 150, 150), 0.0, 0.0),
     "市民": ([(170, 120, 90), (120, 140, 160), (200, 180, 140)], (90, 80, 70), (80, 70, 60), 0.2, 0.3),
@@ -37,8 +33,14 @@ STYLES = {   # 髮型（長髮、包頭、馬尾、鮑伯頭是女生的身材�
     "教授": ["short", "side", "side"],
     "市民": ["short", "side", "bob", "long", "bun"],
 }
+# 12/18 視覺升級：學生多幾種現實裡常見、不那麼鮮豔的顏色（海軍藍、麻灰、卡其、橄欖綠、酒紅、黑、淺丹寧）。
+# 刻意避開躲貓貓的 JACKETS 那五色（路人不會撞衫成室友）。用另一個亂數挑，原本那串亂數一個都不動，
+# 每個路人的體型、髮型、褲型、高矮都跟原本一模一樣（使用者：體型喜歡原本的），只是有些人換成這些顏色。
+MUTED_TOPS = [(38, 48, 78), (150, 150, 156), (196, 182, 156), (104, 110, 78), (118, 46, 54), (34, 34, 38),
+              (128, 156, 186)]
+MUTED_PANTS = [(58, 82, 120), (112, 112, 118), (96, 120, 150)]
 TOPS = {
-    "學生": ["hoodie", "hoodie", "jacket", "jacket", "tee", "tee", "shirt"],
+    "學生": ["hoodie", "hoodie", "jacket", "jacket", "tee"],
     "教授": ["shirt"],
     "市民": ["jacket", "jacket", "shirt", "tee"],
 }
@@ -136,16 +138,25 @@ class NPC(Person):
         skin = rng.choice([(235, 200, 170), (225, 188, 155), (240, 210, 185), (205, 165, 130)])
         if who == "學生":
             hair = rng.choice([hair, hair, (55, 38, 28), (95, 62, 40), (140, 100, 70)])
-            pants = rng.choice([pants, (40, 45, 60), (70, 95, 140), (150, 135, 105), (30, 30, 34),
-                                (58, 82, 120), (112, 112, 118), (96, 120, 150)])
+            pants = rng.choice([pants, (40, 45, 60), (70, 95, 140), (150, 135, 105), (30, 30, 34)])
         top = rng.choice(TOPS[who])                     # 帽T、拉鍊外套、T 恤、襯衫
-        super().__init__(shirt=color.rgb32(*rng.choice(shirts)), pants=pants, hair=hair, skin=skin, style=style,
-                         shoes=rng.choice([(60, 50, 45), (235, 235, 235), (40, 40, 45), (120, 80, 50)]),
-                         glasses=rng.random() < (0.7 if who == "教授" else 0.45), top=top,
-                         fit="slim" if who == "教授" else rng.choice(["loose", "loose", "jogger", "slim"]),
-                         sleeves="short" if top == "tee" and rng.random() < 0.5 else "long",
-                         hood=top == "jacket" and rng.random() < 0.4,
-                         inner=rng.choice([(44, 44, 50), (236, 236, 232), (60, 60, 66), (40, 60, 100)]),
+        # 抽的順序跟原本一樣（參數由左到右）：衣服顏色、鞋、眼鏡、褲型、袖長、帽子、內搭
+        shirt = rng.choice(shirts)
+        shoes = rng.choice([(60, 50, 45), (235, 235, 235), (40, 40, 45), (120, 80, 50)])
+        glasses = rng.random() < (0.7 if who == "教授" else 0.45)
+        fit = "slim" if who == "教授" else rng.choice(["loose", "loose", "jogger", "slim"])
+        sleeves = "short" if top == "tee" and rng.random() < 0.5 else "long"
+        hood = top == "jacket" and rng.random() < 0.4
+        inner = rng.choice([(44, 44, 50), (236, 236, 232), (60, 60, 66), (40, 60, 100)])
+        if who == "學生":     # 換色用自己的亂數（種子由抽到的結果算，兩台電腦一樣；不能用 hash()，每次開遊戲不同）
+            alt = random.Random(sum(sum(c) * (i + 1) for i, c in enumerate((shirt, pants, hair, skin, shoes, inner)))
+                                + sum(map(ord, style + top + fit)))
+            if alt.random() < 0.5:
+                shirt = alt.choice(MUTED_TOPS)
+            if alt.random() < 0.35:
+                pants = alt.choice(MUTED_PANTS)
+        super().__init__(shirt=color.rgb32(*shirt), pants=pants, hair=hair, skin=skin, style=style,
+                         shoes=shoes, glasses=glasses, top=top, fit=fit, sleeves=sleeves, hood=hood, inner=inner,
                          shoe_kind="dress" if who == "教授" else "sneaker")
         self.root.scale = rng.uniform(0.92, 1.05)       # 高矮胖瘦不一樣
         self.who = who

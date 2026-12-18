@@ -596,10 +596,9 @@ def top_shape(kind="jacket", build="m", hood=False):
                 k -= 0.08 * _gauss(0, y - (hem + rib + 0.025), 1, 0.018)       # 下襬上面衣服堆起來的皺摺
             if y < hem + rib:
                 k *= 0.88                                                     # 羅紋下襬
-            # 12/18 視覺升級：布料不是塑膠——往下垂的直皺摺、側縫、一點點深淺不均
+            # 12/18 視覺升級：布料不是塑膠——往下垂的直皺摺、一點點深淺不均（側縫暗線拿掉：肩膀看起來會變窄）
             if kind != "tee" and z > cz:
                 k -= 0.06 * max(0.0, math.sin(x * 58 + 1.3)) ** 5 * _smooth(hem + 0.2, hem + 0.02, y)
-            k -= 0.05 * _gauss(0, abs(x) / rx - 0.97, 1, 0.03)
             k *= 1 + 0.025 * math.sin(x * 47 + y * 31) * math.sin(y * 53 - z * 29)
             return shade(white, k)
         dip = _neck_dip(build)
@@ -788,8 +787,7 @@ def sleeve_shape(kind="jacket", build="m", short=False):
         s = limb(Shape(), rows, white, bottom=False, top_h=0.6,
                  paint=lambda x, y, z: shade(white, 0.86 if y < cuff else
                                              (1.0 - 0.07 * _gauss(0, y + 0.3, 1, 0.03) - 0.06 * _gauss(0, y + 0.36, 1, 0.03)
-                                              - 0.05 * _gauss(0, y + 0.5, 1, 0.025) * (z > 0)      # 前臂往上堆的皺摺
-                                              - 0.05 * _gauss(0, y + 0.08, 1, 0.03) * (z < 0))     # 腋下
+                                              - 0.05 * _gauss(0, y + 0.5, 1, 0.025) * (z > 0))     # 前臂往上堆的皺摺
                                              * (1 + 0.02 * math.sin(math.atan2(z, x) * 5 + y * 40))))
         r = rows[-1]
         s.loft([(r[0], r[1], r[2]), (r[0] - 0.003, r[1] - 0.003, r[2] - 0.003), (r[0] + 0.012, 0.0, 0.0)],
