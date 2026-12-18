@@ -28,7 +28,7 @@ import random
 from crowd import Crowd, NPC, dress_outfit, random_outfit
 from ursina import Entity, Text, Vec3, camera, color, destroy, held_keys, time
 from world import cell_pos
-from vs_common import (ATHLETE_FAST, BLOCKED, CHARS, COVER_FAST, CROWD, DRESS_EXTRA, DRESS_FAST, FLOORS, HEADSTART, HIDE_WARN_LIMIT, KEYS_TIP, KEYS_TIP_TIME, LAG_WARN, LIFT_EXTRA, LIFT_MAX, LOCK_FAST, LOOK_PER_MATE, LOOK_READERS, LOOK_WALKERS, MAX_SPEEDUP, MODES, NEED, Peer, ROUND, TOILET_USES, TRAP_MAX_CHARGE, TRAP_SLOW, UNDERDOG_CD, UPPER, WARN_LIMIT, _Far, swap_roster)
+from vs_common import (ATHLETE_FAST, BLOCKED, CHARS, COVER_FAST, CROWD, DRESS_EXTRA, DRESS_FAST, FLOORS, HEADSTART, DEMO_AGAIN, DEMO_BACK, HIDE_WARN_LIMIT, KEYS_TIP, KEYS_TIP_TIME, LAG_WARN, LIFT_EXTRA, LIFT_MAX, LOCK_FAST, LOOK_PER_MATE, LOOK_READERS, LOOK_WALKERS, MAX_SPEEDUP, MODES, NEED, Peer, ROUND, TOILET_USES, TRAP_MAX_CHARGE, TRAP_SLOW, UNDERDOG_CD, UPPER, WARN_LIMIT, _Far, swap_roster)
 from vs_car import CarMixin
 from vs_tasks import TaskMixin
 from vs_npcs import NpcMixin
@@ -434,7 +434,10 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
                 self.g.show_hint("不搭了，從運書電梯爬出來。（10 秒後才能再用）", 2, level="info")
                 return True
         if key == "q":
+            before = self.skill_cd
             self.use_skill()
+            if self.skill_cd > max(before, 0) + 0.5:          # 技能真的放出去了（進冷卻）：音效
+                self.g.play("skill")
             return True
         return False
 
@@ -467,6 +470,7 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
                 if not self.over:
                     g.show_hint(a[1], 4, level="report")
         if self.over:
+            self.update_demo_again()
             return
         dt = time.dt
         self.grab_cd -= dt
@@ -476,6 +480,14 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
             return
         if self.host:
             self.time_left -= dt
+        sec = int(self.time_left) + 1
+        if sec <= 10 and sec != getattr(self, "count_sec", None) and self.time_left > 0:
+            self.count_sec = sec                 # 最後 10 秒每秒「嗶」（12/18 P2）
+            g.play("count", volume=0.35 + 0.05 * (10 - sec))
+        if (self.mode == "hide" and not getattr(self, "go_played", False)
+                and self.round - self.time_left >= HEADSTART):
+            self.go_played = True                # 鬼睜開眼睛：兩邊都「登」一聲
+            g.play("go")
         self.update_items(dt)
         self.update_skill(dt)
         blind = self.role == "catcher" and self.mode == "hide" and self.time_left > self.round - HEADSTART
@@ -598,12 +610,37 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
         g.update_prompt(off=True)
         self.winner = winner
         head = self.head_for(winner)
-        g.play("chime")
+        if winner in (None, "draw"):
+            g.play("chime")
+        else:
+            g.play("win" if winner == self.role else "lose")      # 12/18 P2：勝負音樂
         self.head, self.why = head, why
         self.gone = winner is None
         if not self.gone:
             self.net.send({"t": "stats", "s": self.my_stats()})
         self.draw_result()
+
+    def update_demo_again(self):
+        """Demo 模式：結算畫面放一段時間沒人按，就自動「同一邊再來」（兩台都會自動按 → 回選角大廳）；
+        對方斷線了就回開房畫面。"""
+        if not getattr(self.g, "demo", False) or self.handed:
+            return
+        self.demo_t = getattr(self, "demo_t", 0.0) + min(time.dt, 0.1)
+        left = self.gone or any(p.left for p in self.peers.values())
+        wait = DEMO_BACK if left else DEMO_AGAIN
+        rest = max(0, int(wait - self.demo_t) + 1)
+        if getattr(self, "demo_text", None) is None:
+            self.demo_text = Text(parent=camera.ui, position=(0, 0.46), origin=(0, 0), scale=0.9, z=-0.9,
+                                  color=color.rgb32(255, 220, 140), background=True)
+        self.demo_text.text = (f"Demo：{rest} 秒後回開房畫面" if left else
+                               f"Demo：{rest} 秒後自動回選角大廳（給下一組玩）")
+        if self.demo_t < wait:
+            return
+        self.demo_text.enabled = False
+        if left:
+            self.g.to_lobby()
+        elif not self.again_me:
+            self.want_again(False)
 
     def want_again(self, swap=False):
         """R：同一邊再來一局；T：換邊再來一局（使用者 12/3）。兩邊選的要一樣才開始，按錯可以再按另一個改。"""
@@ -642,6 +679,9 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
             duo.begin(m["role"], m["seed"], m["mode"])
 
     def stop(self, keep_net=False):
+        if getattr(self, "demo_text", None) is not None:
+            destroy(self.demo_text)
+            self.demo_text = None
         for a in self.ears.values():
             try:
                 a.stop(destroy=True)

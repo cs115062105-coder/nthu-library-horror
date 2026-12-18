@@ -8,3 +8,9 @@ punch_*             Independent.nu - hits and punches (opengameart.org/content/3
 
 處理：轉成單聲道 ogg，音量對齊原本合成音效，拳頭聲裁成 0.6 秒。
 沒有對應檔案的音效（冷氣聲、心跳、館員的「噓」、電話、閘門嗶聲、轟隆聲）仍由 sfx.py 合成。
+
+12/18 雙人模式新增（全部 CC0，Kenney，從 opengameart.org 下載）：
+win_0, lose_0, caught_0, title_0   Kenney - Music Jingles（PIZZA02、PIZZA01、NES08、SAX02）
+go_0                                Kenney - Interface Sounds（confirmation_001）
+skill_0, skill_1, count_0           Kenney - Digital SFX（phaserUp3、powerUp2、tone1 前 0.25 秒）
+處理：單聲道 ogg，loudnorm 對齊音量。
