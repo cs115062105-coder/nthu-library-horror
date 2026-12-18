@@ -121,6 +121,7 @@ CLONE_STUN = 3.0
 CLONE_MODES = {"walk": (14.0, 1.25, (7.0, 13.0)), "run": (6.0, 3.2, (12.0, 20.0))}   # 秒數、速度、目的地距離
 CLONE_SWAP = (4.0,)   # 跟同層穿一樣衣服的路人互換位置（整層隨機挑，太近的不算）
 LIE_CD = 35.0         # 騙子學弟被動：騙過一次後幾秒內被查到是真的位置（使用者 12/16）
+LAG_WARN = 250        # 延遲超過幾毫秒就提醒
 GRAB_OK = 3.6         # 鬼送來的抓人位置離我真正的位置多近才算數（按 E 的距離 2.4 + 延遲容錯）
 PROBE_FUZZ = 7.0      # 探查標出來的位置最多差幾公尺
 MAX_SPEEDUP = 1.8     # 腎上腺素、暴衝加起來最多快幾倍
@@ -2198,6 +2199,13 @@ class Versus:
                 return
         if not self.built:         # 還在蓋樓
             return
+        self.lag_check = getattr(self, "lag_check", 0.0) - time.dt
+        if self.lag_check <= 0 and self.started and not self.over:
+            self.lag_check = 2.0
+            worst = max(self.net.pings().values(), default=0)
+            if worst >= LAG_WARN and _clock.monotonic() - getattr(self, "lag_told", -99) > 30:
+                self.lag_told = _clock.monotonic()      # 使用者 12/18：網路延遲監測 → 太慢時提醒（30 秒最多一次）
+                g.show_hint(f"網路延遲有點高（{worst} ms），畫面上的人可能慢半拍。按 ` 看連線狀態。", 3, level="info")
         for pr in self.peers.values():
             self.update_avatar(pr)
         self.hear()
