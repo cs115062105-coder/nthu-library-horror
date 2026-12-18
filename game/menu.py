@@ -889,7 +889,11 @@ class Lobby:
             sub = f"{mn}·他當{ROLE_NAME.get(info.get('role'), '?')}" if mn else ""
             if info.get("size", 2) > 2 and info.get("combo"):
                 sub = f"{mn}·{combo_name(*info['combo'])}·{info.get('n', 1)}/{info['size']} 人"
-            p.text((rx + 55, y + 37), sub, 18, fill=GRY)
+            from net import VERSION
+            if info.get("ver") != VERSION:          # 使用者 12/18：版本不同先講，不要連進去才出怪問題
+                p.text((rx + 55, y + 37), "版本不同：兩台都要先 git pull", 18, fill=(240, 110, 90))
+            else:
+                p.text((rx + 55, y + 37), sub, 18, fill=GRY)
             p.text((rx + cw - 55, y + 31), ip, 18, fill=GRY, anchor="rm")
             self.hit((rx + 35, y, rx + cw - 35, y + 62), lambda ip=ip: self.room_join(ip), ("duo_room", ("room", ip)))
         p.text((rx + 35, 470), "找不到？直接輸入對方的 IP", 20, fill=GRY)

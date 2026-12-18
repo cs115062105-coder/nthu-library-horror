@@ -171,6 +171,8 @@ def child_duo(side):
     v = g.versus
     assert v.brief.enabled, "開局任務卡沒出來"                 # 12/16 新手引導
     _steps(app, 5)
+    _wait(app, lambda: v.net.pings(), 30, "量到網路延遲")          # 使用者 12/18：Ping 顯示
+    assert "網路延遲" in g.net_line(), f"連線狀態沒有延遲：{g.net_line()!r}"
     if shots:
         app.win.saveScreenshot(os.path.join(shots, f"brief_{side}.png"))
     _steps(app, 55)
