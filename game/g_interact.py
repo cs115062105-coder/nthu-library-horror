@@ -177,7 +177,7 @@ class InteractMixin:
                 self.show_hint("一台上鎖的電腦。（先去 1F 查查室友今天預約了什麼）", 3)
                 self.mistake()
             else:
-                self.open_entry("電腦教室　登入", "密碼提示：本校在新竹建校的那一年", 4, self.lab_login)
+                self.open_entry("電腦教室　登入", "密碼提示：一天幾小時，接著一小時幾分鐘", 4, self.lab_login)
         elif kind == "tape":
             if "trail3" not in self.items:
                 self.show_hint("一台還在播的錄音機。這是誰的？", 2)
@@ -195,7 +195,7 @@ class InteractMixin:
                 f"取書櫃：A0?　櫃號提示：{LOCKER_RIDDLES[self.locker_no]}\n……說好的擺爛呢？")
 
     def lab_login(self, code):
-        if code != "1956":
+        if code != "2460":      # 使用者 12/20：建校年 1956 大家可能不知道 → 改成人人算得出的 24 小時 60 分
             self.show_hint("密碼錯誤。", 2)
             self.mistake()
             return
