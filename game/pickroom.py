@@ -339,11 +339,13 @@ def _font_img(font_path, size):
     return tx._font(font_path, size)
 
 
-def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w=900, h=380, cd=""):
+def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w=900, h=380, cd="", detail=""):
     """角色卡（跟主選單同一個樣式）：圓角深色底、黃色名字、技能標籤、說明、最下面一行操作提示。"""
-    fb = _font_img(font_path, 30)
+    fb = _font_img(font_path, 34 if detail else 30)
+    fd = _font_img(font_path, 23)
     n = sum(len(wrap_px(line, fb, w - 88)) for line in body_lines)
-    h = max(h, 126 + 42 * n + 60)          # 字多就長高，不要壓到最下面那行提示
+    dl = wrap_px("詳細：" + detail, fd, w - 88) if detail else []
+    h = max(h, 126 + (48 if detail else 42) * n + (20 + 32 * len(dl) + 24 if dl else 0) + 60)   # 字多就長高，不要壓到最下面那行提示
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([0, 0, w - 1, h - 1], 26, fill=(14, 16, 24, 225), outline=accent + (255,), width=3)
@@ -357,11 +359,17 @@ def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w
     if cd:
         d.text((w - 40, 68), cd, font=_font_img(font_path, 28), fill=(165, 170, 185), anchor="rm")
     y = 126
-    fb = _font_img(font_path, 30)
     for line in body_lines:
         for chunk in wrap_px(line, fb, w - 88):
             d.text((44, y), chunk, font=fb, fill=(235, 235, 240))
-            y += 42
+            y += 48 if detail else 42
+    if dl:                       # 長說明縮成小灰字放最下面，想研究的人再看
+        y += 8
+        d.line([(44, y), (w - 44, y)], fill=(70, 74, 88), width=2)
+        y += 12
+        for chunk in dl:
+            d.text((44, y), chunk, font=fd, fill=(140, 146, 160))
+            y += 32
     d.text((w - 40, h - 30), foot, font=_font_img(font_path, 25), fill=(165, 170, 185), anchor="rd")
     return img
 
@@ -1163,9 +1171,10 @@ class PickRoom:
             foot = "已經選了這個角色。走到門口的地墊上就是準備好了。" if picked else "再按一次 E 選這個角色　　走開就關掉"
         else:
             foot = f"這是{ROLE_NAME[s['role']]}的角色，你不能選。知己知彼！"
-        from versus import TAGS
+        from versus import TAGS, short_lines
         img = card_image(self.font, name, f"技能：{skill}（Q）·{'充能制' if not cd else f'冷卻 {cd} 秒'}",
-                         [f"【{TAGS.get(s['key'], skill)}】", desc], foot, accent=SIDE_COL[s["role"]])
+                         [f"【{TAGS.get(s['key'], skill)}】"] + short_lines(s["key"], skill), foot,
+                         accent=SIDE_COL[s["role"]], detail=desc)
         self.card.texture = tex(img)
         hh = 0.84 * img.size[1] / img.size[0]
         self.card.scale, self.card.y = (0.84, hh), -0.42 + hh / 2      # 下緣固定，長的卡片往上長
@@ -1179,8 +1188,10 @@ class PickRoom:
         role = s["role"]
         w, accent = 1100, SIDE_COL[role]
         rows = []
-        for name, skill, desc, cd in CHARS[role].values():
-            rows.append((f"{name}｜{skill}（{'充能制' if not cd else f'冷卻 {cd} 秒'}）", wrap(desc, 34)))
+        from versus import short_lines
+        for key, (name, skill, desc, cd) in CHARS[role].items():
+            rows.append((f"{name}｜{skill}（{'充能制' if not cd else f'冷卻 {cd} 秒'}）",
+                         [c for ln in short_lines(key, skill) for c in wrap(ln, 34)]))
         h = 120 + sum(56 + 40 * len(r[1]) + 14 for r in rows) + 60
         img = Image.new("RGBA", (w, h), (16, 16, 20, 235))
         d = ImageDraw.Draw(img)
