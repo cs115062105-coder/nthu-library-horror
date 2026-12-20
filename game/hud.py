@@ -58,6 +58,18 @@ def _round_box(w, h, r, fill, outline=None, width=0):
     return im
 
 
+def card_tex(w, h, fill=(16, 17, 23, 225), outline=(255, 255, 255, 40), r=0.022, line=0.0025):
+    """照畫面上的寬高（UI 單位）畫圓角卡片，圓角不會被拉歪（使用者 12/20：單人介面也統一成深色卡片）。"""
+    key = ("card", round(w, 3), round(h, 3), fill, outline)
+    if key not in _tex:
+        k = 900
+        W, H, R = max(8, int(w * k)), max(8, int(h * k)), int(r * k)
+        t = Texture(_round_box(W, H, R, fill, outline, max(1, int(line * k)) if outline else 0))
+        t.filtering = True
+        _tex[key] = t
+    return _tex[key]
+
+
 def tex(name):
     """畫好的貼圖（快取）。"""
     if name in _tex:

@@ -100,7 +100,7 @@ class Cutscene:
         g.hide_help()
         self.saved_fov = camera.fov
         g.player.enabled = False
-        self.hud = [e for e in (g.ui_left, g.hint, g.hint_bg, g.minimap.root, g.bang, g.edge_bang) if e.enabled]
+        self.hud = [e for e in (g.ui_left, g.hint, g.hint_bg, g.hint_bar, g.minimap.root, g.bang, g.edge_bang) if e.enabled]
         for e in self.hud:                    # 動畫時把介面藏起來，只留黑邊和字幕
             e.enabled = False
         g.hint.text = ""
@@ -122,7 +122,7 @@ class Cutscene:
         self.ents = []
         self.ui.enabled = False
         for e in self.hud:
-            if e is not self.game.hint_bg:
+            if e not in (self.game.hint_bg, self.game.hint_bar):
                 e.enabled = True
         camera.fov = self.saved_fov
         g = self.game

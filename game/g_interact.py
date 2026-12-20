@@ -249,7 +249,8 @@ class InteractMixin:
     def refresh_entry(self):
         e = self.entry
         shown = " ".join(e["buf"].ljust(e["length"], "_"))
-        self.entry_text.text = f"{shown}\n\n數字鍵輸入　Enter 確定　Esc 取消"
+        self.entry_text.text = shown
+        self.entry_tip.text = "數字鍵輸入　Enter 確定　Esc 取消"
 
     def entry_key(self, key):
         e = self.entry
@@ -271,7 +272,7 @@ class InteractMixin:
         self.entry = None
         self.entry_bg.enabled = False
         self.entry_title.text = ""
-        self.entry_text.text = ""
+        self.entry_text.text = self.entry_tip.text = ""
         self.player.mouse_sensitivity = Vec2(40, 40)
 
     def hide_note(self):
