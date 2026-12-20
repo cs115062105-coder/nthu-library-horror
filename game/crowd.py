@@ -12,6 +12,7 @@ from collections import deque
 from ursina import Entity, Vec3, color, destroy, time
 
 import body
+from lang import EN, L
 import fastops
 import nav
 from npc import Person, bubble, next_step, step_toward, to_cell
@@ -51,6 +52,17 @@ BARKS = {
     "教授": ["同學，報告的參考文獻要寫格式喔。", "現在的學生都好認真。", "我的書怎麼又被借走了。"],
     "市民": ["清大圖書館好漂亮。", "這裡可以借書嗎？我是附近的居民。", "年輕人讀書真辛苦。"],
 }
+BARKS_EN = {
+    "學生": ["Which chapters are even on the midterm...", "I said I'd slack off yesterday too, then studied till 3 a.m.",
+             "The AC on this floor is freezing.", "Has anyone seen my EasyCard?", "Linear algebra is so hard, I want to go home.",
+             "Shh, no talking in the library."],
+    "教授": ["Remember to format the references in your report.", "Students these days are so hard-working.",
+             "Why is my book checked out again?"],
+    "市民": ["The NTHU library is so pretty.", "Can I borrow books here? I live nearby.", "Studying is tough for young people."],
+}
+KIND_EN = {"學生": "Student", "教授": "Professor", "市民": "Local"}     # 路人種類的 key 不改，英文版只換顯示
+if EN:
+    BARKS = BARKS_EN
 
 
 def path_to(walkable, start, goal, rng=None):
@@ -515,7 +527,7 @@ class Crowd:
             if n.mode == "talk":
                 out.append((n.position + Vec3(0, 1.4, 0), n.position, n.spec["label"], lambda n=n: n.spec["action"](n)))
             elif n.mode == "decoy":
-                out.append((n.position + Vec3(0, 1.0, 0), n.position, "抓住他！", lambda n=n: self.game.grab_wrong(n)))
+                out.append((n.position + Vec3(0, 1.0, 0), n.position, L("抓住他！", "Grab him!"), lambda n=n: self.game.grab_wrong(n)))
         return out
 
     def movers(self):
@@ -538,5 +550,5 @@ class Crowd:
                 d = g.player.position - n.position
                 d.y = 0
                 if d.length() < 2.2 and (self.world is None or self.world is g.world) and n.bark_cd <= 0 and self.global_cd <= 0 and not g.hint.text:
-                    g.show_hint(f"{n.who}：「{self.rng.choice(BARKS[n.who])}」", 2.5)
+                    g.show_hint(L(f"{n.who}：「{self.rng.choice(BARKS[n.who])}」", f"{KIND_EN.get(n.who, n.who)}: \"{self.rng.choice(BARKS[n.who])}\""), 2.5)
                     n.bark_cd, self.global_cd = 25, 8

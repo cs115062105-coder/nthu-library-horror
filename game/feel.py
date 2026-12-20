@@ -6,7 +6,7 @@
 · PauseScreen：暫停選單（跟主選單同一個樣式，右邊看目前線索和下一步）
 介面都用 menu.Painter 畫成圖片貼上去。
 """
-from lang import L
+from lang import L, diff_name
 import json
 import math
 import random
@@ -48,8 +48,8 @@ class Tension:
                           color=color.rgba(1, 1, 1, 0), enabled=False)
         p = Painter(game.font_path, 460 / 720, 2.0)
         p.panel((4, 4, 456, 124), a=205, r=16, col=(30, 4, 4))
-        p.text((28, 18), "！ 被館員盯上了", 40, fill=(255, 90, 80))
-        p.text((28, 76), "快躲起來，或安靜走開", 24, fill=WHITE)
+        p.text((28, 18), L("！ 被館員盯上了", "! The librarian is onto you"), 40, fill=(255, 90, 80))
+        p.text((28, 76), L("快躲起來，或安靜走開", "Hide, or walk away quietly"), 24, fill=WHITE)
         self.banner = Entity(parent=camera.ui, model="quad", z=-0.05, texture=tex(p.img.crop((0, 0, 920, 260))),
                              scale=(460 / 720, 130 / 720), color=color.rgba(1, 1, 1, 0), enabled=False)
         self.beat = None
@@ -122,11 +122,11 @@ class Tension:
 
 # ---------------------------------------------------------------- 新手教學
 STEPS = [
-    ("移動和看四周", "用滑鼠看四周，按 W A S D 走走看", ["W", "A", "S", "D"], "走幾步"),
-    ("躡手躡腳地走", "按住 Ctrl 走路，一點聲音都沒有（館員聽不到）", ["Ctrl", "+", "W"], "躡手躡腳走幾步"),
-    ("小地圖", "按 M 放大小地圖，看每一區的名字；再按 M 關掉", ["M"], "按一下 M"),
-    ("跟著黃色箭頭", "畫面上方的黃色箭頭指向下一步，跟著走到櫃臺", [], "走到地上的黃圈"),
-    ("跟人說話", "靠近櫃臺的館員按 E 說話，問室友今天預約了什麼", ["E"], "按 E"),
+    (L("移動和看四周", "Move and look around"), L("用滑鼠看四周，按 W A S D 走走看", "Look around with the mouse, walk with W A S D"), ["W", "A", "S", "D"], L("走幾步", "Walk a few steps")),
+    (L("躡手躡腳地走", "Tiptoe"), L("按住 Ctrl 走路，一點聲音都沒有（館員聽不到）", "Hold Ctrl while walking to make no sound at all (the librarian can't hear you)"), ["Ctrl", "+", "W"], L("躡手躡腳走幾步", "Tiptoe a few steps")),
+    (L("小地圖", "Minimap"), L("按 M 放大小地圖，看每一區的名字；再按 M 關掉", "Press M to enlarge the minimap and read each area's name; press M again to close it"), ["M"], L("按一下 M", "Press M once")),
+    (L("跟著黃色箭頭", "Follow the yellow arrow"), L("畫面上方的黃色箭頭指向下一步，跟著走到櫃臺", "The yellow arrow at the top points to the next step. Follow it to the counter"), [], L("走到地上的黃圈", "Walk to the yellow circle on the floor")),
+    (L("跟人說話", "Talk to people"), L("靠近櫃臺的館員按 E 說話，問室友今天預約了什麼", "Walk up to the librarian at the counter and press E to ask what your roommate reserved today"), ["E"], L("按 E", "Press E")),
 ]
 
 
@@ -172,10 +172,10 @@ class Tutorial:
         h = 200
         p = Painter(self.g.font_path, 560 / 720, 2.0)
         p.panel((4, 4, 556, h - 4), a=235, r=18)
-        p.chip((24, 18, 160, 48), f"教學 {self.step + 1} / {len(STEPS)}", 18, YEL)
+        p.chip((24, 18, 160, 48), L(f"教學 {self.step + 1} / {len(STEPS)}", f"Tutorial {self.step + 1} / {len(STEPS)}"), 18, YEL)
         for k in range(len(STEPS)):
             p.ellipse((460 + k * 16, 28, 470 + k * 16, 38), fill=YEL if k <= self.step else (90, 90, 100))
-        p.text((24, 60), ("好！" if done else "") + title, 28, fill=(120, 230, 140) if done else WHITE)
+        p.text((24, 60), (L("好！", "Nice!") if done else "") + title, 28, fill=(120, 230, 140) if done else WHITE)
         lines = p.wrap(desc, 20, 510)[:2]
         for j, ln in enumerate(lines):
             p.text((24, 100 + j * 27), ln, 20, fill=(220, 222, 230))
@@ -190,7 +190,7 @@ class Tutorial:
             p.text((x + w / 2, y + 16), k, 20, fill=(30, 30, 30), anchor="mm")
             x += w + 10
         p.text((x + (8 if keys else 0), y + 16), goal, 18, fill=GRY, anchor="lm")
-        p.text((540, h - 12), "Tab 跳過教學", 15, fill=GRY, anchor="rb")
+        p.text((540, h - 12), L("Tab 跳過教學", "Tab to skip tutorial"), 15, fill=GRY, anchor="rb")
         self.card.texture = tex(p.img.crop((0, 0, int(560 * 2), int(h * 2))))
         self.card.scale = (560 / 720, h / 720)
         self.card.position = (0, -0.5 + 0.2 + h / 720 / 2)
@@ -206,7 +206,7 @@ class Tutorial:
             return False
         if key == "tab":
             self.stop()
-            self.g.show_hint("跳過教學。卡住的話看上方黃色箭頭，Esc 暫停可以看目前線索。", 3)
+            self.g.show_hint(L("跳過教學。卡住的話看上方黃色箭頭，Esc 暫停可以看目前線索。", "Tutorial skipped. If you're stuck, follow the yellow arrow at the top. Press Esc to pause and see your clues."), 3)
             return True
         if self.done_t > 0:
             return False
@@ -228,7 +228,7 @@ class Tutorial:
                 self.step += 1
                 if self.step >= len(STEPS):
                     self.stop()
-                    g.show_hint("教學完成！接下來照左上角的目標走。", 3)
+                    g.show_hint(L("教學完成！接下來照左上角的目標走。", "Tutorial complete! Now follow the goal in the top left."), 3)
                     return
                 self.moved = 0.0
                 self.render()
@@ -262,7 +262,7 @@ class Tutorial:
             self.label.enabled = sp is not None
             if sp is not None:
                 self.label.position = sp
-                self.label.text = "走到這裡"
+                self.label.text = L("走到這裡", "Walk here")
             if (Vec3(pos.x, 0, pos.z) - Vec3(tgt.x, 0, tgt.z)).length() < 2.6:
                 self.next()
         if self.step == 4 and g.dialog.active:
@@ -309,7 +309,7 @@ def burst_img(word, font_path):
 
 
 class FightFX:
-    WORDS = ["砰！", "啪！", "咚！", "碰！"]
+    WORDS = [L("砰！", "Bam!"), L("啪！", "Smack!"), L("咚！", "Thud!"), L("碰！", "Pow!")]
 
     def __init__(self, game):
         self.g = game
@@ -444,7 +444,7 @@ class Results:
         b = self.load().get(self.stats["difficulty"], [])
         rows = sorted(b, key=lambda r: r[1])
         if not self.saved:
-            rows = sorted(rows + [["（你）", self.stats["seconds"], self.grade, True]], key=lambda r: r[1])
+            rows = sorted(rows + [[L("（你）", " (you)"), self.stats["seconds"], self.grade, True]], key=lambda r: r[1])
         return rows
 
     def save(self):
@@ -452,7 +452,7 @@ class Results:
             return
         data = self.load()
         rows = data.get(self.stats["difficulty"], [])
-        self.mine = [self.name.strip() or "無名氏", self.stats["seconds"], self.grade, _time.time()]
+        self.mine = [self.name.strip() or L("無名氏", "Anonymous"), self.stats["seconds"], self.grade, _time.time()]
         rows.append(self.mine)
         data[self.stats["difficulty"]] = sorted(rows, key=lambda r: r[1])[:20]
         try:
@@ -467,21 +467,21 @@ class Results:
         p.img.paste((14, 12, 20, 255), (0, 0) + p.img.size)
         p.shade(dim=0)
         cx = p.W / 2
-        p.text((cx, 70), "抓到偷卷仔了！" if s.get("ending") != "true" else "真結局：偷卷聯盟", 46, fill=(255, 236, 200),
+        p.text((cx, 70), L("抓到偷卷仔了！", "Caught the crammer!") if s.get("ending") != "true" else L("真結局：偷卷聯盟", "True Ending: The Cramming Club"), 46, fill=(255, 236, 200),
                anchor="mm", stroke=2, sc=(150, 30, 30))
         lx, rx = cx - 500, cx + 20
         p.panel((lx, 130, lx + 480, 620), a=230, r=20)
-        p.text((lx + 240, 172), "評分", 26, fill=GRY, anchor="mm")
+        p.text((lx + 240, 172), L("評分", "Rating"), 26, fill=GRY, anchor="mm")
         gc = {"S": (255, 120, 220), "A": YEL, "B": (120, 200, 255), "C": (180, 220, 160), "D": GRY}[self.grade]
         p.text((lx + 240, 290), self.grade, 170, fill=gc, anchor="mm", stroke=4, sc=(60, 40, 0))
-        rows = [("破關時間", fmt(s["seconds"])), ("用了幾天", f"{s['day']} 天"), ("館員警告", f"{s['warnings']} 次"),
-                ("痛扁連擊", f"{s['combo']} 下"), ("難度", s["difficulty"])]
+        rows = [(L("破關時間", "Clear time"), fmt(s["seconds"])), (L("用了幾天", "Days used"), L(f"{s['day']} 天", f"{s['day']} day{'s' if s['day'] != 1 else ''}")), (L("館員警告", "Warnings"), L(f"{s['warnings']} 次", f"{s['warnings']}")),
+                (L("痛扁連擊", "Beat-up combo"), L(f"{s['combo']} 下", f"{s['combo']} hits")), (L("難度", "Difficulty"), diff_name(s["difficulty"]))]
         for i, (a, b) in enumerate(rows):
             y = 410 + i * 40
             p.text((lx + 50, y), a, 22, fill=GRY)
             p.text((lx + 430, y), b, 24, anchor="ra")
         p.panel((rx, 130, rx + 480, 620), a=230, r=20)
-        p.text((rx + 30, 155), f"本機排行榜（{s['difficulty']}）", 26, fill=YEL)
+        p.text((rx + 30, 155), L(f"本機排行榜（{s['difficulty']}）", f"Local leaderboard ({diff_name(s['difficulty'])})"), 26, fill=YEL)
         board = self.board()
         mine_i = next((i for i, r in enumerate(board) if (len(r) > 3 and r[3] is True) or
                        (self.saved and r is not None and r[:2] == self.mine[:2])), None)
@@ -495,15 +495,15 @@ class Results:
             if me:
                 p.panel((rx + 18, y - 8, rx + 462, y + 42), a=60, r=10, col=YEL, outline=(0, 0, 0, 0))
             p.text((rx + 40, y), f"{i + 1}", 26, fill=YEL if i < 3 else GRY)
-            nm = (self.name + ("｜" if int(_time.time() * 2) % 2 == 0 else "") or "（輸入名字）") if me and not self.saved else r[0]
+            nm = (self.name + ("｜" if int(_time.time() * 2) % 2 == 0 else "") or L("（輸入名字）", "(enter your name)")) if me and not self.saved else r[0]
             p.text((rx + 90, y), nm, 26, fill=YEL if me else WHITE)
             p.text((rx + 330, y + 4), r[2], 22, fill=GRY)
             p.text((rx + 440, y), fmt(r[1]), 26, anchor="ra")
         if not self.saved:
-            p.text((rx + 240, 575), "打英文或數字輸入名字，Enter 存檔", 18, fill=GRY, anchor="mm")
+            p.text((rx + 240, 575), L("打英文或數字輸入名字，Enter 存檔", "Type your name in English letters or digits, Enter to save"), 18, fill=GRY, anchor="mm")
         else:
-            p.text((rx + 240, 575), "已存檔！", 20, fill=(120, 230, 140), anchor="mm")
-        p.text((cx, 670), "Enter 存檔並回主選單　　Tab 存檔並再玩一次", 20, fill=GRY, anchor="mm")
+            p.text((rx + 240, 575), L("已存檔！", "Saved!"), 20, fill=(120, 230, 140), anchor="mm")
+        p.text((cx, 670), L("Enter 存檔並回主選單　　Tab 存檔並再玩一次", "Enter Save & main menu　　Tab Save & play again"), 20, fill=GRY, anchor="mm")
         self.root.texture = tex(p.img)
         self.root.scale = (window.aspect_ratio, 1)
 
@@ -589,7 +589,7 @@ class PauseScreen:
                 p.text((x0 + 26, y), a, 22, fill=GRY)
                 p.text((x0 + 130, y), b, 24, fill=WHITE if ok else (120, 120, 130))
             p.text((x0 + 26, 400), L("下一步", "Next step"), 22, fill=YEL)
-            goal = g.goal_text.text.replace("目標：", "") if g.goal_text.text else ""
+            goal = g.goal_text.text.replace(L("目標：", "Goal: "), "") if g.goal_text.text else ""
             for j, ln in enumerate(p.wrap(goal, 20, 410)[:4]):
                 p.text((x0 + 26, 435 + j * 30), ln, 20)
             p.text((x0 + 26, 556), L(f"館員警告 {g.warnings} / 3", f"Librarian warnings {g.warnings} / 3"), 20, fill=GRY)

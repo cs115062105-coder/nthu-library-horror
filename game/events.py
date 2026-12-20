@@ -3,6 +3,7 @@
 館內廣播、書從架上掉下來、某處手機在響、室友發了限時動態、遠處閃過室友的背影。
 掉書和手機會把館員引過去，是溜過他身邊的好機會。
 """
+from lang import L
 import random
 
 from ursina import Entity, Vec3, camera, color, curve, destroy, time
@@ -10,16 +11,16 @@ from ursina import Entity, Vec3, camera, color, curve, destroy, time
 from world import CELL, cell_pos
 
 ANNOUNCEMENTS = [
-    "（叮咚）館內請勿飲食，珍奶也不行。謝謝合作。",
-    "（叮咚）遺失物招領：學生證一張，主人自稱「完全沒讀書」，請到 1F 聯合櫃臺領取。",
-    "（叮咚）提醒您，館內請保持安靜，也請勿奔跑。館員正在巡館。",
-    "（叮咚）期中考週，請勿用書包佔位。佔位的書包將被移到失物招領處。",
-    "（叮咚）4F 的同學，翻書請小聲一點，你翻得太認真了。",
+    L("（叮咚）館內請勿飲食，珍奶也不行。謝謝合作。", "(Ding-dong) No food or drinks in the library. Not even bubble tea. Thank you."),
+    L("（叮咚）遺失物招領：學生證一張，主人自稱「完全沒讀書」，請到 1F 聯合櫃臺領取。", "(Ding-dong) Lost and found: one student ID, owner claims he \"didn't study at all\". Please collect it at the 1F main counter."),
+    L("（叮咚）提醒您，館內請保持安靜，也請勿奔跑。館員正在巡館。", "(Ding-dong) Please keep quiet and do not run in the library. Librarians are on patrol."),
+    L("（叮咚）期中考週，請勿用書包佔位。佔位的書包將被移到失物招領處。", "(Ding-dong) It's midterm week. Please don't save seats with bags. Unattended bags go to lost and found."),
+    L("（叮咚）4F 的同學，翻書請小聲一點，你翻得太認真了。", "(Ding-dong) Students on 4F, please turn pages more quietly. You're studying too hard."),
 ]
 STORIES = [
-    "室友剛發了限時動態：「今天在宿舍睡一整天 😴」\n……背景是總圖的落地窗。",
-    "室友剛發了限時動態：「讀書？那是什麼？能吃嗎」\n照片角落露出一本微積分。",
-    "室友在群組說：「欸今天要不要一起打電動」\n訊息顯示的定位：清華大學圖書館。",
+    L("室友剛發了限時動態：「今天在宿舍睡一整天 😴」\n……背景是總圖的落地窗。", "Your roommate just posted a story: \"Sleeping in the dorm all day 😴\"\n...the background is the library's big windows."),
+    L("室友剛發了限時動態：「讀書？那是什麼？能吃嗎」\n照片角落露出一本微積分。", "Your roommate just posted a story: \"Study? What's that? Can you eat it?\"\nA calculus book peeks out in the corner of the photo."),
+    L("室友在群組說：「欸今天要不要一起打電動」\n訊息顯示的定位：清華大學圖書館。", "Your roommate in the group chat: \"Hey, wanna play games today?\"\nMessage location: NTHU Library."),
 ]
 
 
@@ -87,7 +88,7 @@ class Scares:
             book.animate_rotation((90, random.uniform(0, 360), 0), duration=0.45, delay=delay)
             self.props.append(book)
         g.later(lambda: g.play("thud"), 0.5)
-        g.later(lambda: g.show_hint("有人把書架上的書撞掉了。館員往那邊走過去了。", 3), 0.6)
+        g.later(lambda: g.show_hint(L("有人把書架上的書撞掉了。館員往那邊走過去了。", "Someone knocked books off a shelf. The librarian is heading over there."), 3), 0.6)
         g.librarian.investigate(p + Vec3(0, 0, side * CELL / 2))
         return True
 
@@ -106,7 +107,7 @@ class Scares:
         p = random.choice(spots)
         g.play("ring")
         g.later(lambda: g.play("ring"), 1.8)
-        g.show_hint("某張桌上有手機在響。館員皺著眉頭走過去了。", 4)
+        g.show_hint(L("某張桌上有手機在響。館員皺著眉頭走過去了。", "A phone is ringing on a desk. The librarian frowns and walks over."), 4)
         g.librarian.investigate(p + Vec3(0, 0, CELL))
         return True
 
@@ -143,6 +144,6 @@ class Scares:
         f.look_at_2d(g.player.position, "y")
         f.rotation_y += 180          # 背對玩家，抱著書走開
         self.figure, self.figure_time = f, 2.2
-        g.show_hint("那個紅書包……是室友？！一眨眼就不見了。", 3)
+        g.show_hint(L("那個紅書包……是室友？！一眨眼就不見了。", "That red backpack... your roommate?! Gone in a blink."), 3)
         return True
 

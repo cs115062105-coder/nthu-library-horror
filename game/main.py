@@ -36,7 +36,7 @@ if __name__ == "__main__":
     import langpick
     langpick.ask()
 
-from lang import L
+from lang import EN, L
 from ursina import (Ursina, Entity, Text, Texture, Vec2, Vec3, application, camera, color, destroy,
                     held_keys, invoke, mouse, time, window)
 
@@ -52,7 +52,7 @@ from npc import Hunter, Librarian, Roommate, to_cell
 from player import Player
 from versus import DuoPanel
 from view3p import ThirdPerson
-from hud import Hud, card_tex, text_w, tex as hud_tex
+from hud import Hud, card_tex, text_w, tex as hud_tex, wrap as hud_wrap
 import fastops
 import nav
 from shading import light_scene, refresh_nodes as refresh_shader_nodes, set_fog, update_camera
@@ -123,7 +123,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.hud_bg = Entity(parent=self.ui_left, model="quad", origin=(-0.5, 0.5), position=(0.015, 0.49),
                              scale=(0.82, 0.14), texture=card_tex(0.82, 0.14), z=0.6)
         self.clock_text = Text(parent=self.ui_left, position=(0.035, 0.474), scale=1.25, color=color.white)
-        self.goal_text = Text(parent=self.ui_left, position=(0.035, 0.428), scale=1.0, color=color.rgb32(245, 205, 80))
+        self.goal_text = Text(parent=self.ui_left, position=(0.035, 0.428), scale=L(1.0, 0.9), color=color.rgb32(245, 205, 80))
         self.prompt = Text(position=(0, -0.06), origin=(0, 0), scale=1.1, color=color.white)
         self.prompt_bg = Entity(parent=camera.ui, model="quad", position=(0, -0.06), z=0.6,
                                 texture=hud_tex("toast"), enabled=False)
@@ -142,7 +142,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         # 回饋：中間的文字框沒有叉叉 → 右上角畫一個（PIL 畫，字型沒有 ✕），按 Enter 或 X 關掉
         self.note_x = Entity(parent=self.note_bg, model="quad", texture=close_texture(), z=-0.01,
                              position=(0.47, 0.42), scale=(0.035 / 1.3, 0.035 / 0.45))
-        self.note_x_text = Text(parent=camera.ui, text="Enter／X 關閉", position=(0.6, -0.15), origin=(0.5, 0),
+        self.note_x_text = Text(parent=camera.ui, text=L("Enter／X 關閉", "Enter / X to close"), position=(0.6, -0.15), origin=(0.5, 0),
                                 scale=0.8, color=color.rgb32(170, 170, 170), z=0.45, enabled=False)
         self.flash = Entity(parent=camera.ui, model="quad", scale=(2, 1), color=color.rgba32(0, 0, 0, 0), z=-1)
         # 回饋：換天的黑畫面沒有字，以為當機 → 黑畫面上寫發生什麼事、第幾天
@@ -302,7 +302,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
             self.show_hint(lock[1], 3)
             return
         if not stair["target"]:
-            self.show_hint("這裡沒有路了。", 2)
+            self.show_hint(L("這裡沒有路了。", "There's no way through here."), 2)
             return
         self.dead = True   # 換樓層時暫停館員和時鐘
         self.hide_help()
@@ -364,7 +364,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.prebuild_wait = 1
         self.state = "loading"
         self.player.enabled = False
-        self.show_loading(0, "準備圖書館中……")
+        self.show_loading(0, L("準備圖書館中……", "Preparing the library..."))
 
     def start_versus(self, net, role, seed, mode="hide", char=None, **kw):
         """雙人模式：整棟 1F–6F 都蓋好（跟單人一樣先蓋完藏起來），路人和對方的身體由 versus.py 處理。"""
@@ -384,7 +384,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.prebuild_wait = 1
         self.state = "loading"
         self.player.enabled = False
-        self.show_loading(0, "雙人模式：準備整棟圖書館")
+        self.show_loading(0, L("雙人模式：準備整棟圖書館", "Multiplayer: preparing the whole library"))
 
     def show_loading(self, frac, head):
         from menu import TIPS, loading_image
@@ -425,7 +425,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
                 self.floor_cache[name] = w
             done = 6 - len(self.prebuild)
             nxt = self.prebuild[0] if self.prebuild else ""
-            self.show_loading(done / 6, f"{nxt}　{FLOOR_LABEL.get(nxt, '')}" if nxt else "準備好了！")
+            self.show_loading(done / 6, f"{nxt}　{FLOOR_LABEL.get(nxt, '')}" if nxt else L("準備好了！", "Ready!"))
             self.prebuild_wait = 1
             return
         self.loading.enabled = False
@@ -522,15 +522,15 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
             self.floor_hint()
 
     def floor_hint(self):
-        msg = {"1F": "1F。入館閘門旁人來人往，櫃臺的館員抬頭看了你一眼。",
-               "2F": "2F。期刊區很安靜，大家都在假裝自己很認真。",
-               "3F": "3F。視聽區傳來線性代數的錄音……這聲音好熟。",
-               "4F": "4F。一整層的中文書。空氣裡有一股「偷卷」的味道。",
-               "5F": "5F。中文圖書 500–999，研究小間裡每個人都在埋頭苦讀。",
-               "6F": "6F。西文圖書區，安靜到聽得見翻頁聲。",
-               "B1": "B1。你怎麼進來的？"}.get(self.world.floor, f"{self.world.floor}。")
+        msg = {"1F": L("1F。入館閘門旁人來人往，櫃臺的館員抬頭看了你一眼。", "1F. People stream past the entrance gates. The librarian at the counter glances up at you."),
+               "2F": L("2F。期刊區很安靜，大家都在假裝自己很認真。", "2F. The periodicals area is quiet. Everyone is pretending to be very focused."),
+               "3F": L("3F。視聽區傳來線性代數的錄音……這聲音好熟。", "3F. A linear algebra recording drifts out of the AV area... that voice sounds familiar."),
+               "4F": L("4F。一整層的中文書。空氣裡有一股「偷卷」的味道。", "4F. A whole floor of Chinese books. The air smells of secret cramming."),
+               "5F": L("5F。中文圖書 500–999，研究小間裡每個人都在埋頭苦讀。", "5F. Chinese books 500–999. Everyone in the study carrels has their head down."),
+               "6F": L("6F。西文圖書區，安靜到聽得見翻頁聲。", "6F. Western books. So quiet you can hear pages turn."),
+               "B1": L("B1。你怎麼進來的？", "B1. How did you get in here?")}.get(self.world.floor, f"{self.world.floor}。")
         if self.world.floor == "4F" and self.roommate.active:
-            msg += "\n這層坐滿了讀書的同學。照線索認出室友，趁他低頭時靠近！"
+            msg += L("\n這層坐滿了讀書的同學。照線索認出室友，趁他低頭時靠近！", "\nThis floor is full of students studying. Use the clues to spot your roommate, and close in while his head is down!")
         self.show_hint(wrap(msg, 26), 5)
 
     def new_day(self, first=False, why=""):
@@ -547,11 +547,11 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.scares.reset()
         self.note_text.text = ""
         if first:
-            msg = ("18:00。你抱著逾期的書走進總圖。先去左邊的櫃臺還書，\n"
-                   "順便查查室友在搞什麼。頭上有「？」的路人可以問線索。")
+            msg = (L("18:00。你抱著逾期的書走進總圖。先去左邊的櫃臺還書，\n"
+                   "順便查查室友在搞什麼。頭上有「？」的路人可以問線索。", "18:00. You walk into the main library carrying overdue books. Return them at the counter on the left first,\n" "and find out what your roommate is up to. People with a \"?\" over their heads have clues."))
         else:
-            msg = f"{why}\n第 {self.day} 天 18:00，你又來到總圖 {self.world.floor}。查到的線索都還記得。"
-            title = f"第 {self.day} 天　18:00"
+            msg = L(f"{why}\n第 {self.day} 天 18:00，你又來到總圖 {self.world.floor}。查到的線索都還記得。", f"{why}\nDay {self.day}, 18:00. You're back at the main library, {self.world.floor}. You still remember every clue.")
+            title = L(f"第 {self.day} 天　18:00", f"Day {self.day}   18:00")
             if self.card_t > 0:          # end_day 已經在黑畫面寫了原因：換成第幾天，原因放下面
                 self.show_card(title, why, max(self.card_t, 2.0))
             else:
@@ -592,7 +592,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.dead = True
         self.hidden = False
         self.flash.color = tint
-        self.show_card(why, "明天 18:00 再來……", 4.0)
+        self.show_card(why, L("明天 18:00 再來……", "Come back tomorrow at 18:00..."), 4.0)
         self.later(self.flash_fade, 1.8)
         self.later(lambda: self.new_day(why=why), 1.8)
 
@@ -668,10 +668,20 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.time_left -= time.dt
         total = self.cfg["seconds"]
         minutes = 18 * 60 + int((total - max(0, self.time_left)) / total * 240)
-        self.clock_text.text = (f"{minutes // 60:02d}:{minutes % 60:02d}　第 {self.day} 天　{self.world.floor}　"
-                                f"館員警告 {self.warnings}/3"
-                                + (f"　被室友抓 {self.caught}/{CAUGHT_LIMIT}" if "phase2" in self.items else ""))
-        self.goal_text.text = "目標：" + self.goal()
+        self.clock_text.text = (L(f"{minutes // 60:02d}:{minutes % 60:02d}　第 {self.day} 天　{self.world.floor}　"
+                                f"館員警告 {self.warnings}/3", f"{minutes // 60:02d}:{minutes % 60:02d}   Day {self.day}   {self.world.floor}   " f"Warnings {self.warnings}/3")
+                                + (L(f"　被室友抓 {self.caught}/{CAUGHT_LIMIT}", f"   Caught by roommate {self.caught}/{CAUGHT_LIMIT}") if "phase2" in self.items else ""))
+        goal = L("目標：", "Goal: ") + self.goal()
+        if EN:          # 英文比較長：目標換行，左上的卡片跟著變高、線索往下挪
+            goal = hud_wrap(goal, 84)
+            n = goal.count("\n")
+            if getattr(self, "_goal_lines", 0) != n:
+                self._goal_lines = n
+                h = 0.14 + 0.029 * n
+                self.hud_bg.scale_y = h
+                self.hud_bg.texture = card_tex(0.82, round(h, 3))
+                self.look_text.y = 0.385 - 0.029 * n
+        self.goal_text.text = goal
         self.look_text.text = "" if "phase2" in self.items else self.clue_text()
         self.update_help()
         self.crowd.update()
@@ -698,8 +708,8 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.update_prompt()
         if self.time_left <= 0:
             self.play("chime")
-            self.show_hint("（叮咚）22:00，總圖閉館了。請攜帶隨身物品離館。", 3)
-            self.end_day("又沒抓到他……明天再來。", color.rgba32(20, 20, 40, 255))
+            self.show_hint(L("（叮咚）22:00，總圖閉館了。請攜帶隨身物品離館。", "(Ding-dong) It's 22:00. The main library is now closed. Please take your belongings and leave."), 3)
+            self.end_day(L("又沒抓到他……明天再來。", "Missed him again... try again tomorrow."), color.rgba32(20, 20, 40, 255))
             return
         self.in_safe_zone = to_cell(self.player.position) in self.world.spec["safe"]
         self.update_noise()
@@ -717,10 +727,10 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.noise = min(1.0, max(0.0, self.noise + rate * time.dt))
         if self.noise >= 1 and not self.in_safe_zone and not self.librarian.lookout:
             self.librarian.investigate(self.player.position)
-            self.show_hint("館員好像聽到這邊有聲音，往這裡走過來了。", 2)
+            self.show_hint(L("館員好像聽到這邊有聲音，往這裡走過來了。", "The librarian seems to have heard something and is walking this way."), 2)
         self.noise_bar.scale_x = 0.3 * self.noise
         self.noise_bar.color = color.rgb32(200, 60, 40) if self.noise > 0.8 else color.rgb32(90, 90, 100)
-        self.noise_label.text = "躲在桌子底下" if self.hidden else "聲音（Shift 跑步會變大）"
+        self.noise_label.text = L("躲在桌子底下", "Hiding under a table") if self.hidden else L("聲音（Shift 跑步會變大）", "Noise (louder when running with Shift)")
 
     def update_body(self):
         if self.moving:
@@ -763,14 +773,14 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
     def toggle_hide(self):
         if self.hidden:
             self.hidden = False
-            self.show_hint("你從桌子底下爬出來。", 2)
+            self.show_hint(L("你從桌子底下爬出來。", "You crawl out from under the table."), 2)
             return
         spot = min(self.world.hides, key=lambda p: (p - self.player.position).length(), default=None)
         if spot is None or not self.near(spot, 1.9):
-            self.show_hint("附近沒有可以躲的桌子。", 2)
+            self.show_hint(L("附近沒有可以躲的桌子。", "No table to hide under nearby."), 2)
             return
         self.hidden = True
-        self.show_hint("你縮到桌子底下。館員和室友都看不到你。（C 出來）", 3)
+        self.show_hint(L("你縮到桌子底下。館員和室友都看不到你。（C 出來）", "You curl up under the table. The librarian and your roommate can't see you. (C to come out)"), 3)
 
 
 # 垂直同步（使用者 12/13）：朋友的 Windows 內顯每幀約 18–20 ms，只差一點趕不上 60Hz，開著垂直同步就被卡在 30 幀。
@@ -832,7 +842,7 @@ app.taskMgr.add(game.diag_end, "diag_end", sort=49)
 lobby = Lobby(on_start=game.start, on_quit=application.quit, aim_camera=game.aim_menu_camera,
               music=game.bgm_volume, on_music=game.set_bgm_volume, font_path=font_path)
 lobby.game = game
-crashguard.on_error = lambda: game.show_hint("剛剛有個小錯誤，已記在 crash_log.txt，遊戲繼續。", 3)
+crashguard.on_error = lambda: game.show_hint(L("剛剛有個小錯誤，已記在 crash_log.txt，遊戲繼續。", "A small error happened and was logged to crash_log.txt. The game continues."), 3)
 game.lobby = lobby          # 拆檔後 Game 的方法用 self.lobby 找大廳
 if load_setting("fullscreen", False):
     window.fullscreen = True
