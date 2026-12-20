@@ -1,4 +1,5 @@
 """畫質、霧、FPS 欄、聲音、各種設定（從 main.py 拆出來，行為不變）。"""
+from lang import L
 import fastops
 import random
 import sfx
@@ -90,10 +91,10 @@ class SettingsMixin:
             k = RENDER_SCALES[self.render_scale]
             res = f"{int(win.getXSize() * k)}x{int(win.getYSize() * k)}" if win else "?"
             soft = any(w in dg["gpu"].lower() for w in ("gdi generic", "llvmpipe", "softpipe", "basic render", "swiftshader"))
-            self.fps_text.text = (f"FPS {self.fps_avg:4.0f}   最慢 {self.fps_worst:4.0f} ms   畫質 {self.q['name']}\n"
-                                  f"顯示卡：{dg['gpu']}" + ("（軟體繪圖！沒用到顯示卡）" if soft else "") + "\n"
+            self.fps_text.text = (L(f"FPS {self.fps_avg:4.0f}   最慢 {self.fps_worst:4.0f} ms   畫質 {self.q['name']}\n"
+                                  f"顯示卡：{dg['gpu']}", f"FPS {self.fps_avg:4.0f}   worst {self.fps_worst:4.0f} ms   quality {self.q['name']}\n" f"GPU: {dg['gpu']}") + (L("（軟體繪圖！沒用到顯示卡）", " (software rendering! GPU not used)") if soft else "") + L("\n"
                                   f"每幀 {frame:4.1f} ms = Python {py:4.1f} ms + 繪圖 {max(0.0, frame - py):4.1f} ms"
-                                  f"   物件 {dg['n']}   解析度 {res}" + self.net_line())
+                                  f"   物件 {dg['n']}   解析度 {res}", "\n" f"frame {frame:4.1f} ms = Python {py:4.1f} ms + draw {max(0.0, frame - py):4.1f} ms" f"   nodes {dg['n']}   res {res}") + self.net_line())
             self.fps_bg.scale = (self.fps_text.width + 0.03, self.fps_text.height + 0.015)
 
     def net_line(self):
@@ -105,19 +106,19 @@ class SettingsMixin:
         from net import VERSION
         ps = net.pings()
         if not ps:
-            return f"\n網路：量測中……   版本 {VERSION}"
+            return L(f"\n網路：量測中……   版本 {VERSION}", f"\nNetwork: measuring...   version {VERSION}")
         if net.is_host:
-            txt = "　".join(f"{k} 號 {ms} ms" for k, ms in sorted(ps.items()))
+            txt = "　".join(L(f"{k} 號 {ms} ms", f"#{k} {ms} ms") for k, ms in sorted(ps.items()))
         else:
-            txt = f"房主 {ps.get(0, '?')} ms"
-        return f"\n網路延遲：{txt}   版本 {VERSION}"
+            txt = L(f"房主 {ps.get(0, '?')} ms", f"host {ps.get(0, '?')} ms")
+        return L(f"\n網路延遲：{txt}   版本 {VERSION}", f"\nPing: {txt}   version {VERSION}")
 
     def gpu_name(self):
         try:
             gsg = application.base.win.getGsg()
-            return f"{gsg.getDriverRenderer()[:60]}（驅動 {gsg.getDriverVersion()[:40]}）"
+            return L(f"{gsg.getDriverRenderer()[:60]}（驅動 {gsg.getDriverVersion()[:40]}）", f"{gsg.getDriverRenderer()[:60]} (driver {gsg.getDriverVersion()[:40]})")
         except Exception as e:
-            return f"讀不到（{e}）"
+            return L(f"讀不到（{e}）", f"unreadable ({e})")
 
     def diag_start(self, task):
         """每幀最前面：記下開始時間。"""
@@ -237,4 +238,4 @@ class SettingsMixin:
         self.bgm_volume = max(0.0, min(1.0, round(v, 2)))
         save_setting("bgm_volume", self.bgm_volume)
         if show:
-            self.show_hint(f"音樂音量 {int(self.bgm_volume * 100)}%（- / = 調整）", 1.5)
+            self.show_hint(L(f"音樂音量 {int(self.bgm_volume * 100)}%（- / = 調整）", f"Music volume {int(self.bgm_volume * 100)}% (- / = to adjust)"), 1.5)

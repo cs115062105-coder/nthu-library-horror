@@ -1,4 +1,5 @@
 """連線大廳的流程（從 versus.py 拆出來）。"""
+from lang import L
 import random
 from net import Net, Scanner, host_name, local_ip
 from ursina import Entity
@@ -131,7 +132,7 @@ class DuoPanel:
             role = self.roster.get(pid, "?")
             count[role] = count.get(role, 0) + 1
             many = sum(1 for k, v in self.roster.items() if v == role and k != me) > 1
-            name = ("隊友" if role == self.pick_role else ROLE_NAME.get(role, "對方")) + (str(count[role]) if many else "")
+            name = (L("隊友", "Teammate") if role == self.pick_role else ROLE_NAME.get(role, L("對方", "Opponent"))) + (str(count[role]) if many else "")
             v = self.picks[pid]
             out.append((name, v["chosen"], v["ready"]))
         return out
@@ -149,7 +150,7 @@ class DuoPanel:
             self.net.close()
             self.net = None
         self.picking = False
-        self.back_to_room("你離開了選角大廳。")
+        self.back_to_room(L("你離開了選角大廳。", "You left the character lobby."))
 
     def refresh_pick(self):
         self.room.refresh()
@@ -200,7 +201,7 @@ class DuoPanel:
             self.fresh().host(info, max_peers=self.size - 1)
         except OSError as e:
             self.net = None
-            self.status = f"開不了房間：{e.strerror or e}"
+            self.status = L(f"開不了房間：{e.strerror or e}", f"Can't host a room: {e.strerror or e}")
             self.lobby.dirty = True
             return
         self.waiting = "host"
@@ -211,12 +212,12 @@ class DuoPanel:
     def search(self):
         """自動找第一個房間直接加入（測試腳本用；畫面上是列出房間讓人點）。"""
         self.fresh().search()
-        self.status = "找房間中……（最多 6 秒）"
+        self.status = L("找房間中……（最多 6 秒）", "Looking for rooms... (up to 6 s)")
 
     def join(self, ip=None):
         ip = (ip or self.ip_text).strip()
         if ip.count(".") != 3 or not all(p.isdigit() for p in ip.split(".")):
-            self.status = "IP 格式不對，例如 192.168.0.12"
+            self.status = L("IP 格式不對，例如 192.168.0.12", "Invalid IP, e.g. 192.168.0.12")
             self.lobby.dirty = True
             return
         self.stop_scan()
@@ -224,7 +225,7 @@ class DuoPanel:
         self.fresh().join(ip)
         self.waiting = "join"
         self.join_ip = ip
-        self.status = f"連線到 {ip} 中……"
+        self.status = L(f"連線到 {ip} 中……", f"Connecting to {ip}...")
         if self.lobby.root.enabled:
             self.lobby.go("duo_wait")
 
@@ -268,15 +269,15 @@ class DuoPanel:
                     self.joined.append(src)
                 n = len(self.joined) + 1
                 self.net.send({"t": "count", "n": n, "size": self.size})
-                self.status = f"{n}/{self.size} 人"
+                self.status = L(f"{n}/{self.size} 人", f"{n}/{self.size} players")
                 self.lobby.dirty = True
                 if n >= self.size:
                     self.all_in()
             elif t == "count":
-                self.status = f"連上了！房間 {m['n']}/{m['size']} 人，等其他人加入……"
+                self.status = L(f"連上了！房間 {m['n']}/{m['size']} 人，等其他人加入……", f"Connected! Room {m['n']}/{m['size']} players, waiting for others...")
                 self.lobby.dirty = True
             elif t == "welcome":
-                self.status = "連上了！等其他人加入……"
+                self.status = L("連上了！等其他人加入……", "Connected! Waiting for others...")
                 self.lobby.dirty = True
             elif t == "lobby":
                 self.roster = {int(k): v for k, v in (m.get("roster") or {}).items()} or None
@@ -292,9 +293,9 @@ class DuoPanel:
                 self.room.remote(m)
             elif t == "found":
                 self.waiting, self.join_ip = "join", m["ip"]
-                self.status = f"找到房間 {m['ip']}，連線中……"
+                self.status = L(f"找到房間 {m['ip']}，連線中……", f"Found room {m['ip']}, connecting...")
             elif t == "connected":
-                self.status = "連上了！等房主開始……"
+                self.status = L("連上了！等房主開始……", "Connected! Waiting for the host to start...")
             elif t == "start":
                 if m.get("roster"):
                     self.roster = {int(k): v for k, v in m["roster"].items()}
@@ -315,7 +316,7 @@ class DuoPanel:
                         self.joined.remove(src)
                     n = len(self.joined) + 1
                     self.net.send({"t": "count", "n": n, "size": self.size})
-                    self.status = f"{n}/{self.size} 人"
+                    self.status = L(f"{n}/{self.size} 人", f"{n}/{self.size} players")
                     self.lobby.dirty = True
                     continue
                 if not host_gone and not self.picking:     # 加入的人：等人時別人走了，房主會更新人數
@@ -323,15 +324,15 @@ class DuoPanel:
                 self.net.close()
                 self.net = None
                 self.waiting = None
-                why = "房主離開了。" if host_gone else "有人斷線了，回到開房間畫面。"
+                why = L("房主離開了。", "The host left.") if host_gone else L("有人斷線了，回到開房間畫面。", "Someone disconnected; back to the host screen.")
                 if self.picking:
                     self.picking = False
                     self.room.exit()
-                    self.back_to_room(why if len(self.roster or {}) > 2 else "對方斷線了。")
+                    self.back_to_room(why if len(self.roster or {}) > 2 else L("對方斷線了。", "The other player disconnected."))
                 else:
                     if self.lobby.root.enabled and self.lobby.screen == "duo_wait":
                         self.lobby.go("duo_room", sound=False)
-                    self.status = "對方斷線了。" if len(self.roster or {}) <= 2 else why
+                    self.status = L("對方斷線了。", "The other player disconnected.") if len(self.roster or {}) <= 2 else why
                     self.lobby.dirty = True
 
     def begin(self, role, seed, mode, chars=None):

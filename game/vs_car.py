@@ -1,4 +1,5 @@
 """雙人模式：運書電梯、陷阱、道具擺放（地圖上的機關）（從 versus.py 拆出來，行為不變）。"""
+from lang import L
 import fastops
 import math
 import random
@@ -129,14 +130,14 @@ class CarMixin:
 
     def open_car(self):
         if self.car_busy > 0:
-            self.g.show_hint("電梯使用中，等一下再按。", 2, level="info")
+            self.g.show_hint(L("電梯使用中，等一下再按。", "The lift is busy. Try again in a moment."), 2, level="info")
             return
         if self.locks.get(self.floor, 0) > 0:
-            self.g.show_hint("這層被糾察隊長封鎖了，電梯也停了。警鈴響了……", 2, level="danger")
+            self.g.show_hint(L("這層被糾察隊長封鎖了，電梯也停了。警鈴響了……", "The Hall Monitor locked this floor, so the lift stopped too. The alarm rings..."), 2, level="danger")
             self.lock_alarm()
             return
         self.picking_floor = True
-        self.g.show_hint(f"電梯停在 {self.car}。按 1–6 選要去幾樓（Esc 不搭）。每層 1 秒，加開關門 2 秒。", 4, level="info")
+        self.g.show_hint(L(f"電梯停在 {self.car}。按 1–6 選要去幾樓（Esc 不搭）。每層 1 秒，加開關門 2 秒。", f"The lift is at {self.car}. Press 1-6 to choose a floor (Esc to cancel). 1 s per floor plus 2 s for the doors."), 4, level="info")
 
     def add_trap(self, tid, f, x, z):
         """兩台都放一個感應器：前 2 秒看得到（紅燈閃），之後隱形；抓人的自己一直看得到淡淡的圈。"""
@@ -215,7 +216,7 @@ class CarMixin:
                 if kind == "me":
                     self.trap_slow = TRAP_SLOW_TIME
                     self.g.play("shh")
-                    self.g.show_hint("嗶——踩到感應器了！腳步一軟（變慢 2.5 秒），抓人的看得到你的輪廓！", 3, level="danger")
+                    self.g.show_hint(L("嗶——踩到感應器了！腳步一軟（變慢 2.5 秒），抓人的看得到你的輪廓！", "Beep! You stepped on a sensor! Your legs go weak (slowed for 2.5 s) and the catcher sees your outline!"), 3, level="danger")
 
     def lock_alarm(self):
         """室友在被封鎖的樓層去按樓梯或電梯：抓人的收到警鈴（只說哪層，不標位置）。"""
@@ -242,15 +243,15 @@ class CarMixin:
     def call_car(self, to):
         self.picking_floor = False
         if self.car_busy > 0:
-            self.g.show_hint("電梯被別人搭走了，等一下再按。", 2, level="info")
+            self.g.show_hint(L("電梯被別人搭走了，等一下再按。", "Someone else took the lift. Try again in a moment."), 2, level="info")
             return
         if not self.near_car():
             return
         if to == self.floor:
-            self.g.show_hint("你已經在這層了。", 1.5, level="minor")
+            self.g.show_hint(L("你已經在這層了。", "You're already on this floor."), 1.5, level="minor")
             return
         if self.locks.get(to, 0) > 0:
-            self.g.show_hint(f"{to} 被糾察隊長封鎖了，電梯不停那層。", 2, level="info")
+            self.g.show_hint(L(f"{to} 被糾察隊長封鎖了，電梯不停那層。", f"{to} is locked by the Hall Monitor; the lift won't stop there."), 2, level="info")
             return
         secs = self.car_time(self.floor, to)
         # 使用者（12/3）：等電梯來的時候還站在門口（看得到、抓得到），開門進去之後才消失
@@ -287,7 +288,7 @@ class CarMixin:
             g.player.rotation_y = 180
         g.flash_fade()
         g.play("chime", volume=0.5)
-        g.show_hint(f"叮！電梯到 {self.floor} 了。", 2, level="minor")
+        g.show_hint(L(f"叮！電梯到 {self.floor} 了。", f"Ding! The lift arrives at {self.floor}."), 2, level="minor")
 
     def update_lift(self, dt):
         lf = self.lift
@@ -302,7 +303,7 @@ class CarMixin:
         if any((Vec3(s["x"] - p.x, 0, s["z"] - p.z)).length() < 3 for s in near):
             self.lift = None
             self.skill_cd = 10
-            self.g.show_hint("抓人的走過來了，電梯門關不起來！（10 秒後才能再用）", 2.5, level="danger")
+            self.g.show_hint(L("抓人的走過來了，電梯門關不起來！（10 秒後才能再用）", "The catcher is coming and the doors won't close! (usable again in 10 s)"), 2.5, level="danger")
             return
         lf["t"] -= dt
         if lf["t"] > 0:
@@ -310,7 +311,7 @@ class CarMixin:
         self.lift = None
         if not lf["dir"]:
             self.skill_cd = 10
-            self.g.show_hint("你沒選要上樓還是下樓，電梯沒動。（按 W 上樓、S 下樓）", 2.5, level="info")
+            self.g.show_hint(L("你沒選要上樓還是下樓，電梯沒動。（按 W 上樓、S 下樓）", "You didn't choose up or down, so the lift didn't move. (W up, S down)"), 2.5, level="info")
             return
         i = FLOORS.index(self.floor) + lf.get("n", 1 if lf["dir"] == "up" else -1)
         if not 0 <= i < len(FLOORS):
@@ -322,6 +323,6 @@ class CarMixin:
         self.go_to(FLOORS[i], lf["dir"])
         g.player.position = g.safe_spot(old) + Vec3(0, 0.1, 0)      # 不會被傳進桌子或櫃子裡
         g.flash_fade()
-        g.show_hint(f"叮！運書電梯到 {self.floor} 了。", 2, level="minor")
+        g.show_hint(L(f"叮！運書電梯到 {self.floor} 了。", f"Ding! The book lift arrives at {self.floor}."), 2, level="minor")
         self.skill_cd = CHARS[self.role][self.char][3] * self.cd_mult()
         self.n_skill += 1

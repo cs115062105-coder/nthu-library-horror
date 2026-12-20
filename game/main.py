@@ -30,6 +30,13 @@ if sys.platform == "win32":      # Windows 螢幕縮放 125%/150%：不設的話
         import gpu
         gpu.relaunch_if_needed()
 
+# 開遊戲先選中文／English（使用者 12/20）：所有文字在 import 時就照語言排好，所以要在載入遊戲前問
+if __name__ == "__main__":
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import langpick
+    langpick.ask()
+
+from lang import L
 from ursina import (Ursina, Entity, Text, Texture, Vec2, Vec3, application, camera, color, destroy,
                     held_keys, invoke, mouse, time, window)
 
@@ -777,7 +784,7 @@ if not VSYNC:
     type(window).vsync = property(_vs.fget, lambda self, v: _vs.fset(self, 144 if v is True else v))
 import crashguard
 crashguard.install_input_guards()     # 按鍵處理出錯不閃退（要在 Ursina() 之前）
-app = Ursina(title="痛扁偷卷室友", borderless=False, development_mode=False)
+app = Ursina(title=L("痛扁偷卷室友", "Caught Cramming!"), borderless=False, development_mode=False)
 if not VSYNC:
     from panda3d.core import ClockObject as _CO
     _CO.getGlobalClock().setMode(_CO.MLimited)

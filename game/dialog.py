@@ -6,11 +6,16 @@ talk(lines, quiz=None, on_right=None, on_wrong=None, on_done=None)
 """
 from ursina import Entity, Text, application, camera, color, mouse, time, window
 
+from lang import L
 import quizpanel
 from hud import card_tex
 
 COLORS = {"你": (230, 120, 30), "室友": (70, 120, 200), "館員": (40, 130, 90), "旁白": (120, 120, 128),
           "教授": (130, 80, 160), "學生": (60, 140, 160), "市民": (160, 110, 60), "櫃臺館員": (40, 130, 90)}
+# 英文版的說話人名字（lang.L）用同樣的顏色
+COLORS.update({"You": COLORS["你"], "Roommate": COLORS["室友"], "Librarian": COLORS["館員"], "Narrator": COLORS["旁白"],
+               "Professor": COLORS["教授"], "Student": COLORS["學生"], "Citizen": COLORS["市民"],
+               "Counter Librarian": COLORS["櫃臺館員"]})
 
 
 def text_width(s):
@@ -84,7 +89,7 @@ class Dialog:
         self.name_bg.color = color.rgb32(*COLORS.get(who, (90, 90, 96)))
         self.name_bg.scale_x = 0.05 + 0.045 * len(who)
         self.name_bg.texture = card_tex(self.name_bg.scale_x, 0.055, (255, 255, 255, 255), None, r=0.014)
-        self.tip.text = "空白鍵／E：下一句"
+        self.tip.text = L("空白鍵／E：下一句", "Space / E: next")
         self.shown = 0.0
 
     def ask(self):

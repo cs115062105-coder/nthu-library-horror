@@ -7,6 +7,7 @@
   兩邊都站上去才開始。門旁邊有一張「對手角色一覽」海報，按 E 看對方陣營有哪些技能。
 · 角色卡、名牌、狀態列的字都先用 PIL 畫成圖片再貼上去，字不會糊掉或疊在一起。
 """
+from lang import L, tokens
 import math
 
 from PIL import Image, ImageDraw
@@ -25,8 +26,8 @@ NEAR = 2.0                           # 離角色多近可以按 E
 SIDE_COL = {"catcher": (200, 70, 50), "roommate": (60, 110, 190)}
 GAP = 2.4                            # 同一面牆上兩個角色台的間距
 ROOM = {   # 兩間房間的樣子：名字、牆、地板、護牆板
-    "catcher": dict(name="糾察隊辦公室", wall=(214, 220, 228), floor=(128, 132, 140), trim=(70, 80, 100)),
-    "roommate": dict(name="宿舍交誼廳", wall=(240, 228, 206), floor=(176, 136, 96), trim=(150, 112, 78)),
+    "catcher": dict(name=L("糾察隊辦公室", "Hall Monitor Office"), wall=(214, 220, 228), floor=(128, 132, 140), trim=(70, 80, 100)),
+    "roommate": dict(name=L("宿舍交誼廳", "Dorm Lounge"), wall=(240, 228, 206), floor=(176, 136, 96), trim=(150, 112, 78)),
 }
 
 
@@ -38,9 +39,9 @@ def room_len(n):
 
 def slot_pos(i, n):
     """第 i 個角色台的位置和面向：偶數在左牆、奇數在右牆，從南往北排。"""
-    L = room_len(n)
+    RL = room_len(n)
     x = -HALF_X + 1.5 if i % 2 == 0 else HALF_X - 1.5
-    z = -L + 2.6 + (i // 2) * GAP
+    z = -RL + 2.6 + (i // 2) * GAP
     return Vec3(x, 0, z), (90 if x < 0 else -90)
 
 
@@ -344,7 +345,7 @@ def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w
     fb = _font_img(font_path, 34 if detail else 30)
     fd = _font_img(font_path, 23)
     n = sum(len(wrap_px(line, fb, w - 88)) for line in body_lines)
-    dl = wrap_px("詳細：" + detail, fd, w - 88) if detail else []
+    dl = wrap_px(L("詳細：", "Details: ") + detail, fd, w - 88) if detail else []
     h = max(h, 126 + (48 if detail else 42) * n + (20 + 32 * len(dl) + 24 if dl else 0) + 60)   # 字多就長高，不要壓到最下面那行提示
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -375,10 +376,21 @@ def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w
 
 
 def wrap(s, n):
-    return [s[i:i + n] for i in range(0, len(s), n)] or [""]
+    """每行 n 個中文字寬（英文算半個字、單字不拆開）。"""
+    out, cur, w = [], "", 0
+    for tok in tokens(s):
+        tw = sum(2 if ord(ch) > 0x2E80 else 1 for ch in tok)
+        if w + tw > 2 * n and cur:
+            out.append(cur.rstrip())
+            tok = tok.lstrip()
+            cur, w = "", 0
+            tw = sum(2 if ord(ch) > 0x2E80 else 1 for ch in tok)
+        cur += tok
+        w += tw
+    return out + [cur] if cur or not out else out
 
 
-NO_START = "，。、；：！？）」』…%"
+NO_START = "，。、；：！？）」』…%,.;:!?)"
 
 
 def wrap_px(s, font, width):
@@ -436,9 +448,8 @@ def bar_image(font_path, head, sub, chips, w=1900, h=200):
     img.alpha_composite(band)
     d = ImageDraw.Draw(img)
     f = _font_img(font_path, 60)
-    d.text((60, 30), "選角大廳", font=f, fill=(255, 206, 64), stroke_width=2, stroke_fill=(60, 40, 0))
-    x = 60 + d.textlength("選角大廳", font=f) + 36
-    d.text((x, 46), head, font=_font_img(font_path, 38), fill=(238, 238, 242))
+    d.text((60, 30), L("選角大廳", "Character Lobby"), font=f, fill=(255, 206, 64), stroke_width=2, stroke_fill=(60, 40, 0))
+    x = 60 + d.textlength(L("選角大廳", "Character Lobby"), font=f) + 36
     d.text((62, 116), sub, font=_font_img(font_path, 32), fill=(215, 217, 228))
     fc = _font_img(font_path, 32 if len(chips) <= 2 else 26)
     right = w - 50
@@ -448,6 +459,10 @@ def bar_image(font_path, head, sub, chips, w=1900, h=200):
                             fill=(70, 170, 100, 255) if on else (70, 72, 84, 255))
         d.text((right - 28, 66), text, font=fc, fill=(245, 245, 245), anchor="rm")
         right -= tw + 56 + 20
+    size = 38          # 英文版標題比較長：放不下就縮小，不要被右邊的標籤蓋住
+    while size > 24 and d.textlength(head, font=_font_img(font_path, size)) > right - x:
+        size -= 2
+    d.text((x, 46 + (38 - size) // 2), head, font=_font_img(font_path, size), fill=(238, 238, 242))
     return img
 
 
@@ -465,7 +480,7 @@ def poster_image(font_path, title, rows, accent, w=520, h=680):
         d.text((36, y + 46), skill, font=_font_img(font_path, 30), fill=accent)
         y += step
     f = _font_img(font_path, 28)
-    t = "走過來按 E 看技能"
+    t = L("走過來按 E 看技能", "Walk up and press E to see skills")
     d.text(((w - d.textlength(t, font=f)) / 2, h - 50), t, font=f, fill=(120, 120, 126))
     return img
 
@@ -477,7 +492,7 @@ def steps_image(font_path, rows, w=600, h=780):
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([6, 6, w - 7, h - 7], 26, outline=(255, 206, 64), width=5)
     f = _font_img(font_path, 64)
-    d.text((w / 2, 62), "怎麼玩？", font=f, fill=(255, 206, 64), anchor="mm")
+    d.text((w / 2, 62), L("怎麼玩？", "How to play?"), font=f, fill=(255, 206, 64), anchor="mm")
     y = 128
     fb = _font_img(font_path, 33)
     for title, col, steps in rows:
@@ -491,26 +506,26 @@ def steps_image(font_path, rows, w=600, h=780):
                 y += 44
             y += 6
         y += 26
-    d.text((w / 2, h - 36), "站在這裡按 E 看小教學", font=_font_img(font_path, 28), fill=(165, 170, 185), anchor="mm")
+    d.text((w / 2, h - 36), L("站在這裡按 E 看小教學", "Stand here and press E for the tutorial"), font=_font_img(font_path, 28), fill=(165, 170, 185), anchor="mm")
     return img
 
 
 TUT_PAGES = [   # 使用者 12/16：第一次進選角大廳的小教學（躲貓貓）
-    ("躲貓貓在玩什麼？", (90, 90, 100), [
-        "偷卷室友混在路人裡偷考古題，抓人的（鬼）要在人群裡把他認出來。",
-        "整棟圖書館 1F–6F 都能跑，一局 5 分鐘，到 22:00 閉館。",
-        "每層都有好幾個路人跟室友穿得一模一樣，所以要看「動作」不是看衣服。",
-        "每個角色都有一個技能，按 Q 使用；道具按 1、2。"]),
-    ("偷卷室友怎麼贏", (60, 110, 190), [
-        "1. 用走的裝路人。跑步（Shift）有腳步聲，速度也比路人快，很顯眼。",
-        "2. 找頭上有「！」的書櫃，按 E 翻，答對題目才拿到考古題（答錯鬼會知道是哪層）。",
-        "3. 拿齊考古題，出口會冒出綠色光柱，走過去溜出去就贏。",
-        "撐到閉館都沒被抓算和局。多人時考古題全隊共用，一個人溜出去全隊贏。"]),
-    ("抓人的（鬼）怎麼贏", (200, 70, 50), [
-        "1. 開局先閉眼 10 秒，讓室友躲好。",
-        "2. 聽跑步聲、看右上角的通報、用道具「問館員」，找出室友在哪層。",
-        "3. 靠近動作怪怪的人按 E 抓。抓到室友就贏（多人要全部抓到）。",
-        "小心：抓錯 2 次就輸，抓錯後 5 秒不能再抓。"]),
+    (L("躲貓貓在玩什麼？", "What is Hide & Seek?"), (90, 90, 100), [
+        L("偷卷室友混在路人裡偷考古題，抓人的（鬼）要在人群裡把他認出來。", "The sneaky roommate hides among NPCs stealing past exams; the catcher has to spot them in the crowd."),
+        L("整棟圖書館 1F–6F 都能跑，一局 5 分鐘，到 22:00 閉館。", "The whole library 1F-6F is open. A round lasts 5 minutes, until closing at 22:00."),
+        L("每層都有好幾個路人跟室友穿得一模一樣，所以要看「動作」不是看衣服。", "Several NPCs on every floor dress exactly like the roommate, so watch how people move, not their clothes."),
+        L("每個角色都有一個技能，按 Q 使用；道具按 1、2。", "Every character has one skill on Q; items are on 1 and 2.")]),
+    (L("偷卷室友怎麼贏", "How the roommate wins"), (60, 110, 190), [
+        L("1. 用走的裝路人。跑步（Shift）有腳步聲，速度也比路人快，很顯眼。", "1. Walk like an NPC. Running (Shift) makes footsteps and is faster than NPCs, so it stands out."),
+        L("2. 找頭上有「！」的書櫃，按 E 翻，答對題目才拿到考古題（答錯鬼會知道是哪層）。", "2. Find a shelf with a ! above it, press E to search, and answer correctly to get the exam (a wrong answer tells the catcher the floor)."),
+        L("3. 拿齊考古題，出口會冒出綠色光柱，走過去溜出去就贏。", "3. With all the exams, a green beam marks the exit. Walk out to win."),
+        L("撐到閉館都沒被抓算和局。多人時考古題全隊共用，一個人溜出去全隊贏。", "Uncaught at closing time is a draw. With more players the exams are shared and one escape wins for the team.")]),
+    (L("抓人的（鬼）怎麼贏", "How the catcher wins"), (200, 70, 50), [
+        L("1. 開局先閉眼 10 秒，讓室友躲好。", "1. Keep your eyes closed for the first 10 s while the roommate hides."),
+        L("2. 聽跑步聲、看右上角的通報、用道具「問館員」，找出室友在哪層。", "2. Listen for running, read the alerts (top right), and use the 'Ask Librarian' item to find the floor."),
+        L("3. 靠近動作怪怪的人按 E 抓。抓到室友就贏（多人要全部抓到）。", "3. Get close to anyone acting odd and press E. Catch the roommate to win (all of them with more players)."),
+        L("小心：抓錯 2 次就輸，抓錯後 5 秒不能再抓。", "Careful: 2 wrong grabs and you lose, and you can't grab for 5 s after a miss.")]),
 ]
 
 
@@ -533,8 +548,8 @@ def tutorial_image(font_path, page, w=1100, h=620):
             d.text((48 if j == 0 else 88, y), chunk, font=fb, fill=(235, 235, 240))
             y += 46
         y += 16
-    foot = "空白鍵下一頁　Esc 跳過　（門邊的「怎麼玩」看板按 E 可以重看）" if page < len(TUT_PAGES) - 1 else \
-        "空白鍵或 Esc 關掉，去選角色吧！（門邊的「怎麼玩」看板按 E 可以重看）"
+    foot = L("空白鍵下一頁　Esc 跳過　（門邊的「怎麼玩」看板按 E 可以重看）", "Space next page   Esc skip   (press E at the 'How to play' board by the door to see this again)") if page < len(TUT_PAGES) - 1 else \
+        L("空白鍵或 Esc 關掉，去選角色吧！（門邊的「怎麼玩」看板按 E 可以重看）", "Space or Esc to close and go pick a character! (press E at the 'How to play' board to see this again)")
     d.text((w - 40, h - 30), foot, font=_font_img(font_path, 25), fill=(165, 170, 185), anchor="rd")
     return img
 
@@ -772,8 +787,8 @@ class PickRoom:
         look = ROOM[role]
         keys = list(CHARS[role])
         n = len(keys)
-        W, L = HALF_X, room_len(n)
-        self.L = L
+        W, RL = HALF_X, room_len(n)
+        self.L = RL
         wall, trim = color.rgb32(*look["wall"]), color.rgb32(*look["trim"])
 
         def box(pos, scale, col, solid=True, **kw):
@@ -781,37 +796,37 @@ class PickRoom:
                           collider="box" if solid else None, **kw)
         # 地板：交誼廳木地板、辦公室塑膠地磚（有材質，不是一片平平的顏色）
         floor_img = (wood_floor_image(look["floor"]) if role == "roommate" else tile_floor_image(look["floor"]))
-        Entity(parent=root, model="quad", rotation_x=90, position=(0, 0.002, 0), scale=(2 * W, 2 * L),
-               texture=tex(floor_img), texture_scale=(2 * W / 3, 2 * L / 3))
-        box((0, -0.05, 0), (2 * W, 0.1, 2 * L), color.rgb32(120, 110, 100), solid=False)
+        Entity(parent=root, model="quad", rotation_x=90, position=(0, 0.002, 0), scale=(2 * W, 2 * RL),
+               texture=tex(floor_img), texture_scale=(2 * W / 3, 2 * RL / 3))
+        box((0, -0.05, 0), (2 * W, 0.1, 2 * RL), color.rgb32(120, 110, 100), solid=False)
         H = 3.4
         wt = tex(wall_image(look["wall"], role))
         pt = tex(wainscot_image(look["trim"]))
         rail = color.rgb32(*[int(c * 0.8) for c in look["trim"]])
         base_c = color.rgb32(60, 52, 46) if role == "roommate" else color.rgb32(52, 56, 64)
-        for z in (-L, L):
+        for z in (-RL, RL):
             box((0, H / 2, z), (2 * W, H, 0.2), color.white, texture=wt, texture_scale=(2 * W / 1.5, H / 1.5))
             zz = z - math.copysign(0.11, z)
             box((0, 0.5, zz), (2 * W, 1.0, 0.02), color.white, solid=False, texture=pt, texture_scale=(2 * W, 1))
             box((0, 1.02, z - math.copysign(0.125, z)), (2 * W, 0.05, 0.05), rail, solid=False)     # 扶手線板
             box((0, 0.06, z - math.copysign(0.125, z)), (2 * W, 0.12, 0.05), base_c, solid=False)  # 踢腳板
         for x in (-W, W):
-            box((x, H / 2, 0), (0.2, H, 2 * L), color.white, texture=wt, texture_scale=(2 * L / 1.5, H / 1.5))
+            box((x, H / 2, 0), (0.2, H, 2 * RL), color.white, texture=wt, texture_scale=(2 * RL / 1.5, H / 1.5))
             xx = x - math.copysign(0.11, x)
-            box((xx, 0.5, 0), (0.02, 1.0, 2 * L), color.white, solid=False, texture=pt, texture_scale=(2 * L, 1))
-            box((x - math.copysign(0.125, x), 1.02, 0), (0.05, 0.05, 2 * L), rail, solid=False)
-            box((x - math.copysign(0.125, x), 0.06, 0), (0.05, 0.12, 2 * L), base_c, solid=False)
-        box((0, H + 0.05, 0), (2 * W, 0.1, 2 * L), color.rgb32(196, 194, 190), solid=False)
-        Entity(parent=root, model="quad", rotation_x=-90, position=(0, H - 0.001, 0), scale=(2 * W, 2 * L),
-               texture=tex(ceiling_image()), texture_scale=(2 * W / 2.4, 2 * L / 2.4))
-        for z in (-L + 0.06, L - 0.06):          # 天花板邊的線板（兩層，有一點階梯）
+            box((xx, 0.5, 0), (0.02, 1.0, 2 * RL), color.white, solid=False, texture=pt, texture_scale=(2 * RL, 1))
+            box((x - math.copysign(0.125, x), 1.02, 0), (0.05, 0.05, 2 * RL), rail, solid=False)
+            box((x - math.copysign(0.125, x), 0.06, 0), (0.05, 0.12, 2 * RL), base_c, solid=False)
+        box((0, H + 0.05, 0), (2 * W, 0.1, 2 * RL), color.rgb32(196, 194, 190), solid=False)
+        Entity(parent=root, model="quad", rotation_x=-90, position=(0, H - 0.001, 0), scale=(2 * W, 2 * RL),
+               texture=tex(ceiling_image()), texture_scale=(2 * W / 2.4, 2 * RL / 2.4))
+        for z in (-RL + 0.06, RL - 0.06):          # 天花板邊的線板（兩層，有一點階梯）
             box((0, H - 0.05, z), (2 * W, 0.1, 0.12), color.rgb32(235, 233, 228), solid=False)
             box((0, H - 0.12, z - math.copysign(0.04, z)), (2 * W, 0.05, 0.06), color.rgb32(225, 223, 218), solid=False)
         for x in (-W + 0.06, W - 0.06):
-            box((x, H - 0.05, 0), (0.12, 0.1, 2 * L), color.rgb32(235, 233, 228), solid=False)
-            box((x - math.copysign(0.04, x), H - 0.12, 0), (0.06, 0.05, 2 * L), color.rgb32(225, 223, 218), solid=False)
-        z = -L + 2.0                        # 走道上方一排嵌燈（方形燈盤：金屬框＋發亮的乳白面板）
-        while z < L - 1:
+            box((x, H - 0.05, 0), (0.12, 0.1, 2 * RL), color.rgb32(235, 233, 228), solid=False)
+            box((x - math.copysign(0.04, x), H - 0.12, 0), (0.06, 0.05, 2 * RL), color.rgb32(225, 223, 218), solid=False)
+        z = -RL + 2.0                        # 走道上方一排嵌燈（方形燈盤：金屬框＋發亮的乳白面板）
+        while z < RL - 1:
             box((0, H - 0.01, z), (0.66, 0.02, 1.26), color.rgb32(205, 205, 208), solid=False)
             box((0, H - 0.022, z), (0.58, 0.01, 1.18), color.rgb(1.45, 1.43, 1.36), solid=False)
             for dz in (-0.3, 0.3):
@@ -822,8 +837,8 @@ class PickRoom:
         warm = color.rgba(1, 0.9, 0.7, 0.45)
         washes = set()
         for k in range(per + 1):
-            zl = -L + 2.6 + (k - 0.5) * GAP
-            if zl < -L + 1.0:
+            zl = -RL + 2.6 + (k - 0.5) * GAP
+            if zl < -RL + 1.0:
                 continue
             for x in (-W + 0.1, W - 0.1):
                 sx = math.copysign(1, x)
@@ -834,46 +849,46 @@ class PickRoom:
                 washes.add(id(Entity(parent=root, model="quad", position=(x - sx * 0.005, 2.25, zl), rotation_y=90 * sx,
                                      scale=(1.0, 1.8), texture=tex(pool_image()), color=warm, double_sided=True)))
         # 中間走道一條陣營顏色的地毯
-        Entity(parent=root, model="quad", rotation_x=90, position=(0, 0.006, 0), scale=(2.3, 2 * L - 1.0),
-               texture=tex(runner_image(SIDE_COL[role])), texture_scale=(1, (2 * L - 1.0) / 2.3))
+        Entity(parent=root, model="quad", rotation_x=90, position=(0, 0.006, 0), scale=(2.3, 2 * RL - 1.0),
+               texture=tex(runner_image(SIDE_COL[role])), texture_scale=(1, (2 * RL - 1.0) / 2.3))
         # 門：北面牆中間一扇雙開門（門框、門板上的凹板、橫的推桿），上面是房間名字
         frame = color.rgb32(96, 70, 50)
-        box((0, 2.36, L - 0.13), (2.3, 0.14, 0.08), frame, solid=False)
+        box((0, 2.36, RL - 0.13), (2.3, 0.14, 0.08), frame, solid=False)
         for x in (-1.08, 1.08):
-            box((x, 1.18, L - 0.13), (0.14, 2.36, 0.08), frame, solid=False)
-        box((0, 1.15, L - 0.12), (2.0, 2.3, 0.06), color.rgb32(110, 80, 55), solid=False)
+            box((x, 1.18, RL - 0.13), (0.14, 2.36, 0.08), frame, solid=False)
+        box((0, 1.15, RL - 0.12), (2.0, 2.3, 0.06), color.rgb32(110, 80, 55), solid=False)
         for x in (-0.5, 0.5):
-            box((x, 1.15, L - 0.16), (0.96, 2.26, 0.04), color.rgb32(140, 104, 72), solid=False)
+            box((x, 1.15, RL - 0.16), (0.96, 2.26, 0.04), color.rgb32(140, 104, 72), solid=False)
             for y, h in ((1.62, 0.9), (0.52, 0.62)):        # 門板上下兩塊凹板
-                box((x, y, L - 0.185), (0.66, h, 0.01), color.rgb32(126, 92, 62), solid=False)
-                box((x, y + h / 2, L - 0.19), (0.66, 0.02, 0.01), color.rgb32(160, 122, 88), solid=False)
-            box((x, 1.05, L - 0.21), (0.7, 0.05, 0.04), color.rgb32(200, 200, 205), solid=False)   # 推桿
+                box((x, y, RL - 0.185), (0.66, h, 0.01), color.rgb32(126, 92, 62), solid=False)
+                box((x, y + h / 2, RL - 0.19), (0.66, 0.02, 0.01), color.rgb32(160, 122, 88), solid=False)
+            box((x, 1.05, RL - 0.21), (0.7, 0.05, 0.04), color.rgb32(200, 200, 205), solid=False)   # 推桿
             for dx in (-0.33, 0.33):
-                box((x + dx, 1.05, L - 0.195), (0.05, 0.08, 0.03), color.rgb32(170, 170, 176), solid=False)
+                box((x + dx, 1.05, RL - 0.195), (0.05, 0.08, 0.03), color.rgb32(170, 170, 176), solid=False)
         # 門右邊：「怎麼玩」看板（使用者 12/16 新手引導；原本是掛鐘），自己陣營寫在上面
         mine_first = [role] + [r for r in ("roommate", "catcher") if r != role]
         if self.duo.pick_mode == "hide":
-            rows = [(f"{ROLE_NAME[r]}{'（你）' if r == role else ''}", SIDE_COL[r], STEPS[r]) for r in mine_first]
-            Entity(parent=root, model="quad", position=(2.85, 1.95, L - 0.13), scale=(1.2, 1.56),   # 下緣在護牆板上面
+            rows = [(L(f"{ROLE_NAME[r]}{'（你）' if r == role else ''}", f"{ROLE_NAME[r]}{' (you)' if r == role else ''}"), SIDE_COL[r], STEPS[r]) for r in mine_first]
+            Entity(parent=root, model="quad", position=(2.85, 1.95, RL - 0.13), scale=(1.2, 1.56),   # 下緣在護牆板上面
                    texture=tex(steps_image(self.font, rows)))
-        self.howto = dict(howto=True, pos=Vec3(2.85, 0, L - 0.6)) if self.duo.pick_mode == "hide" else None
+        self.howto = dict(howto=True, pos=Vec3(2.85, 0, RL - 0.6)) if self.duo.pick_mode == "hide" else None
         # 門的燈箱招牌：後面一圈陣營顏色的光
-        box((0, 2.85, L - 0.105), (4.36, 0.96, 0.02), glow(SIDE_COL[role], 1.2), solid=False)
-        Entity(parent=root, model="quad", position=(0, 2.85, L - 0.125), scale=(4.2, 0.8),
+        box((0, 2.85, RL - 0.105), (4.36, 0.96, 0.02), glow(SIDE_COL[role], 1.2), solid=False)
+        Entity(parent=root, model="quad", position=(0, 2.85, RL - 0.125), scale=(4.2, 0.8),
                texture=tex(banner_image(self.font, look["name"],
-                                        f"{ROLE_NAME[role]}｜選好角色，站上門口地墊", SIDE_COL[role])))
-        self.mat_pos = Vec3(0, 0, L - 1.4)
+                                        L(f"{ROLE_NAME[role]}｜選好角色，站上門口地墊", f"{ROLE_NAME[role]} | pick a character, then stand on the doormat"), SIDE_COL[role])))
+        self.mat_pos = Vec3(0, 0, RL - 1.4)
         self.mat = Entity(parent=root, model="quad", rotation_x=90, position=self.mat_pos + Vec3(0, 0.01, 0),
                           scale=(MAT_HALF[0] * 2, MAT_HALF[1] * 2), color=color.rgb32(70, 70, 76))
         # 門左邊：「對手角色一覽」海報
         other = MODES[self.duo.pick_mode][0] if MODES[self.duo.pick_mode][1] == role else MODES[self.duo.pick_mode][1]
         self.other_role = other
-        self.poster_pos = Vec3(-2.6, 0, L - 0.6)
-        Entity(parent=root, model="quad", position=(-2.6, 1.6, L - 0.13), scale=(1.3, 1.7),
-               texture=tex(poster_image(self.font, f"對手：{ROLE_NAME[other]}",
+        self.poster_pos = Vec3(-2.6, 0, RL - 0.6)
+        Entity(parent=root, model="quad", position=(-2.6, 1.6, RL - 0.13), scale=(1.3, 1.7),
+               texture=tex(poster_image(self.font, L(f"對手：{ROLE_NAME[other]}", f"Opponent: {ROLE_NAME[other]}"),
                                         [(v[0], v[1]) for v in CHARS[other].values()], SIDE_COL[other])))
         self.poster = dict(poster=True, role=other, key=None, pos=self.poster_pos)
-        self.decor(root, role, W, L)
+        self.decor(root, role, W, RL)
         # 角色台：沿著左右牆排
         self.stands = []
         for i, key in enumerate(keys):
@@ -903,9 +918,9 @@ class PickRoom:
                                     ped=ped, t=z))
         light_scene([e for e in root.children if id(e) not in washes])     # 壁燈打在牆上的光不吃光影（才會亮）
 
-    def decor(self, root, role, W, L):
+    def decor(self, root, role, W, RL):
         """兩間房間各自的擺設（平滑的 body.Shape，不用一塊塊方塊）。放在南邊兩個角落，不擋角色台。"""
-        z0 = -L + 0.75
+        z0 = -RL + 0.75
         if role == "catcher":
             def desk(s):            # 辦公桌＋桌上的文件夾、名牌座
                 s.box((0, 0.74, 0), (1.6, 0.05, 0.7), (180, 150, 115))
@@ -966,7 +981,7 @@ class PickRoom:
                                seg=8, at=(-0.22 + j * 0.15, 0, 0.18))
                 s.box((0, 1.82, 0.335), (0.7, 0.12, 0.02), (200, 50, 45))
             Entity(parent=root, model=_mesh(fridge), position=(W - 0.8, 0, z0 - 0.05), collider="box")
-            Entity(parent=root, model="quad", position=(1.2, 1.7, -L + 0.11), rotation_y=180, scale=(1.2, 0.9),
+            Entity(parent=root, model="quad", position=(1.2, 1.7, -RL + 0.11), rotation_y=180, scale=(1.2, 0.9),
                    texture=tex(note_image(self.font, ["宿舍公告", "期末考週", "請保持安靜", "（偷卷的人除外）"],
                                           (150, 60, 40), bg=(252, 246, 226))))
 
@@ -983,7 +998,7 @@ class PickRoom:
                             (60 + (k * 13) % 40, 120 + (k * 17) % 50, 60), seg=10, rings=5,
                             rot=(0, -math.degrees(a), 25 + (k * 11) % 30))
         for x in (-W + 0.55, W - 0.55):
-            Entity(parent=root, model=_mesh(plant), position=(x, 0, L - 0.6), scale=1.35, collider="box")
+            Entity(parent=root, model=_mesh(plant), position=(x, 0, RL - 0.6), scale=1.35, collider="box")
 
         if role == "catcher":
             def cabinet(s):     # 四層鐵製檔案櫃
@@ -994,7 +1009,7 @@ class PickRoom:
                     s.box((0, y + 0.06, 0.322), (0.16, 0.025, 0.02), (90, 94, 100))
                     s.box((0, y - 0.04, 0.318), (0.1, 0.05, 0.004), (240, 240, 236))
             for dz in (0, 0.5):
-                Entity(parent=root, model=_mesh(cabinet), position=(W - 0.42, 0, L - 2.0 - dz), rotation_y=-90,
+                Entity(parent=root, model=_mesh(cabinet), position=(W - 0.42, 0, RL - 2.0 - dz), rotation_y=-90,
                        collider="box")
         else:
             def shelf(s):       # 交誼廳的書櫃，塞著漫畫和桌遊
@@ -1018,7 +1033,7 @@ class PickRoom:
                         s.box((x + w_ / 2, 0.035 + k * 0.44 + h_ / 2, 0.02), (w_ - 0.004, h_, 0.22), cols[(k * 3 + j) % 6])
                         x += w_
                         j += 1
-            Entity(parent=root, model=_mesh(shelf), position=(W - 0.3, 0, L - 2.3), rotation_y=-90, collider="box")
+            Entity(parent=root, model=_mesh(shelf), position=(W - 0.3, 0, RL - 2.3), rotation_y=-90, collider="box")
 
     def clear(self):
         if self.root:
@@ -1115,19 +1130,19 @@ class PickRoom:
         if self.tut_page is not None:
             self.prompt.enabled = False
         elif near and near.get("howto"):
-            self.show_prompt("E 看怎麼玩（小教學）")
+            self.show_prompt(L("E 看怎麼玩（小教學）", "E: how to play (tutorial)"))
         elif near and near.get("poster") and not self.viewing:
-            self.show_prompt("E 看對手有哪些角色")
+            self.show_prompt(L("E 看對手有哪些角色", "E: see the opponent's characters"))
         elif near and not self.viewing:
             mine = near["role"] == duo.pick_role
-            self.show_prompt(f"E 查看〈{self.char_name(near)}〉" if mine else f"E 查看對方的角色〈{self.char_name(near)}〉")
+            self.show_prompt(L(f"E 查看〈{self.char_name(near)}〉", f"E: view <{self.char_name(near)}>") if mine else L(f"E 查看對方的角色〈{self.char_name(near)}〉", f"E: view the opponent's character <{self.char_name(near)}>"))
         else:
             self.prompt.enabled = False
         on = abs(me.x - self.mat_pos.x) < MAT_HALF[0] and abs(me.z - self.mat_pos.z) < MAT_HALF[1]
         if on != self.on_mat:
             self.on_mat = on
             if on and not self.chosen:
-                self.toast("先去你那排選一個角色，再站上地墊。", 3)
+                self.toast(L("先去你那排選一個角色，再站上地墊。", "Pick a character from your row first, then stand on the mat."), 3)
             ready = on and self.chosen
             if ready != duo.ready_me:
                 duo.ready_me = ready
@@ -1168,11 +1183,11 @@ class PickRoom:
         mine = s["role"] == duo.pick_role
         if mine:
             picked = self.chosen and duo.char == s["key"]
-            foot = "已經選了這個角色。走到門口的地墊上就是準備好了。" if picked else "再按一次 E 選這個角色　　走開就關掉"
+            foot = L("已經選了這個角色。走到門口的地墊上就是準備好了。", "You picked this character. Walk onto the doormat to get ready.") if picked else L("再按一次 E 選這個角色　　走開就關掉", "Press E again to pick   Walk away to close")
         else:
-            foot = f"這是{ROLE_NAME[s['role']]}的角色，你不能選。知己知彼！"
+            foot = L(f"這是{ROLE_NAME[s['role']]}的角色，你不能選。知己知彼！", f"This is a {ROLE_NAME[s['role']]} character; you can't pick it. Know your enemy!")
         from versus import TAGS, short_lines
-        img = card_image(self.font, name, f"技能：{skill}（Q）·{'充能制' if not cd else f'冷卻 {cd} 秒'}",
+        img = card_image(self.font, name, L(f"技能：{skill}（Q）·{'充能制' if not cd else f'冷卻 {cd} 秒'}", f"Skill: {skill} (Q) · {'charges' if not cd else f'cooldown {cd} s'}"),
                          [f"【{TAGS.get(s['key'], skill)}】"] + short_lines(s["key"], skill), foot,
                          accent=SIDE_COL[s["role"]], detail=desc)
         self.card.texture = tex(img)
@@ -1190,14 +1205,14 @@ class PickRoom:
         rows = []
         from versus import short_lines
         for key, (name, skill, desc, cd) in CHARS[role].items():
-            rows.append((f"{name}｜{skill}（{'充能制' if not cd else f'冷卻 {cd} 秒'}）",
+            rows.append((L(f"{name}｜{skill}（{'充能制' if not cd else f'冷卻 {cd} 秒'}）", f"{name} | {skill} ({'charges' if not cd else f'cooldown {cd} s'})"),
                          [c for ln in short_lines(key, skill) for c in wrap(ln, 34)]))
         h = 120 + sum(56 + 40 * len(r[1]) + 14 for r in rows) + 60
         img = Image.new("RGBA", (w, h), (16, 16, 20, 235))
         d = ImageDraw.Draw(img)
         d.rectangle([0, 0, w - 1, h - 1], outline=accent, width=4)
         d.rectangle([0, 0, 14, h], fill=accent)
-        d.text((44, 26), f"對手（{ROLE_NAME[role]}）可能會選", font=_font_img(self.font, 50), fill=(245, 240, 228))
+        d.text((44, 26), L(f"對手（{ROLE_NAME[role]}）可能會選", f"The opponent ({ROLE_NAME[role]}) may pick"), font=_font_img(self.font, 50), fill=(245, 240, 228))
         y = 120
         for head, lines in rows:
             d.text((44, y), head, font=_font_img(self.font, 36), fill=accent)
@@ -1206,7 +1221,7 @@ class PickRoom:
                 d.text((64, y), ln, font=_font_img(self.font, 28), fill=(220, 214, 200))
                 y += 40
             y += 14
-        d.text((44, h - 50), "對方選了誰開局才公布　　走開或按 E 關掉", font=_font_img(self.font, 26), fill=(170, 170, 170))
+        d.text((44, h - 50), L("對方選了誰開局才公布　　走開或按 E 關掉", "Who they picked is revealed when the round starts   Walk away or press E to close"), font=_font_img(self.font, 26), fill=(170, 170, 170))
         sw = 1.25
         self.card.texture = tex(img)
         self.card.scale, self.card.y = (sw, sw * h / w), -0.02
@@ -1268,12 +1283,12 @@ class PickRoom:
             self.close_card()
             return
         if duo.ready_me:
-            self.toast("你已經站在地墊上準備好了，先走下來再換角色。", 3)
+            self.toast(L("你已經站在地墊上準備好了，先走下來再換角色。", "You're on the mat and ready. Step off first to change character."), 3)
             return
         duo.char = s["key"]
         self.chosen = True
         duo.send_pick()
-        self.toast(f"你選了{self.char_name(s)}！走到門口的地墊上就是準備好了。", 3)
+        self.toast(L(f"你選了{self.char_name(s)}！走到門口的地墊上就是準備好了。", f"You picked {self.char_name(s)}! Walk onto the doormat to get ready."), 3)
         self.open_card(s)
 
     # ---------- 狀態列 ----------
@@ -1285,22 +1300,23 @@ class PickRoom:
         duo = self.duo
         role = duo.pick_role
         other = MODES[duo.pick_mode][0] if MODES[duo.pick_mode][1] == role else MODES[duo.pick_mode][1]
-        mine = CHARS[role][duo.char][0] if self.chosen else "還沒選"
-        head = f"{ROOM[role]['name']}·你是{ROLE_NAME[role]}"
-        sub = "角色前按 E 看介紹，再按 E 選他；選好站上門口地墊就是準備好了。Esc 離開"
+        mine = CHARS[role][duo.char][0] if self.chosen else L("還沒選", "not picked")
+        head = L(f"{ROOM[role]['name']}·你是{ROLE_NAME[role]}", f"{ROOM[role]['name']} · you are the {ROLE_NAME[role]}")
+        sub = L("角色前按 E 看介紹，再按 E 選他；選好站上門口地墊就是準備好了。Esc 離開", "Press E in front of a character to read about them, E again to pick; stand on the doormat when ready. Esc to leave")
         rows = duo.peer_rows()
         if len(rows) <= 1:
-            chips = [(f"你：{mine}{'·準備好了' if duo.ready_me else ''}", duo.ready_me),
-                     (f"對方（{ROLE_NAME[other]}）：{'已選好' if duo.their_chosen else '選擇中'}"
-                      f"{'·準備好了' if duo.ready_them else ''}", duo.ready_them)]
+            chips = [(L(f"你：{mine}{'·準備好了' if duo.ready_me else ''}", f"You: {mine}{' · ready' if duo.ready_me else ''}"), duo.ready_me),
+                     (L(f"對方（{ROLE_NAME[other]}）：{'已選好' if duo.their_chosen else '選擇中'}"
+                      f"{'·準備好了' if duo.ready_them else ''}", f"Opponent ({ROLE_NAME[other]}): {'picked' if duo.their_chosen else 'choosing'}"
+                      f"{' · ready' if duo.ready_them else ''}"), duo.ready_them)]
         else:       # 多人：每個人一個小標籤（綠色＝站上地墊了）
-            chips = [(f"你：{mine}", duo.ready_me)] + [(f"{n}：{'準備好了' if r else '已選好' if c else '選擇中'}", r)
+            chips = [(L(f"你：{mine}", f"You: {mine}"), duo.ready_me)] + [(L(f"{n}：{'準備好了' if r else '已選好' if c else '選擇中'}", f"{n}: {'ready' if r else 'picked' if c else 'choosing'}"), r)
                                                        for n, c, r in rows]
         ready = sum(1 for _, _, r in rows if r)
         if ready > self.their_ready:
-            who = next((n for n, _, r in rows if r), "對方")
-            self.toast(f"對方（{ROLE_NAME[other]}）準備好了！" if len(rows) <= 1 else
-                       f"{ready}/{len(rows)} 個人準備好了（{who}…）", 3)
+            who = next((n for n, _, r in rows if r), L("對方", "Opponent"))
+            self.toast(L(f"對方（{ROLE_NAME[other]}）準備好了！", f"The opponent ({ROLE_NAME[other]}) is ready!") if len(rows) <= 1 else
+                       L(f"{ready}/{len(rows)} 個人準備好了（{who}…）", f"{ready}/{len(rows)} players ready ({who}...)"), 3)
             self.game.play("chime")
         self.their_ready = ready
         key = (head, sub) + tuple(t for t, _ in chips)
