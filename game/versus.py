@@ -352,7 +352,8 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
                "librarian": "開館了。注意哪個同學怪怪的；監控室就在你旁邊。"}[self.role]
         if self.char:
             name, skill, desc, _ = CHARS[self.role][self.char]
-            msg += f"\n你是{name}：按 Q {skill}。"
+            q = SHORT.get(self.char, ("", ""))[1]
+            msg += f"\n你是{name}：按 Q {skill}" + (f"（{q}）。" if q else "。")
             names = [CHARS[p.role][p.char][0] for p in self.foes() if p.char in CHARS.get(p.role, {})]
             if names:
                 msg += f"\n對手是{'、'.join(names)}！"

@@ -1,6 +1,6 @@
 """雙人模式：畫面：任務卡、HUD、隊伍、結算（從 versus.py 拆出來，行為不變）。"""
 from ursina import Entity, Text, camera, color, time
-from vs_common import (ASK_UNLOCK, CHARS, CLOAK, CLONE_STUN, COVER_SPRINT, DASH, DASH_TIRED, DISGUISE, HEADSTART, ITEM_NAME, ROLE_NAME, TAGS, TRAP_MAX_CHARGE, TRAP_RECHARGE, TRAP_SLOW_TIME, wear)
+from vs_common import (ASK_UNLOCK, CHARS, CLOAK, CLONE_STUN, COVER_SPRINT, DASH, DASH_TIRED, DISGUISE, HEADSTART, ITEM_NAME, ROLE_NAME, SHORT, TAGS, TRAP_MAX_CHARGE, TRAP_RECHARGE, TRAP_SLOW_TIME, wear)
 
 
 class HudMixin:
@@ -30,7 +30,8 @@ class HudMixin:
         if self.char:
             name, skill, _, _ = CHARS[self.role][self.char]
             sub = f"{name}｜Q {skill}"
-            lines.append(f"你的技能：{TAGS.get(self.char, skill)}。")
+            passive, q = SHORT.get(self.char, ("", TAGS.get(self.char, skill)))   # 使用者 12/20：技能說明短且明確
+            lines.append(f"按 Q {skill}：{q}。" + (f"被動：{passive}。" if passive else ""))
         names = [CHARS[p.role][p.char][0] for p in self.foes() if p.char in CHARS.get(p.role, {})]
         if names:
             lines.append(f"對手是{'、'.join(names)}！")
