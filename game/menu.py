@@ -3,6 +3,7 @@
 背景是真的遊戲場景：鏡頭在 1F 大廳裡慢慢晃，遠處站著巡館的館員。
 介面用 PIL 畫成整張圖疊上去（字清楚、樣式跟示意圖一樣）。
 """
+from lang import EN, L, tokens
 import math
 
 from ursina import Button, Entity, Slider, Text, camera, color, time, window
@@ -33,17 +34,17 @@ def save_vsync(value):
 # 使用者 12/20：一天要做完 1F–4F 再加第二階段 5F/6F，原本的時間太短 → 全部 ×1.5
 DIFFICULTIES = {
     "簡單": dict(help_after=60, speed=1.6, seconds=480, sight=9, flee=4.6, hits=18, fight_time=7.0,
-               desc="館員走得慢、看不遠，一天有 8 分鐘。\n室友逃得慢，一下就打趴。",
-               points=["館員走得慢、看不遠", "一天有 8 分鐘", "卡住 60 秒就給提示", "室友一下就打趴"]),
+               desc=L("館員走得慢、看不遠，一天有 8 分鐘。\n室友逃得慢，一下就打趴。", "The librarian is slow and can't see far. 8 minutes per day.\nYour roommate runs slowly and goes down fast."),
+               points=[L("館員走得慢、看不遠", "Librarian is slow"), L("一天有 8 分鐘", "8 minutes per day"), L("卡住 60 秒就給提示", "Hint after 60 s stuck"), L("室友一下就打趴", "Roommate is weak")]),
     "普通": dict(help_after=90, speed=2.0, seconds=360, sight=12, flee=5.2, hits=25, fight_time=7.0,
-               desc="原本設計的體驗。\n一天 6 分鐘（18:00–22:00）。",
-               points=["推薦第一次玩", "一天 6 分鐘", "卡住 90 秒給提示", "館員正常巡邏"]),
+               desc=L("原本設計的體驗。\n一天 6 分鐘（18:00–22:00）。", "The original experience.\n6 minutes per day (18:00–22:00)."),
+               points=[L("推薦第一次玩", "Best for first time"), L("一天 6 分鐘", "6 minutes per day"), L("卡住 90 秒給提示", "Hint after 90 s stuck"), L("館員正常巡邏", "Normal patrols")]),
     "困難": dict(help_after=120, speed=2.6, seconds=270, sight=15, flee=5.8, hits=32, fight_time=6.5,
-               desc="館員眼睛很利，室友跑很快。\n手要按得夠快。",
-               points=["館員眼睛很利", "一天只有 4 分半", "卡住 120 秒才給提示", "室友跑很快"]),
+               desc=L("館員眼睛很利，室友跑很快。\n手要按得夠快。", "Sharp-eyed librarian, fast roommate.\nYou need quick fingers."),
+               points=[L("館員眼睛很利", "Sharp-eyed librarian"), L("一天只有 4 分半", "Only 4.5 min per day"), L("卡住 120 秒才給提示", "Hint after 120 s stuck"), L("室友跑很快", "Roommate runs fast")]),
 }
 
-STORY = """期中考週。你和室友立下「擺爛聯盟」：這次期中考，誰都不准讀書。
+STORY = L("""期中考週。你和室友立下「擺爛聯盟」：這次期中考，誰都不准讀書。
 
 隔天你睡到下午五點，室友早就出門了，你連他今天穿什麼都不知道。
 報告明天要交、書也逾期了，只好去總圖——
@@ -53,9 +54,19 @@ STORY = """期中考週。你和室友立下「擺爛聯盟」：這次期中考
 
 一邊還書找文獻，一邊向路人打聽：他今天穿什麼外套、戴什麼帽子、背什麼書包。
 在 4F 一整排讀書的學生裡認出他、抓住他、痛扁他。
-然後……你撿到了他的成績單。"""
+然後……你撿到了他的成績單。""", """Midterm week. You and your roommate formed the "Slacker Alliance": this midterm, nobody studies.
 
-GOAL = """第一階段：抓到偷卷的室友
+The next day you sleep until 5 p.m. Your roommate is long gone, and you don't even know what he's wearing today.
+Your report is due tomorrow and your books are overdue, so you head to the main library...
+and your roommate's IG story has the library's big windows in the background.
+
+We agreed to slack off together, and you're secretly cramming?
+
+Return your books, find your references, and ask around: what jacket, what hat, what backpack is he wearing today?
+Spot him in a whole row of students on 4F, grab him, and beat him up.
+And then... you find his transcript.""")
+
+GOAL = L("""第一階段：抓到偷卷的室友
 1F　櫃臺還書，答對館規題查到室友的預約；取書櫃號碼是一個謎語
 　　問取書櫃旁的同學（猜謎）→ 室友的書包顏色
 2F　問教授（清大常識題）→ 電腦密碼提示；登入電腦 → 室友戴的帽子
@@ -68,9 +79,22 @@ GOAL = """第一階段：抓到偷卷的室友
 頭包繃帶的室友會在樓上巡邏，被他看到你在讀書就要隔天重來。
 
 隱藏：湊齊三碼打開 4F 清華書房的展示櫃，結局會不一樣
-會讓你重來：被館員警告三次、22:00 閉館、被室友抓包。線索和讀過的書都會記得。"""
+會讓你重來：被館員警告三次、22:00 閉館、被室友抓包。線索和讀過的書都會記得。""", """Phase 1: Catch your cramming roommate
+1F　Return books at the counter; answer a library-rules question to find his reservation. The locker number is a riddle.
+　　Ask the student by the lockers (riddle) → his backpack colour
+2F　Ask the professor (NTHU trivia) → computer password hint; log in → his hat
+3F　Play the tape (number of beeps = first digit of the display case); ask the old man (riddle) → his jacket colour
+4F　Lots of students studying: use the three clues to spot him, walk up while his head is down, press E, then mash E to beat him up
+　　(grabbing the wrong person gets you a warning from the librarian)
 
-CONTROLS = """WASD　　移動
+Phase 2: Your turn to cram
+On 5F and 6F, 3 glowing exam books sit on the shelves. Take one, sit at a table to read it in secret, then answer a question.
+Your bandaged roommate patrols upstairs. If he sees you studying, you start over the next day.
+
+Hidden: collect the three digits to open the display case in the 4F Tsinghua Study for a different ending
+You start over if: the librarian warns you 3 times, the library closes at 22:00, or your roommate catches you. Clues and books you read are remembered.""")
+
+CONTROLS = L("""WASD　　移動
 滑鼠　　　看
 V／F5　　 看後面（從前面看自己）／切回第一人稱
 Shift　　跑（館員看到會警告，室友聽到會逃）
@@ -91,7 +115,28 @@ Tab　　　跳過開局的新手教學
 · 畫面上方的黃色箭頭指向下一步要去的地方（在別層就指樓梯）
 · 右上角小地圖：館員走近時會出現紅點
 · 室友抬頭張望時會看到你；低頭讀書時只聽得到跑步聲
-· 他逃跑時追上去碰到他也算抓到"""
+· 他逃跑時追上去碰到他也算抓到""", """WASD　Move
+Mouse　Look
+V / F5　Look behind (see yourself from the front) / back to first person
+Shift　Run (the librarian warns you if spotted; your roommate flees if he hears it)
+Space　Jump (landing makes noise; in multiplayer NPCs never jump, so jumping gives you away)
+Ctrl　Tiptoe (no noise at all)
+C　Hide under a nearby table / come out
+E　Interact, use stairs, grab your roommate, beat him up (mash it)
+M　Minimap: small → large → off
+Enter / X　Close the note in the middle
+- / =　Music volume (also in Settings on the main menu)
+ESC　Pause (see current clues and next step, open settings)
+Tab　Skip the opening tutorial
+
+Tips
+· "Shh!" over the librarian's head means you got a warning. Three in one day and you're out
+· When the noise bar at the bottom left fills up, the librarian comes to look
+· A dropped book or a ringing phone lures the librarian away, so slip past
+· The yellow arrow at the top points to your next goal (on another floor it points to the stairs)
+· Top-right minimap: a red dot appears when the librarian is near
+· Your roommate sees you when he looks up; when he's reading he only hears running
+· Catching up and touching him while he runs away also counts""")
 
 ACCENT = color.rgb32(200, 90, 20)
 IDLE = color.rgba32(25, 25, 28, 230)
@@ -170,9 +215,10 @@ class Painter:
 
     def wrap(self, s, n, width):
         out, cur = [], ""
-        for ch in s:
+        for ch in tokens(s):          # 英文單字整個一段，不從中間切開
             if self.tw(cur + ch, n) > width and cur and ch not in "，。、！？）」…；：":
-                out.append(cur)
+                out.append(cur.rstrip())
+                ch = ch.lstrip()
                 cur = "　" + ch if cur.startswith("　") else ch
             else:
                 cur += ch
@@ -194,13 +240,13 @@ class Painter:
             big = Painter.__new__(Painter)
             big.font_path, big.k, big.fonts = self.font_path, self.k, FONT_CACHE
             pad = int(n * self.k)
-            box = self.d.textbbox((0, 0), "痛扁偷卷室友", font=self.f(n), anchor=anchor, stroke_width=int(4 * self.k))
+            box = self.d.textbbox((0, 0), L("痛扁偷卷室友", "Caught Cramming!"), font=self.f(n), anchor=anchor, stroke_width=int(4 * self.k))
             ox, oy = -box[0] + pad // 2, -box[1] + pad // 2
             big.img = Image.new("RGBA", (box[2] - box[0] + pad, box[3] - box[1] + pad), (0, 0, 0, 0))
             big.d = ImageDraw.Draw(big.img)
             bx, by = ox / self.k, oy / self.k
-            big.text((bx + n * 0.05, by + n * 0.07), "痛扁偷卷室友", n, fill=(0, 0, 0, 200), anchor=anchor, stroke=4)
-            big.text((bx, by), "痛扁偷卷室友", n, fill=(255, 236, 200), anchor=anchor, stroke=max(2, n // 28),
+            big.text((bx + n * 0.05, by + n * 0.07), L("痛扁偷卷室友", "Caught Cramming!"), n, fill=(0, 0, 0, 200), anchor=anchor, stroke=4)
+            big.text((bx, by), L("痛扁偷卷室友", "Caught Cramming!"), n, fill=(255, 236, 200), anchor=anchor, stroke=max(2, n // 28),
                      sc=(150, 30, 30))
             TITLE_CACHE[key] = (big.img, ox, oy)
         return TITLE_CACHE[key]
@@ -307,36 +353,43 @@ def loading_image(font_path, aspect, photo, head, tip, frac, note=""):
     p.shade(dim=70, bottom=300)
     p.title((60, 46), 40)
     p.text((80, 540), head, 34, fill=(255, 236, 200), stroke=1)
-    p.text((80, 592), "小提示：" + tip, 22)
+    p.text((80, 592), L("小提示：", "Tip: ") + tip, 22)
     p.rrect((80, 640, p.W - 80, 650), 5, fill=(70, 70, 80))
     if frac > 0:
         p.rrect((80, 640, 80 + (p.W - 160) * min(1.0, frac), 650), 5, fill=YEL)
-    p.text((p.W - 80, 630), note or f"載入中 {int(frac * 100)}%", 20, fill=GRY, anchor="rd")
+    p.text((p.W - 80, 630), note or L(f"載入中 {int(frac * 100)}%", f"Loading {int(frac * 100)}%"), 20, fill=GRY, anchor="rd")
     return p.img
 
 
 TIPS = [
-    "坐著看書的人不會注意你，但館員會。",
-    "跑步會讓左下角的聲音條變滿，館員就會走過來。",
-    "按 Ctrl 躡手躡腳地走，一點聲音都沒有。",
-    "卡住太久，畫面上方的黃色箭頭會指出下一步。",
-    "頭上有「？」的同學可以問話。",
-    "室友抬頭張望時會看到你，低頭讀書時只聽得到跑步聲。",
-    "按 C 可以躲到旁邊的桌子底下。",
-    "M 可以放大小地圖，看清楚每一區的名字。",
-    "線索和讀過的書隔天都還記得。",
+    L("坐著看書的人不會注意你，但館員會。", "Students reading at their seats ignore you, but the librarian won't."),
+    L("跑步會讓左下角的聲音條變滿，館員就會走過來。", "Running fills the noise bar at the bottom left, and the librarian comes over."),
+    L("按 Ctrl 躡手躡腳地走，一點聲音都沒有。", "Hold Ctrl to tiptoe without making a sound."),
+    L("卡住太久，畫面上方的黃色箭頭會指出下一步。", "Stuck too long? The yellow arrow at the top shows the next step."),
+    L("頭上有「？」的同學可以問話。", "Students with a \"?\" over their heads can be talked to."),
+    L("室友抬頭張望時會看到你，低頭讀書時只聽得到跑步聲。", "Your roommate sees you when he looks up; reading, he only hears running."),
+    L("按 C 可以躲到旁邊的桌子底下。", "Press C to hide under a nearby table."),
+    L("M 可以放大小地圖，看清楚每一區的名字。", "M enlarges the minimap so you can read every area's name."),
+    L("線索和讀過的書隔天都還記得。", "Clues and books you read are remembered the next day."),
 ]
 
 MAIN_ITEMS = [
-    ("單人模式", "22:00 閉館前，抓到偷卷的室友"),
-    ("多人連線", "2–4 台電腦：躲貓貓或巡館"),
-    ("說明", "怎麼過關、故事、操作"),
-    ("設定", "音量、靈敏度、全螢幕"),
-    ("排行榜", "看誰最快抓到室友"),
-    ("離開", "記得還書"),
+    (L("單人模式", "Single Player"), L("22:00 閉館前，抓到偷卷的室友", "Catch your cramming roommate before 22:00")),
+    (L("多人連線", "Multiplayer"), L("2–4 台電腦：躲貓貓或巡館", "2–4 computers: Hide & Seek or Patrol")),
+    (L("說明", "Help"), L("怎麼過關、故事、操作", "How to win, story, controls")),
+    (L("設定", "Settings"), L("音量、靈敏度、全螢幕", "Volume, sensitivity, fullscreen")),
+    (L("排行榜", "Leaderboard"), L("看誰最快抓到室友", "Who caught their roommate fastest")),
+    (L("離開", "Quit"), L("記得還書", "Don't forget to return your books")),
 ]
+# 難度名稱是存檔（排行榜）裡的 key，不能改；英文版只換顯示的字
+DIFF_NAME = {"簡單": L("簡單", "Easy"), "普通": L("普通", "Normal"), "困難": L("困難", "Hard")}
+# 設定列的名字也是程式判斷用的 key；英文版只換顯示的字
+SET_NAME_EN = {"音樂音量": "Music volume", "音效音量": "Sound volume", "畫質（下一局生效）": "Graphics (next round)",
+               "渲染解析度（卡就調低）": "Render scale (lower if laggy)", "滑鼠靈敏度": "Mouse sensitivity",
+               "走路鏡頭晃動": "Head bob", "全螢幕": "Fullscreen", "垂直同步（重開遊戲生效）": "V-sync (needs restart)",
+               "顯示提示箭頭": "Show guide arrow", "開局新手教學": "Opening tutorial"}
 VERSION = "v1.3"
-HELP_TABS = ["怎麼過關", "故事", "操作"]
+HELP_TABS = [L("怎麼過關", "How to Win"), L("故事", "Story"), L("操作", "Controls")]
 
 
 class Lobby:
@@ -372,7 +425,7 @@ class Lobby:
         # 閃爍的「按任意鍵開始」、等待房間的轉圈：自己一個小貼圖，不用整張重畫
         self.blink = Entity(parent=self.root, model="quad", z=-0.02, enabled=False)
         self.spinner = Entity(parent=self.root, model="quad", z=-0.02, enabled=False)
-        self.blink.texture = Texture(self._chip_img("按任意鍵開始", 30), filtering="bilinear")
+        self.blink.texture = Texture(self._chip_img(L("按任意鍵開始", "Press any key to start"), 30), filtering="bilinear")
         self.spinner.texture = Texture(self._spinner_img(), filtering="bilinear")
         self.Texture = Texture
         self._canvas_tex = {}
@@ -559,7 +612,7 @@ class Lobby:
         self.clock.position = (cx, cy)
         self.clock.scale = (306 / 720, 80 / 720)
         self.clock_k = p.k
-        p.text((p.W / 2, 170), "清大總圖·閉館前", 30, fill=(255, 220, 170), anchor="mm", stroke=2)
+        p.text((p.W / 2, 170), L("清大總圖·閉館前", "NTHU Main Library · Before Closing"), 30, fill=(255, 220, 170), anchor="mm", stroke=2)
         # 遊戲名稱不畫在底圖上：自己一張貼圖，開場「砸」下來再輕輕呼吸（12/18 P2 開場畫面）
         img, ox, oy = p.title_img(120, "mm")
         self.logo_spot = (p.W / 2 - ox / p.k + img.width / (2 * p.k), 290 - oy / p.k + img.height / (2 * p.k),
@@ -567,8 +620,8 @@ class Lobby:
         if getattr(self, "_logo_src", None) is not img:
             self._logo_src = img
             self.logo.texture = self.Texture(img, filtering="bilinear")
-        p.text((p.W / 2, 405), "說好一起擺爛，結果你偷卷？", 34, anchor="mm", stroke=2)
-        p.text((p.W - 30, 676), "清大程設 Final Project·第 17 組", 18, fill=GRY, anchor="rd")
+        p.text((p.W / 2, 405), L("說好一起擺爛，結果你偷卷？", "We agreed to slack off together, and you're secretly cramming?"), 34, anchor="mm", stroke=2)
+        p.text((p.W - 30, 676), L("清大程設 Final Project·第 17 組", "NTHU Programming Final Project · Team 17"), 18, fill=GRY, anchor="rd")
         p.text((p.W - 30, 700), VERSION, 16, fill=(130, 132, 145), anchor="rd")
         self.hit((0, 0, p.W, p.H), lambda: self.leave_title())
         bx, by = self.to_ui(p.W / 2, 586)
@@ -580,7 +633,7 @@ class Lobby:
         p.panel((0, 0, 306, 80), a=170, r=14)
         p.text((24, 10), f"21:{59 - (left - 1) // 60:02d}" if left else "22:00", 34,
                fill=(255, 120, 100) if left < 30 else YEL)
-        p.text((24, 52), f"離閉館還有 {left // 60} 分 {left % 60:02d} 秒" if left else "閉館了！快回家", 18,
+        p.text((24, 52), L(f"離閉館還有 {left // 60} 分 {left % 60:02d} 秒", f"Library closes in {left // 60} min {left % 60:02d} s") if left else L("閉館了！快回家", "Closed! Go home"), 18,
                fill=(230, 230, 235))
         return p.img.crop((0, 0, int(306 * p.k), int(80 * p.k)))
 
@@ -627,7 +680,7 @@ class Lobby:
     def draw_main(self, p):
         p.shade(left=620, dim=105, warm=True)
         p.title((70, 56), 70)
-        p.text((76, 152), "說好一起擺爛，結果你偷卷？", 22, fill=(230, 210, 190))
+        p.text((76, 152), L("說好一起擺爛，結果你偷卷？", "We agreed to slack off together, and you're secretly cramming?"), 22, fill=(230, 210, 190))
         sel = self.sel["main"]
         for i, (name, hint) in enumerate(MAIN_ITEMS):
             y = 212 + i * 68
@@ -639,48 +692,48 @@ class Lobby:
                 p.text((100, y + 2), name, 32, fill=(225, 225, 230))
                 p.text((102, y + 40), hint, 16, fill=(150, 152, 165))
             self.hit((70, y - 6, 440, y + 62), lambda i=i: self.activate_main(i), ("main", i))
-        p.text((100, 690), "↑↓ 選擇　Enter 確定　滑鼠也可以", 16, fill=GRY)
+        p.text((100, 690), L("↑↓ 選擇　Enter 確定　滑鼠也可以", "↑↓ Select　Enter Confirm　Mouse works too"), 16, fill=GRY)
         x0 = p.W - 420
         p.panel((x0, 560, p.W - 40, 680), a=170)
         last = self.last_game()
-        p.text((x0 + 22, 574), "上一局", 20, fill=GRY)
+        p.text((x0 + 22, 574), L("上一局", "Last game"), 20, fill=GRY)
         if last:
             diff, r = last
             gc = {"S": (255, 120, 220), "A": YEL, "B": (120, 200, 255), "C": (180, 220, 160)}.get(r[2], GRY)
             p.text((x0 + 22, 604), r[2], 52, fill=gc, stroke=2, sc=(40, 30, 0))
-            p.text((x0 + 90, 610), f"{diff}·{r[0]}", 20)
-            p.text((x0 + 90, 640), f"破關時間 {int(r[1]) // 60:02d}:{int(r[1]) % 60:02d}", 20, fill=(220, 222, 230))
+            p.text((x0 + 90, 610), f"{DIFF_NAME.get(diff, diff)}·{r[0]}", 20)
+            p.text((x0 + 90, 640), L(f"破關時間 {int(r[1]) // 60:02d}:{int(r[1]) % 60:02d}", f"Clear time {int(r[1]) // 60:02d}:{int(r[1]) % 60:02d}"), 20, fill=(220, 222, 230))
         else:
-            p.text((x0 + 22, 612), "還沒有紀錄", 26)
-            p.text((x0 + 22, 648), "去抓室友吧！", 18, fill=GRY)
+            p.text((x0 + 22, 612), L("還沒有紀錄", "No record yet"), 26)
+            p.text((x0 + 22, 648), L("去抓室友吧！", "Go catch your roommate!"), 18, fill=GRY)
 
     def draw_board(self, p):
         p.shade(dim=150, warm=True)
         p.title((48, 30), 34)
         x0, x1 = p.W / 2 - 380, p.W / 2 + 380
         p.panel((x0, 90, x1, 660), a=220)
-        p.text((p.W / 2, 128), "排行榜", 40, anchor="mm")
+        p.text((p.W / 2, 128), L("排行榜", "Leaderboard"), 40, anchor="mm")
         names = list(DIFFICULTIES)
         for i, n in enumerate(names):
             x = p.W / 2 - 240 + i * 170
             if i == self.board_tab:
                 p.rrect((x, 160, x + 140, 200), 10, fill=YEL)
-                p.text((x + 70, 180), n, 22, fill=INK, anchor="mm")
+                p.text((x + 70, 180), DIFF_NAME[n], 22, fill=INK, anchor="mm")
             else:
-                p.text((x + 70, 180), n, 22, fill=(200, 200, 210), anchor="mm")
+                p.text((x + 70, 180), DIFF_NAME[n], 22, fill=(200, 200, 210), anchor="mm")
             self.hit((x, 160, x + 140, 200), lambda i=i: self.set_board(i), ("tab", i))
         data = self.game.results.load() if self.game else {}
         rows = sorted(data.get(names[self.board_tab], []), key=lambda r: r[1])[:8]
         if not rows:
-            p.text((p.W / 2, 380), "還沒有人上榜", 28, fill=GRY, anchor="mm")
-            p.text((p.W / 2, 420), "破關後輸入名字就會出現在這裡", 20, fill=GRY, anchor="mm")
+            p.text((p.W / 2, 380), L("還沒有人上榜", "Nobody here yet"), 28, fill=GRY, anchor="mm")
+            p.text((p.W / 2, 420), L("破關後輸入名字就會出現在這裡", "Clear the game and enter your name to appear here"), 20, fill=GRY, anchor="mm")
         for k, r in enumerate(rows):
             y = 225 + k * 48
             p.text((x0 + 60, y), f"{k + 1}", 26, fill=YEL if k < 3 else GRY)
             p.text((x0 + 120, y), str(r[0]), 26)
             p.text((x1 - 220, y + 3), r[2], 22, fill=GRY)
             p.text((x1 - 60, y), f"{int(r[1]) // 60:02d}:{int(r[1]) % 60:02d}", 26, anchor="ra")
-        p.text((p.W / 2, 632), "← → 切換難度　Esc 返回", 18, fill=GRY, anchor="mm")
+        p.text((p.W / 2, 632), L("← → 切換難度　Esc 返回", "← → Difficulty　Esc Back"), 18, fill=GRY, anchor="mm")
 
     def set_board(self, i):
         self.board_tab = i % 3
@@ -690,7 +743,7 @@ class Lobby:
     def draw_diff(self, p):
         p.shade(dim=150, warm=True)
         p.title((48, 30), 34)
-        p.text((p.W / 2, 120), "選擇難度", 44, anchor="mm", stroke=1)
+        p.text((p.W / 2, 120), L("選擇難度", "Choose Difficulty"), 44, anchor="mm", stroke=1)
         names = list(DIFFICULTIES)
         cols = [(90, 190, 120), YEL, RED]
         gap, cw = 30, 320
@@ -701,11 +754,11 @@ class Lobby:
             p.panel((x, 200, x + cw, 560), a=210 if sel else 150, r=18,
                     outline=cols[i] + (255,) if sel else None, width=4 if sel else 1)
             p.rrect((x + 30, 240, x + 90, 246), 2, fill=cols[i])
-            p.text((x + 30, 262), n, 48, fill=cols[i] if sel else WHITE)
+            p.text((x + 30, 262), DIFF_NAME[n], 48, fill=cols[i] if sel else WHITE)
             for k, s in enumerate(DIFFICULTIES[n]["points"]):
                 p.text((x + 30, 360 + k * 44), "·" + s, 22)
             self.hit((x, 200, x + cw, 560), lambda i=i: self.pick_diff(i), ("diff", i))
-        p.text((p.W / 2, 630), "← → 選擇　　Enter 開始　　Esc 返回", 22, fill=GRY, anchor="mm")
+        p.text((p.W / 2, 630), L("← → 選擇　　Enter 開始　　Esc 返回", "← → Select　　Enter Start　　Esc Back"), 22, fill=GRY, anchor="mm")
 
     def draw_help(self, p):
         p.shade(dim=150, warm=True)
@@ -729,7 +782,7 @@ class Lobby:
                 h = (bottom - top) * (bottom - top) / (bottom - top + self.help_max)
                 y = top + (bottom - top - h) * self.help_scroll / self.help_max
                 p.rrect((x1 - 22, y, x1 - 16, y + h), 3, fill=YEL)
-            p.text((x1 - 30, 650), ("↑ ↓ 或滾輪往下滑　" if self.help_max > 0 else "") + "← → 切換分頁　Esc 返回", 18,
+            p.text((x1 - 30, 650), (L("↑ ↓ 或滾輪往下滑　", "↑ ↓ or scroll wheel　") if self.help_max > 0 else "") + L("← → 切換分頁　Esc 返回", "← → Switch tab　Esc Back"), 18,
                    fill=GRY, anchor="rm")
             return
         text = [GOAL, STORY, CONTROLS][self.tab]
@@ -739,19 +792,24 @@ class Lobby:
             lines += p.wrap(ln, n, (x1 - x0 - 120) if self.tab == 1 else (x1 - x0) / 2 - 60) \
                 if self.tab != 0 else p.wrap(ln, n, x1 - x0 - 100)
         top, bottom = 190, 625
+        if EN:      # 英文比較長：字小一點、整頁一欄；還是放不下才分兩欄（兩欄要照半寬重新換行，不然會疊在一起）
+            n, lh = (18, 27) if self.tab != 1 else (21, 32)
+            lines = [w for ln in text.split("\n") for w in p.wrap(ln, n, x1 - x0 - 100)]
+            if len(lines) > int((bottom - top) // lh):
+                lines = [w for ln in text.split("\n") for w in p.wrap(ln, n, (x1 - x0) / 2 - 70)]
         per = int((bottom - top) // lh)
         two = len(lines) > per
         colw = (x1 - x0 - 80) / 2
         for j, ln in enumerate(lines):
             c, r = (j // per, j % per) if two else (0, j)
-            head = ln and not ln.startswith(("　", "·", " ")) and (len(ln) < 14 or ln.startswith(("第", "隱藏")))
+            head = ln and not ln.startswith(("　", "·", " ")) and ((len(ln) < 14 and not EN) or ln.startswith((L("第", "Phase"), L("隱藏", "Hidden"))))
             col = YEL if head and self.tab != 1 else WHITE
             p.text((x0 + 50 + c * colw, top + r * lh), ln, n, fill=col)
-        p.text((x1 - 30, 650), "← → 切換分頁　Esc 返回", 18, fill=GRY, anchor="rm")
+        p.text((x1 - 30, 650), L("← → 切換分頁　Esc 返回", "← → Switch tab　Esc Back"), 18, fill=GRY, anchor="rm")
 
     def draw_controls(self, p, x0, x1):
         """操作頁：左邊按鍵表（按鍵黃色、說明白色），右邊小提示。"""
-        keys, tips = CONTROLS.split("\n\n小提示\n")
+        keys, tips = CONTROLS.split(L("\n\n小提示\n", "\n\nTips\n"))
         mid = x0 + (x1 - x0) * 0.52
         top, bottom = 186, 628          # 看得到的範圍；超出去的行不畫，用 ↑↓／滾輪捲（使用者 12/10）
         s = self.help_scroll
@@ -769,7 +827,7 @@ class Lobby:
                 y += 29
             y += 3
         end = y
-        put((mid, 192), "小提示", 22, fill=YEL)
+        put((mid, 192), L("小提示", "Tips"), 22, fill=YEL)
         y = 232
         for ln in tips.split("\n"):
             for j, part in enumerate(p.wrap(ln.lstrip("· "), 19, x1 - mid - 70)):
@@ -784,13 +842,13 @@ class Lobby:
         p.title((48, 30), 34)
         x0, x1 = p.W / 2 - 400, p.W / 2 + 400
         p.panel((x0, 100, x1, 660), a=220)
-        p.text((p.W / 2, 145), "設定", 40, anchor="mm")
+        p.text((p.W / 2, 145), L("設定", "Settings"), 40, anchor="mm")
         for i, (name, kind, v) in enumerate(self.setting_rows()):
             y = 192 + i * 43
             sel = i == self.sel["settings"]
             if sel:
                 p.panel((x0 + 30, y - 14, x1 - 30, y + 40), a=40, r=10, col=(255, 255, 255), outline=(0, 0, 0, 0))
-            p.text((x0 + 60, y), name, 26, fill=YEL if sel else WHITE)
+            p.text((x0 + 60, y), SET_NAME_EN.get(name, name) if EN else name, 26, fill=YEL if sel else WHITE)
             if kind == "slider":
                 sx0, sx1 = x0 + 380, x0 + 680
                 p.rrect((sx0, y + 10, sx1, y + 18), 4, fill=(90, 90, 100))
@@ -804,7 +862,7 @@ class Lobby:
             elif kind == "choice":
                 # 整列的點擊區要先登記：點擊時是從最後登記的往前找，按鈕登記在後面才點得到（之前反過來，按鈕點不動）
                 self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda: None, ("settings", i))
-                labels = ("50%", "75%", "100%") if name.startswith("渲染") else ("低", "中", "高")
+                labels = ("50%", "75%", "100%") if name.startswith("渲染") else (L("低", "Low"), L("中", "Mid"), L("高", "High"))
                 for j, qname in enumerate(labels):
                     bx = x0 + 450 + j * 100
                     on = j == v
@@ -816,9 +874,9 @@ class Lobby:
                 p.rrect((bx, y + 1, bx + 80, y + 29), 14, fill=(80, 190, 110) if v else (90, 90, 100))
                 cx = bx + 66 if v else bx + 14
                 p.ellipse((cx - 11, y + 4, cx + 11, y + 26), fill=(255, 255, 255))
-                p.text((bx - 14, y + 14), "開" if v else "關", 22, fill=GRY, anchor="rm")
+                p.text((bx - 14, y + 14), L("開", "On") if v else L("關", "Off"), 22, fill=GRY, anchor="rm")
                 self.hit((x0 + 30, y - 14, x1 - 30, y + 40), lambda i=i: self.nudge(i, 1), ("settings", i))
-        p.text((p.W / 2, 630), "↑↓ 選擇　← → 調整　Esc 返回（自動儲存）", 20, fill=GRY, anchor="mm")
+        p.text((p.W / 2, 630), L("↑↓ 選擇　← → 調整　Esc 返回（自動儲存）", "↑↓ Select　← → Adjust　Esc Back (auto-saved)"), 20, fill=GRY, anchor="mm")
 
     # ---------- 雙人連線 ----------
     def draw_duo_mode(self, p):
@@ -826,10 +884,10 @@ class Lobby:
         from versus import MODES, ROLE_NAME, ROUND
         p.shade(dim=150, warm=True)
         p.title((48, 30), 34)
-        p.text((p.W / 2, 90), "多人連線·選模式", 40, anchor="mm", stroke=1)
-        p.text((p.W / 2, 132), "大家連同一個 Wi-Fi 或手機熱點（躲貓貓最多 4 人）", 20, fill=GRY, anchor="mm")
-        info = {"hide": ("躲貓貓", ["室友混在穿得一樣的同學裡翻考古題，再從出口溜", "出去；2–4 人，可以 1 鬼對 3 室友或 2 對 2。"]),
-                "patrol": ("巡館", ["抓人的要裝成路人去抓 AI 室友，", "館員從人群裡找出真人，指認錯 3 次就輸。"])}
+        p.text((p.W / 2, 90), L("多人連線·選模式", "Multiplayer · Choose Mode"), 40, anchor="mm", stroke=1)
+        p.text((p.W / 2, 132), L("大家連同一個 Wi-Fi 或手機熱點（躲貓貓最多 4 人）", "Everyone on the same Wi-Fi or phone hotspot (Hide & Seek: up to 4 players)"), 20, fill=GRY, anchor="mm")
+        info = {"hide": (L("躲貓貓", "Hide & Seek"), [L("室友混在穿得一樣的同學裡翻考古題，再從出口溜", "Roommates blend in with look-alike students, grab past exams"), L("出去；2–4 人，可以 1 鬼對 3 室友或 2 對 2。", "and sneak out the exit. 2–4 players: 1 catcher vs 3 roommates, or 2 vs 2.")]),
+                "patrol": (L("巡館", "Patrol"), [L("抓人的要裝成路人去抓 AI 室友，", "The catcher acts like a passerby to catch the AI roommate;"), L("館員從人群裡找出真人，指認錯 3 次就輸。", "the librarian finds the human in the crowd. 3 wrong calls and you lose.")])}
         cw, gap = 470, 40
         x0 = (p.W - (2 * cw + gap)) / 2
         photos = Path(__file__).parent / "photos"
@@ -843,15 +901,17 @@ class Lobby:
             p.photo(photos / f"mode_{mode}.jpg", (x + 18, 176, x + cw - 18, 176 + (cw - 36) * 9 / 16), r=12)
             ty = 176 + (cw - 36) * 9 / 16 + 14
             p.text((x + 30, ty), name, 40, fill=YEL if sel else WHITE)
-            p.text((x + cw - 30, ty + 18), f"一局 {ROUND[mode] // 60} 分鐘", 18, fill=GRY, anchor="rm")
+            p.text((x + cw - 30, ty + 18), L(f"一局 {ROUND[mode] // 60} 分鐘", f"{ROUND[mode] // 60} min per round"), 18, fill=GRY, anchor="rm")
             cy = ty + 56
             p.chip((x + 30, cy, x + 160, cy + 34), ROLE_NAME[a], 20, RED if a == "roommate" else BLU, fg=WHITE)
             p.text((x + 186, cy + 17), "vs", 22, anchor="mm")
             p.chip((x + 212, cy, x + 342, cy + 34), ROLE_NAME[b], 20, BLU if b == "catcher" else (150, 110, 220), fg=WHITE)
+            if EN:                  # 英文比較長：整段照卡片寬度重新換行
+                lines = p.wrap(" ".join(lines), 18, cw - 60)
             for k, ln in enumerate(lines):
                 p.text((x + 30, cy + 48 + k * 28), ln, 18, fill=(225, 226, 232))
             self.hit((x, 158, x + cw, 640), lambda i=i: self.pick_duo_mode(i), ("duo_mode", i))
-        p.text((p.W / 2, 672), "← → 選擇　　Enter 下一步　　Esc 返回", 18, fill=GRY, anchor="mm")
+        p.text((p.W / 2, 672), L("← → 選擇　　Enter 下一步　　Esc 返回", "← → Select　　Enter Next　　Esc Back"), 18, fill=GRY, anchor="mm")
 
     def room_items(self):
         """開房／加入畫面能選的東西（鍵盤上下移動的順序）。"""
@@ -865,7 +925,7 @@ class Lobby:
         mode = duo.mode
         p.shade(dim=150)
         p.title((48, 30), 34)
-        p.text((p.W / 2, 115), MODE_NAME[mode].split("：")[0] + "·開房間或加入", 40, anchor="mm", stroke=1)
+        p.text((p.W / 2, 115), MODE_NAME[mode].split(L("：", ":"))[0] + L("·開房間或加入", " · Host or Join"), 40, anchor="mm", stroke=1)
         items = self.room_items()
         cur = items[min(self.sel["duo_room"], len(items) - 1)]
         cw, gap = 510, 40
@@ -873,9 +933,9 @@ class Lobby:
         rx = lx + cw + gap
         # 左：開房間
         p.panel((lx, 170, lx + cw, 600), a=210, r=18)
-        p.text((lx + 35, 195), "開房間", 36, fill=YEL)
+        p.text((lx + 35, 195), L("開房間", "Host a Room"), 36, fill=YEL)
         hide = mode == "hide"
-        p.text((lx + 35, 248), "你想當哪一邊？", 22, fill=GRY)
+        p.text((lx + 35, 248), L("你想當哪一邊？", "Which side do you want?"), 22, fill=GRY)
         half = (cw - 70 - 14) / 2
         for k, role in enumerate(MODES[mode]):     # 兩個選項並排
             x = lx + 35 + k * (half + 14)
@@ -886,13 +946,13 @@ class Lobby:
                     outline=colr + (255,) if on else (YEL + (255,) if cur == f"role{k}" else (0, 0, 0, 0)),
                     width=3)
             p.ellipse((x + 18, y + 17, x + 38, y + 37), fill=colr)
-            p.text((x + 52, y + 27), "我當" + ROLE_NAME[role], 24, anchor="lm")
+            p.text((x + 52, y + 27), L("我當", "I'm ") + ROLE_NAME[role], 24, anchor="lm")
             self.hit((x, y, x + half, y + 54), lambda k=k: self.room_pick_role(k), ("duo_room", f"role{k}"))
         if hide:            # 多人（使用者 12/13）：幾對幾、幾份考古題
             nc, nr = COMBOS[duo.combo_i]
             for key, y, label, value, fn in (
-                    ("combo", 350, "人數", f"{combo_name(nc, nr)}（{nc + nr} 台電腦）", duo.cycle_combo),
-                    ("need", 408, "考古題", f"要拿 {duo.need} 份才能溜", duo.cycle_need)):
+                    ("combo", 350, L("人數", "Players"), L(f"{combo_name(nc, nr)}（{nc + nr} 台電腦）", f"{combo_name(nc, nr)} ({nc + nr} computers)"), duo.cycle_combo),
+                    ("need", 408, L("考古題", "Exams"), L(f"要拿 {duo.need} 份才能溜", f"Need {duo.need} to escape"), duo.cycle_need)):
                 on = cur == key
                 p.panel((lx + 35, y, lx + cw - 35, y + 48), a=45 if on else 22, r=12, col=(255, 255, 255),
                         outline=YEL + (255,) if on else (0, 0, 0, 0), width=2)
@@ -901,52 +961,52 @@ class Lobby:
                 self.hit((lx + 35, y, lx + 35 + (cw - 70) / 2, y + 48), lambda fn=fn: fn(-1), ("duo_room", key))
                 self.hit((lx + 35 + (cw - 70) / 2, y, lx + cw - 35, y + 48), lambda fn=fn: fn(1), ("duo_room", key))
         else:
-            p.text((lx + cw / 2, 390), "巡館固定兩個人：抓人的 vs 館員", 20, fill=GRY, anchor="mm")
+            p.text((lx + cw / 2, 390), L("巡館固定兩個人：抓人的 vs 館員", "Patrol is always 2 players: Catcher vs Librarian"), 20, fill=GRY, anchor="mm")
         hb = (lx + 35, 470, lx + cw - 35, 525)
-        p.chip(hb, "開房間", 28, YEL if cur == "host" else (235, 190, 60))
+        p.chip(hb, L("開房間", "Host"), 28, YEL if cur == "host" else (235, 190, 60))
         if cur == "host":
             p.rrect((hb[0] - 4, hb[1] - 4, hb[2] + 4, hb[3] + 4), 30, outline=WHITE, width=2)
         self.hit(hb, self.room_host, ("duo_room", "host"))
-        p.text((lx + cw / 2, 565), f"這台電腦的 IP：{duo.my_ip()}", 20, fill=GRY, anchor="mm")
+        p.text((lx + cw / 2, 565), L(f"這台電腦的 IP：{duo.my_ip()}", f"This computer's IP: {duo.my_ip()}"), 20, fill=GRY, anchor="mm")
         # 右：加入
         p.panel((rx, 170, rx + cw, 600), a=210, r=18)
-        p.text((rx + 35, 195), "加入", 36, fill=YEL)
+        p.text((rx + 35, 195), L("加入", "Join"), 36, fill=YEL)
         rooms = duo.room_list()
-        p.text((rx + 35, 252), "找到的房間" if rooms else "找房間中……", 22, fill=GRY)
+        p.text((rx + 35, 252), L("找到的房間", "Rooms found") if rooms else L("找房間中……", "Searching for rooms…"), 22, fill=GRY)
         self.room_spin = None
         if not rooms:            # 空的時候：轉圈＋提示，不要一大片空白
             self.room_spin = self.to_ui(rx + cw / 2, 330)
-            p.text((rx + cw / 2, 385), "確認大家連同一個 Wi-Fi 或手機熱點", 19, fill=(225, 226, 232), anchor="mm")
-            p.text((rx + cw / 2, 415), "對方要先按「開房間」", 18, fill=GRY, anchor="mm")
+            p.text((rx + cw / 2, 385), L("確認大家連同一個 Wi-Fi 或手機熱點", "Make sure everyone is on the same Wi-Fi or hotspot"), 19, fill=(225, 226, 232), anchor="mm")
+            p.text((rx + cw / 2, 415), L("對方要先按「開房間」", "The other player must press \"Host\" first"), 18, fill=GRY, anchor="mm")
         for k, (ip, info) in enumerate(rooms[:3]):
             y = 290 + k * 74
             on = cur == ("room", ip)
             p.panel((rx + 35, y, rx + cw - 35, y + 62), a=55 if on else 22, r=12, col=(255, 255, 255),
                     outline=YEL + (255,) if on else (0, 0, 0, 0), width=2)
-            p.text((rx + 55, y + 7), info.get("name", "房間"), 24)
-            mn = MODE_NAME.get(info.get("mode"), "").split("：")[0]
-            sub = f"{mn}·他當{ROLE_NAME.get(info.get('role'), '?')}" if mn else ""
+            p.text((rx + 55, y + 7), info.get("name", L("房間", "Room")), 24)
+            mn = MODE_NAME.get(info.get("mode"), "").split(L("：", ":"))[0]
+            sub = L(f"{mn}·他當{ROLE_NAME.get(info.get('role'), '?')}", f"{mn} · they're {ROLE_NAME.get(info.get('role'), '?')}") if mn else ""
             if info.get("size", 2) > 2 and info.get("combo"):
-                sub = f"{mn}·{combo_name(*info['combo'])}·{info.get('n', 1)}/{info['size']} 人"
+                sub = L(f"{mn}·{combo_name(*info['combo'])}·{info.get('n', 1)}/{info['size']} 人", f"{mn} · {combo_name(*info['combo'])} · {info.get('n', 1)}/{info['size']} players")
             from net import VERSION
             if info.get("ver") != VERSION:          # 使用者 12/18：版本不同先講，不要連進去才出怪問題
-                p.text((rx + 55, y + 37), "版本不同：兩台都要先 git pull", 18, fill=(240, 110, 90))
+                p.text((rx + 55, y + 37), L("版本不同：兩台都要先 git pull", "Different version: both computers must git pull first"), 18, fill=(240, 110, 90))
             else:
                 p.text((rx + 55, y + 37), sub, 18, fill=GRY)
             p.text((rx + cw - 55, y + 31), ip, 18, fill=GRY, anchor="rm")
             self.hit((rx + 35, y, rx + cw - 35, y + 62), lambda ip=ip: self.room_join(ip), ("duo_room", ("room", ip)))
-        p.text((rx + 35, 470), "找不到？直接輸入對方的 IP", 20, fill=GRY)
+        p.text((rx + 35, 470), L("找不到？直接輸入對方的 IP", "Can't find it? Type their IP"), 20, fill=GRY)
         fb = (rx + 35, 500, rx + cw - 160, 545)
         p.rrect(fb, 8, fill=(35, 38, 48, 255), outline=YEL if cur == "ip" else (90, 90, 100), width=2)
         caret = "｜" if cur == "ip" else ""
         p.text((fb[0] + 16, 522), duo.ip_text + caret, 22, anchor="lm")
         self.hit(fb, lambda: self.room_focus("ip"), ("duo_room", "ip"))
         jb = (rx + cw - 145, 500, rx + cw - 35, 545)
-        p.chip(jb, "加入", 22, YEL if cur == "join" else (235, 190, 60))
+        p.chip(jb, L("加入", "Join"), 22, YEL if cur == "join" else (235, 190, 60))
         self.hit(jb, lambda: self.room_join(None), ("duo_room", "join"))
         if duo.status:
             p.text((p.W / 2, 630), duo.status, 20, fill=(255, 170, 90), anchor="mm")
-        p.text((p.W / 2, 670), "↑↓ 選擇　Enter 確定　直接打數字輸入 IP　Esc 回上一步", 18, fill=GRY, anchor="mm")
+        p.text((p.W / 2, 670), L("↑↓ 選擇　Enter 確定　直接打數字輸入 IP　Esc 回上一步", "↑↓ Select　Enter Confirm　Type digits for IP　Esc Back"), 18, fill=GRY, anchor="mm")
 
     def draw_duo_wait(self, p):
         from versus import MODE_NAME, ROLE_NAME
@@ -955,27 +1015,27 @@ class Lobby:
         p.title((48, 30), 34)
         x0, x1 = p.W / 2 - 330, p.W / 2 + 330
         p.panel((x0, 160, x1, 580), a=215, r=20)
-        mode = MODE_NAME[duo.mode].split("：")[0]
+        mode = MODE_NAME[duo.mode].split(L("：", ":"))[0]
         if duo.waiting == "host" and duo.size > 2:
             from versus import combo_name
-            p.text((p.W / 2, 215), f"房間開好了，等大家加入……（{len(duo.joined) + 1}/{duo.size} 人）", 34, anchor="mm")
-            p.text((p.W / 2, 400), "其他人在「加入」會看到這個房間，或輸入", 22, fill=GRY, anchor="mm")
+            p.text((p.W / 2, 215), L(f"房間開好了，等大家加入……（{len(duo.joined) + 1}/{duo.size} 人）", f"Room ready, waiting for players… ({len(duo.joined) + 1}/{duo.size})"), 34, anchor="mm")
+            p.text((p.W / 2, 400), L("其他人在「加入」會看到這個房間，或輸入", "Others will see this room under \"Join\", or can type"), 22, fill=GRY, anchor="mm")
             p.text((p.W / 2, 452), duo.my_ip(), 48, fill=YEL, anchor="mm")
-            p.text((p.W / 2, 510), f"{mode}·{combo_name(*duo.combo)}·你當{ROLE_NAME[duo.my_role]}·考古題 {duo.need} 份",
+            p.text((p.W / 2, 510), L(f"{mode}·{combo_name(*duo.combo)}·你當{ROLE_NAME[duo.my_role]}·考古題 {duo.need} 份", f"{mode} · {combo_name(*duo.combo)} · you're {ROLE_NAME[duo.my_role]} · {duo.need} past exams"),
                    22, fill=GRY, anchor="mm")
-            p.text((p.W / 2, 548), "人到齊就自動進選角大廳。Mac 問「允許傳入連線」、Windows 跳防火牆，請按允許", 17,
+            p.text((p.W / 2, 548), L("人到齊就自動進選角大廳。Mac 問「允許傳入連線」、Windows 跳防火牆，請按允許", "The lobby opens when everyone's in. If Mac asks about incoming connections or Windows Firewall pops up, click Allow"), 17,
                    fill=GRY, anchor="mm")
         elif duo.waiting == "host":
-            p.text((p.W / 2, 215), "房間開好了，等對方加入……", 34, anchor="mm")
-            p.text((p.W / 2, 400), "對方在「加入」會看到這個房間，或輸入", 22, fill=GRY, anchor="mm")
+            p.text((p.W / 2, 215), L("房間開好了，等對方加入……", "Room ready, waiting for the other player…"), 34, anchor="mm")
+            p.text((p.W / 2, 400), L("對方在「加入」會看到這個房間，或輸入", "They will see this room under \"Join\", or can type"), 22, fill=GRY, anchor="mm")
             p.text((p.W / 2, 452), duo.my_ip(), 48, fill=YEL, anchor="mm")
-            p.text((p.W / 2, 510), f"{mode}·你當{ROLE_NAME[duo.my_role]}", 22, fill=GRY, anchor="mm")
-            p.text((p.W / 2, 548), "Mac 問「允許傳入連線」、Windows 跳防火牆，請按允許", 17, fill=GRY, anchor="mm")
+            p.text((p.W / 2, 510), L(f"{mode}·你當{ROLE_NAME[duo.my_role]}", f"{mode} · you're {ROLE_NAME[duo.my_role]}"), 22, fill=GRY, anchor="mm")
+            p.text((p.W / 2, 548), L("Mac 問「允許傳入連線」、Windows 跳防火牆，請按允許", "If Mac asks about incoming connections or Windows Firewall pops up, click Allow"), 17, fill=GRY, anchor="mm")
         else:
-            p.text((p.W / 2, 215), "連線中……", 34, anchor="mm")
+            p.text((p.W / 2, 215), L("連線中……", "Connecting…"), 34, anchor="mm")
             p.text((p.W / 2, 452), duo.join_ip or "", 40, fill=YEL, anchor="mm")
             p.text((p.W / 2, 510), duo.status or "", 22, fill=GRY, anchor="mm")
-        p.text((p.W / 2, 620), "Esc 取消", 20, fill=GRY, anchor="mm")
+        p.text((p.W / 2, 620), L("Esc 取消", "Esc Cancel"), 20, fill=GRY, anchor="mm")
         bx, by = self.to_ui(p.W / 2, 315)
         self.spinner.position = (bx, by)
         self.spinner.scale = 80 / 720
@@ -983,17 +1043,16 @@ class Lobby:
     # ---------- 動作 ----------
     def activate_main(self, i):
         self.sel["main"] = i
-        name = MAIN_ITEMS[i][0]
-        if name == "單人模式":
+        if i == 0:              # 用順序判斷（英文版名字不一樣）：單人、多人、說明、設定、排行榜、離開
             self.go("diff")
-        elif name == "多人連線":
+        elif i == 1:
             if self.duo:
                 self.duo.open()
-        elif name == "說明":
+        elif i == 2:
             self.go("help")
-        elif name == "設定":
+        elif i == 3:
             self.go("settings")
-        elif name == "排行榜":
+        elif i == 4:
             self.board_tab = list(DIFFICULTIES).index(self.difficulty)
             self.go("board")
         else:

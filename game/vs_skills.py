@@ -1,4 +1,5 @@
 """雙人模式：角色技能（影分身、探查、監視器、廁所換裝……）（從 versus.py 拆出來，行為不變）。"""
+from lang import L
 import fastops
 import math
 import random
@@ -128,7 +129,7 @@ class SkillMixin:
             return
         self.cctv = next((i for i, c in enumerate(self.cams) if c[0] == self.floor), 0)
         self.show_cam()
-        self.g.show_hint("A／D 切換監視器（每層兩支），E 離開", 3, level="info")
+        self.g.show_hint(L("A／D 切換監視器（每層兩支），E 離開", "A/D switch cameras (two per floor), E to leave"), 3, level="info")
 
     def show_cam(self):
         f, pos, (pitch, yaw) = self.cams[self.cctv]
@@ -165,7 +166,7 @@ class SkillMixin:
         rng = random.Random()
         o = random_outfit(rng, avoid=None)
         self.net.send({"t": "outfit", "o": list(o)})
-        self.g.show_hint(f"換好了：現在穿{wear(o)}。", 3, level="good")
+        self.g.show_hint(L(f"換好了：現在穿{wear(o)}。", f"Changed: now wearing {wear(o)}."), 3, level="good")
 
     def report_spot(self, fuzz):
         """被探查／問館員時回報的位置。騙子學弟被動（使用者 12/16：100%）：一定報成別層的隨機位置。"""
@@ -188,14 +189,14 @@ class SkillMixin:
         if self.char == "senior":
             self.probe_hits = []
             self.net.send({"t": "probe"})
-            g.show_hint("探查中……", 1.5, level="minor")
+            g.show_hint(L("探查中……", "Scanning..."), 1.5, level="minor")
         elif self.char == "athlete":
             self.dash = DASH
             g.play("sting", volume=0.3)
-            g.show_hint(f"全力衝刺！{int(DASH)} 秒內跑超快。", 2, level="good")
+            g.show_hint(L(f"全力衝刺！{int(DASH)} 秒內跑超快。", f"Full sprint! Super fast for {int(DASH)} s."), 2, level="good")
         elif self.char == "dresser":       # 使用者：坐在位子上不能開技能 → 換裝坐著也能用
             if self.doing is not None:
-                g.show_hint("正在翻書，先按 E 停下來才能換裝。", 2, level="info")
+                g.show_hint(L("正在翻書，先按 E 停下來才能換裝。", "You're searching a shelf. Press E to stop before changing."), 2, level="info")
                 return
             o = self.nearest_outfit()
             self.disguise = DISGUISE
@@ -204,31 +205,31 @@ class SkillMixin:
             self.net.send({"t": "outfit", "o": list(o)})
             self.net.send({"t": "unping"})      # 抓人的小地圖上標著你的驚嘆號全部消失
             g.play("page")
-            g.show_hint(f"快速換裝：{int(DISGUISE)} 秒內你穿{wear(o)}，抓人的標記也跟丟了，快溜！", 3, level="good")
+            g.show_hint(L(f"快速換裝：{int(DISGUISE)} 秒內你穿{wear(o)}，抓人的標記也跟丟了，快溜！", f"Quick change: wearing {wear(o)} for {int(DISGUISE)} s, and the catcher's marks are gone. Run!"), 3, level="good")
         elif self.char == "worker":
             if self.seat is not None or self.doing is not None or g.dialog.active:
-                g.show_hint("運書電梯要站著才能搭（坐著、翻書、答題時不行）。", 2, level="info")
+                g.show_hint(L("運書電梯要站著才能搭（坐著、翻書、答題時不行）。", "You must be standing to use the book lift (not seated, searching or answering)."), 2, level="info")
                 return
             locked = self.locks.get(self.floor, 0) > 0
             self.lift = {"t": LIFT_LOCKED if locked else LIFT_TIME, "dir": None, "n": 0, "locked": locked}
             self.lift["full"] = self.lift["t"]
             g.play("page")
-            g.show_hint("你偷偷鑽進運書電梯……按 W 往上、S 往下（按兩下跳兩層），站著別動。" +
-                        ("（樓梯被封鎖了，要等比較久）" if locked else ""), 3, level="info")
+            g.show_hint(L("你偷偷鑽進運書電梯……按 W 往上、S 往下（按兩下跳兩層），站著別動。", "You slip into the book lift... W up, S down (press twice for two floors). Stand still.") +
+                        (L("（樓梯被封鎖了，要等比較久）", " (the stairs are locked, it takes longer)") if locked else ""), 3, level="info")
             return                     # 冷卻等真的搭成功才算
         elif self.char == "guard":
             if self.relock.get(self.floor, 0) > 0:     # 不吃冷卻
-                g.show_hint(f"{self.floor} 剛解封，室友喘口氣中……{int(self.relock[self.floor]) + 1} 秒後才能再鎖這層（別層可以）。", 2.5, level="info")
+                g.show_hint(L(f"{self.floor} 剛解封，室友喘口氣中……{int(self.relock[self.floor]) + 1} 秒後才能再鎖這層（別層可以）。", f"{self.floor} was just unlocked; the roommate gets a breather. Can lock this floor again in {int(self.relock[self.floor]) + 1} s (other floors are fine)."), 2.5, level="info")
                 return
             self.relock[self.floor] = LOCK_TIME + RELOCK
             self.net.send({"t": "lock", "f": self.floor, "s": LOCK_TIME})
             self.lock_answers = [self.floor, 0, False]
             self.my_lock = [self.floor, float(LOCK_TIME)]
             g.play("shh")
-            g.show_hint(f"{self.floor} 的樓梯、電梯鎖住 {LOCK_TIME} 秒！查看這層有沒有人……", 3, level="good")
+            g.show_hint(L(f"{self.floor} 的樓梯、電梯鎖住 {LOCK_TIME} 秒！查看這層有沒有人……", f"Stairs and lift on {self.floor} locked for {LOCK_TIME} s! Checking if anyone is here..."), 3, level="good")
         elif self.char == "stalker":
             if self.charges <= 0:
-                g.show_hint(f"感應器用完了，{int(TRAP_RECHARGE - self.charge_t) + 1} 秒後回 1 顆。", 2, level="info")
+                g.show_hint(L(f"感應器用完了，{int(TRAP_RECHARGE - self.charge_t) + 1} 秒後回 1 顆。", f"No sensors left, 1 back in {int(TRAP_RECHARGE - self.charge_t) + 1} s."), 2, level="info")
                 return
             self.charges -= 1
             p = g.player.position
@@ -237,30 +238,30 @@ class SkillMixin:
             self.add_trap(tid, self.floor, p.x, p.z)
             self.net.send({"t": "trap", "id": tid, "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1)})
             g.play("page")
-            g.show_hint(f"在腳下藏了一個感應器（{int(TRAP_TIME)} 秒，場上最多 {TRAP_MAX_ON} 顆，多的會收回最舊的）。", 3, level="good")
+            g.show_hint(L(f"在腳下藏了一個感應器（{int(TRAP_TIME)} 秒，場上最多 {TRAP_MAX_ON} 顆，多的會收回最舊的）。", f"Hid a sensor at your feet ({int(TRAP_TIME)} s, max {TRAP_MAX_ON} placed; extras remove the oldest)."), 3, level="good")
             self.skill_cd = 1.0
             self.n_skill += 1
             return
         elif self.char == "nerd":
             # 使用者：速讀太弱 → 換成刪去法（下一題 2 選 1）。題目已經跳出來就不能按，也不能累積
             if g.dialog.active:
-                g.show_hint("題目已經出來了，要在翻書櫃之前先按 Q。", 2, level="info")
+                g.show_hint(L("題目已經出來了，要在翻書櫃之前先按 Q。", "The question is already up. Press Q before searching the shelf."), 2, level="info")
                 return
             if self.elim:
-                g.show_hint("學霸模式已經開了，下一題會刪掉兩個錯的選項。", 2, level="info")
+                g.show_hint(L("學霸模式已經開了，下一題會刪掉兩個錯的選項。", "Study Mode is already on: the next question drops two wrong choices."), 2, level="info")
                 return
             self.elim = True
             g.play("page")
-            g.show_hint("學霸模式！下一次翻考古題只要 2 秒，題目還會刪掉兩個錯的選項。", 2.5, level="good")
+            g.show_hint(L("學霸模式！下一次翻考古題只要 2 秒，題目還會刪掉兩個錯的選項。", "Study Mode! The next exam takes only 2 s to find, and two wrong choices are removed."), 2.5, level="good")
         elif self.char == "shy":
             if self.seat is not None or self.doing is not None:
-                g.show_hint("隱身要站著才能用（坐著、翻書時不行）。先按 E 站起來。", 2.5, level="info")
+                g.show_hint(L("隱身要站著才能用（坐著、翻書時不行）。先按 E 站起來。", "You must be standing to vanish (not seated or searching). Press E to stand up first."), 2.5, level="info")
                 return
             self.cloak = CLOAK
-            g.show_hint(f"社恐發作，存在感歸零……（{int(CLOAK)} 秒內抓人的看不到你）", 3, level="good")
+            g.show_hint(L(f"社恐發作，存在感歸零……（{int(CLOAK)} 秒內抓人的看不到你）", f"Social anxiety kicks in, presence zero... (the catcher can't see you for {int(CLOAK)} s)"), 3, level="good")
         elif self.char == "twin":
             if self.seat is not None or self.doing is not None or g.dialog.active or self.ride is not None:
-                g.show_hint("分身要站著才能用（坐著、翻書、答題時不行）。", 2.5, level="info")
+                g.show_hint(L("分身要站著才能用（坐著、翻書、答題時不行）。", "You must be standing to split (not seated, searching or answering)."), 2.5, level="info")
                 return
             mode = "run" if g.running else "walk"
             p = Vec3(g.player.position)
@@ -271,19 +272,19 @@ class SkillMixin:
             swapped = self.swap_with_lookalike(p)
             g.play("sting", volume=0.3)
             secs = int(CLONE_MODES[mode][0])
-            g.show_hint(("煙一散，你已經跟這層穿一樣的同學換了位置！" if swapped else "煙霧裡你往旁邊一閃！") +
-                        (f"分身往兩邊狂奔（{secs} 秒）。" if mode == "run" else f"分身裝成路人往兩邊走（{secs} 秒）。"),
+            g.show_hint((L("煙一散，你已經跟這層穿一樣的同學換了位置！", "The smoke clears and you've swapped places with a lookalike on this floor!") if swapped else L("煙霧裡你往旁邊一閃！", "You dodge sideways in the smoke!")) +
+                        (L(f"分身往兩邊狂奔（{secs} 秒）。", f"Clones sprint off both ways ({secs} s).") if mode == "run" else L(f"分身裝成路人往兩邊走（{secs} 秒）。", f"Clones stroll off like NPCs ({secs} s).")),
                         3, level="good")
         elif self.char == "faker":
             # 使用者：假警報新手不懂時機 → 改成「栽贓」：先按好，下一次拿到考古題時通報報成別層
             if g.dialog.active:
-                g.show_hint("題目已經出來了，要在翻書櫃之前先按 Q。", 2, level="info")
+                g.show_hint(L("題目已經出來了，要在翻書櫃之前先按 Q。", "The question is already up. Press Q before searching the shelf."), 2, level="info")
                 return
             if self.frame:
-                g.show_hint("栽贓已經準備好了，下一次拿到考古題就會生效。", 2, level="info")
+                g.show_hint(L("栽贓已經準備好了，下一次拿到考古題就會生效。", "The frame is ready and works on your next exam."), 2, level="info")
                 return
             self.frame = True
-            g.show_hint("栽贓準備好了！下一次拿到考古題，抓人的會收到一真一假兩個樓層。", 2.5, level="good")
+            g.show_hint(L("栽贓準備好了！下一次拿到考古題，抓人的會收到一真一假兩個樓層。", "Frame ready! On your next exam the catcher gets two floors, one real and one fake."), 2.5, level="good")
         self.skill_cd = cd * self.cd_mult()
         self.n_skill += 1
 
@@ -294,20 +295,20 @@ class SkillMixin:
             self.dash -= dt
             if self.dash <= 0 and self.boost <= 0:     # 正在喝腎上腺素就不要蓋掉
                 self.boost = -DASH_TIRED
-                self.g.show_hint("呼……呼……衝太快，喘不過氣。", 2, level="info")
+                self.g.show_hint(L("呼……呼……衝太快，喘不過氣。", "Huff... huff... ran too fast, out of breath."), 2, level="info")
         if self.disguise > 0:
             self.disguise -= dt
             if self.disguise <= 0:
                 self.cur_outfit = self.outfit
                 self.net.send({"t": "outfit", "o": list(self.outfit)})
-                self.g.show_hint("外套脫掉了，換回原本的穿著。", 2, level="info")
+                self.g.show_hint(L("外套脫掉了，換回原本的穿著。", "Jacket off, back to your own clothes."), 2, level="info")
         self.speedread = max(0.0, self.speedread - dt)
         self.dress_run = max(0.0, self.dress_run - dt)
         self.lie_cd = max(0.0, self.lie_cd - dt)
         if self.cloak > 0:
             self.cloak -= dt
             if self.cloak <= 0:
-                self.g.show_hint("存在感回來了。", 1.5, level="info")
+                self.g.show_hint(L("存在感回來了。", "Your presence is back."), 1.5, level="info")
         self.alarm_cd -= dt
         if self.my_lock:
             self.my_lock[1] -= dt
@@ -326,14 +327,14 @@ class SkillMixin:
         self.skill_text.enabled = self.skill_bg.enabled = on and not self.hud.on
         if on:
             name, skill, _, _ = CHARS[self.role][self.char]
-            wait = f"（{int(self.skill_cd) + 1} 秒）" if self.skill_cd > 0 else "（可用）"
+            wait = L(f"（{int(self.skill_cd) + 1} 秒）", f" ({int(self.skill_cd) + 1} s)") if self.skill_cd > 0 else L("（可用）", " (ready)")
             if self.elim:
-                wait = "（準備好了：下一題刪 2 個錯的）" + (wait if self.skill_cd > 0 else "")
+                wait = L("（準備好了：下一題刪 2 個錯的）", " (ready: next question drops 2 wrong)") + (wait if self.skill_cd > 0 else "")
             if self.char == "nerd":
-                wait += f"　退還 {self.refunds}/{NERD_REFUNDS}"
+                wait += L(f"　退還 {self.refunds}/{NERD_REFUNDS}", f"  refunds {self.refunds}/{NERD_REFUNDS}")
             if self.frame:
-                wait = "（準備好了：下一次通報一真一假）" + (wait if self.skill_cd > 0 else "")
+                wait = L("（準備好了：下一次通報一真一假）", " (ready: next alert shows a real and a fake floor)") + (wait if self.skill_cd > 0 else "")
             if self.char == "stalker":
-                more = f"，{int(TRAP_RECHARGE - self.charge_t) + 1} 秒回 1 顆" if self.charges < TRAP_MAX_CHARGE else ""
-                wait = f"（{self.charges}/{TRAP_MAX_CHARGE} 顆{more}；場上 {len(self.traps)}）"
+                more = L(f"，{int(TRAP_RECHARGE - self.charge_t) + 1} 秒回 1 顆", f", 1 back in {int(TRAP_RECHARGE - self.charge_t) + 1} s") if self.charges < TRAP_MAX_CHARGE else ""
+                wait = L(f"（{self.charges}/{TRAP_MAX_CHARGE} 顆{more}；場上 {len(self.traps)}）", f" ({self.charges}/{TRAP_MAX_CHARGE}{more}; placed {len(self.traps)})")
             self.skill_text.text = f"[Q] {skill}{wait}"

@@ -316,6 +316,11 @@ LOCKER_RIDDLES = {
     6: "最小的完全數（等於自己所有因數的和）",
 }
 
+# 英文版（lang.EN）：整個換成英文題庫（quiz_en.py）
+from lang import EN  # noqa: E402
+if EN:
+    from quiz_en import BANK_EN as BANK, LOCKER_RIDDLES_EN as LOCKER_RIDDLES, NAMES_EN as NAMES  # noqa: E402,F811
+
 
 def pick(kind, rng=random):
     """抽一題，選項順序每次打亂（不然答案常常都在同一個位置）。"""

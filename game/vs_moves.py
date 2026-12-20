@@ -1,4 +1,5 @@
 """雙人模式：換樓層、開局位置、坐下站起（從 versus.py 拆出來，行為不變）。"""
+from lang import L
 import time as _clock
 import random
 from ursina import Vec3, color
@@ -37,12 +38,12 @@ class MoveMixin:
         g = self.g
         stair = g.world.stairs[direction]
         if self.locks.get(self.floor, 0) > 0:
-            g.show_hint(f"樓梯門被糾察隊長鎖住了！警鈴響了……（還有 {int(self.locks[self.floor]) + 1} 秒）", 2, level="danger")
+            g.show_hint(L(f"樓梯門被糾察隊長鎖住了！警鈴響了……（還有 {int(self.locks[self.floor]) + 1} 秒）", f"The Hall Monitor locked the stair door! The alarm rings... ({int(self.locks[self.floor]) + 1} s)"), 2, level="danger")
             self.lock_alarm()
             return
         blocked = BLOCKED.get((self.floor, direction))
         if blocked or not stair.get("target"):
-            g.show_hint(blocked or "這裡沒有路了。", 2, level="minor")
+            g.show_hint(blocked or L("這裡沒有路了。", "No way through here."), 2, level="minor")
             return
         g.play("step")
         g.flash.color = color.rgba32(0, 0, 0, 255)

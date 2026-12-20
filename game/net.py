@@ -4,6 +4,7 @@
 · 開房間的那台每秒用 UDP 廣播一次「這裡有房間」，加入的那台按「自動找房間」就收得到，不用打 IP。
   （有些校園 Wi-Fi 會擋廣播，這時候改用 IP 加入。）
 """
+from lang import L
 import hashlib
 import json
 import queue
@@ -164,7 +165,7 @@ class Net:
             try:
                 s = socket.create_connection((ip, PORT), timeout=4)
             except OSError as e:
-                self.inbox.put({"t": "fail", "why": f"連不上 {ip}（{e.strerror or e}）"})
+                self.inbox.put({"t": "fail", "why": L(f"連不上 {ip}（{e.strerror or e}）", f"Can't connect to {ip} ({e.strerror or e})")})
                 return
             self._attach(s, 0)
             self.inbox.put({"t": "connected", "ip": ip})
@@ -183,7 +184,7 @@ class Net:
             try:
                 u.bind(("", BEACON))
             except OSError as e:
-                self.inbox.put({"t": "fail", "why": f"沒辦法找房間（{e.strerror or e}），請改用 IP 加入"})
+                self.inbox.put({"t": "fail", "why": L(f"沒辦法找房間（{e.strerror or e}），請改用 IP 加入", f"Can't search for rooms ({e.strerror or e}); join by IP instead")})
                 return
             u.settimeout(0.5)
             end = time.time() + seconds
@@ -201,7 +202,7 @@ class Net:
                     return
             u.close()
             if not self.closed:
-                self.inbox.put({"t": "fail", "why": "找不到房間。確定對方按了「開房間」、兩台連同一個網路，或改用 IP 加入"})
+                self.inbox.put({"t": "fail", "why": L("找不到房間。確定對方按了「開房間」、兩台連同一個網路，或改用 IP 加入", "No room found. Make sure the other player pressed \"Host\" and both are on the same network, or join by IP")})
         threading.Thread(target=go, daemon=True).start()
 
     # ---------- 收送 ----------
@@ -271,14 +272,14 @@ class Net:
                     c.rtt = r if c.rtt is None else c.rtt * 0.7 + r * 0.3
                     continue
                 if t == "full":
-                    self.inbox.put({"t": "fail", "why": "這個房間人數滿了（或已經開始了），請另外開房間"})
+                    self.inbox.put({"t": "fail", "why": L("這個房間人數滿了（或已經開始了），請另外開房間", "This room is full (or already started); please host a new room")})
                     self.closed = True
                     c.close()
                     return
                 if t == "welcome" and not self.is_host:
                     if m.get("ver") != VERSION:      # 兩台程式不一樣：直接擋下來，不要玩到一半出怪問題
-                        self.inbox.put({"t": "fail", "why": f"兩台遊戲版本不同（房主 {m.get('ver') or '舊版'}，你 {VERSION}），"
-                                                           "請兩台都先 git pull 更新再連"})
+                        self.inbox.put({"t": "fail", "why": L(f"兩台遊戲版本不同（房主 {m.get('ver') or '舊版'}，你 {VERSION}），"
+                                                           "請兩台都先 git pull 更新再連", f"Game versions differ (host {m.get('ver') or 'old'}, you {VERSION}). Run git pull on both computers first")})
                         self.closed = True
                         c.close()
                         return
@@ -363,7 +364,7 @@ def host_name():
         n = socket.gethostname().split(".")[0]
     except OSError:
         n = ""
-    return (n or "房間")[:18]
+    return (n or L("房間", "Room"))[:18]
 
 
 class Scanner:
@@ -387,7 +388,7 @@ class Scanner:
         try:
             u.bind(("", BEACON))
         except OSError as e:
-            self.error = f"沒辦法自動找房間（{e.strerror or e}），請輸入 IP"
+            self.error = L(f"沒辦法自動找房間（{e.strerror or e}），請輸入 IP", f"Can't search for rooms automatically ({e.strerror or e}); please type the IP")
             return
         u.settimeout(0.5)
         while not self.closed:

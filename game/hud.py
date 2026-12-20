@@ -6,6 +6,7 @@
 - 準心下方狀態倒數條；危險時畫面邊緣泛紅
 - 按住 Tab 看事件紀錄
 圖示都是 PIL 畫的，不靠字型（字型缺字會變方塊）。"""
+from lang import L, tokens
 import math
 import re
 
@@ -36,12 +37,14 @@ def wrap(msg, limit):
     out = []
     for line in msg.split("\n"):
         cur, n = "", 0
-        for ch in line:
-            w = 2 if ord(ch) > 0x2E80 else 1
-            if n + w > limit:
-                out.append(cur)
+        for tok in tokens(line):      # 英文單字不從中間切開
+            w = sum(2 if ord(ch) > 0x2E80 else 1 for ch in tok)
+            if n + w > limit and cur:
+                out.append(cur.rstrip())
+                tok = tok.lstrip()
                 cur, n = "", 0
-            cur += ch
+                w = sum(2 if ord(ch) > 0x2E80 else 1 for ch in tok)
+            cur += tok
             n += w
         out.append(cur)
     return "\n".join(out)
@@ -254,7 +257,7 @@ class Slot:
             self.icon.enabled = False
             self.dim.scale_y = 0
             self.secs.text = ""
-            self.name.text = "（空）"
+            self.name.text = L("（空）", "(empty)")
             self.name.color = color.rgb32(160, 160, 160)
             return
         self.frame.texture = tex("slot_ready" if ready else "slot")
@@ -298,7 +301,7 @@ class Hud:
         self.minor_t = [Text(parent=self.left, position=(0.03, -0.2 - k * 0.035), scale=0.95, color=color.white)
                         for k in range(3)]
         self.minors = []
-        self.tab_t = Text(parent=self.left, text="按住 Tab 看紀錄", position=(0.03, -0.31), scale=0.75,
+        self.tab_t = Text(parent=self.left, text=L("按住 Tab 看紀錄", "Hold Tab for the log"), position=(0.03, -0.31), scale=0.75,
                           color=color.rgb32(150, 150, 150))
         # 物品欄＋技能
         self.bar = Entity(parent=self.root, y=-0.4)
@@ -324,7 +327,7 @@ class Hud:
         # Tab 紀錄
         self.log = []
         self.log_bg = ui_quad(self.root, tex("logbg"), scale=(0.8, 0.66), position=(0, 0.02), z=-0.1, enabled=False)
-        self.log_title = Text(parent=self.root, text="事件紀錄（放開 Tab 關閉）", origin=(0, 0), position=(0, 0.31),
+        self.log_title = Text(parent=self.root, text=L("事件紀錄（放開 Tab 關閉）", "Event log (release Tab to close)"), origin=(0, 0), position=(0, 0.31),
                               z=-0.11, scale=1.3, enabled=False)
         self.log_rows = []
         for k in range(9):
@@ -334,14 +337,14 @@ class Hud:
             bar = ui_quad(self.root, None, position=(-0.255, y - 0.012), scale=(0.007, 0.03), z=-0.11, enabled=False)
             mt = Text(parent=self.root, position=(-0.23, y), z=-0.11, scale=1.05, enabled=False)
             self.log_rows.append((tt, bar, mt))
-        self.clock = "開局"
+        self.clock = L("開局", "start")
 
     # ---------- 開關 ----------
     def show(self, on):
         self.active = on
         self.root.enabled = False      # 第一次 update 才出現（載入畫面時不要先冒出來）
         self.items, self.minors, self.log, self.marks = [], [], [], {}
-        self.clock = "開局"
+        self.clock = L("開局", "start")
         self.edge_t = 0.0
         self.show_log(False)
         self.layout_toasts()
@@ -418,7 +421,7 @@ class Hud:
                     mt.text = mt.text[:25] + "…"
         if on and not rows:
             self.log_rows[0][2].enabled = True
-            self.log_rows[0][2].text = "還沒有事情發生。"
+            self.log_rows[0][2].text = L("還沒有事情發生。", "Nothing has happened yet.")
 
     # ---------- 每幀 ----------
     def update(self, dt, panel, slots, floor, floor_marks, status):
@@ -431,7 +434,7 @@ class Hud:
         # 左上
         self.clock = panel["time"]
         self.floor_t.text = panel["floor"]
-        self.time_t.text = "剩 " + panel["time"]
+        self.time_t.text = L("剩 ", "Left ") + panel["time"]
         hurry = panel["secs_left"] <= 30
         blink = hurry and int(panel["secs_left"] * 2) % 2 == 0
         self.time_t.color = rgb(COL["danger"], 140 if blink else 255) if hurry else color.white

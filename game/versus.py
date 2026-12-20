@@ -21,6 +21,7 @@
 程式拆成幾塊（12/18）：vs_common 常數、vs_car 電梯陷阱、vs_tasks 考古題、vs_npcs 路人、vs_moves 走位、
 vs_catch 抓人、vs_skills 技能、vs_items 道具、vs_sync 連線、vs_hud 畫面、duo_panel 連線大廳；這裡留開局、主迴圈和收尾。
 """
+from lang import L
 import time as _clock
 import fastops
 import math
@@ -272,7 +273,7 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
             pr.avatar.root.enabled = False
             pr.avatar.net_pose = None
             if pr.role == self.role:         # 隊友頭上一個小牌子（只有自己這邊看得到）
-                Text(parent=pr.avatar.root, text=f"隊友{pr.n}" if len(self.mates()) > 1 else "隊友",
+                Text(parent=pr.avatar.root, text=L(f"隊友{pr.n}", f"Teammate {pr.n}") if len(self.mates()) > 1 else L("隊友", "Teammate"),
                      y=2.15, origin=(0, 0), scale=8, billboard=True, color=color.rgb32(120, 230, 140))
         g.place_player()
         if self.role == "roommate":     # 室友一開始就坐在 2F–6F 某一層的空位
@@ -294,7 +295,7 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
         self.ready_me = True
         self.net.send({"t": "ready"})
         self.cover.enabled = self.cover_text.enabled = True
-        self.cover_text.text = "等大家準備好……"
+        self.cover_text.text = L("等大家準備好……", "Waiting for everyone...")
         self.check_go()
 
     def other_role(self):
@@ -347,28 +348,29 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
     def go(self):
         self.started = True
         self.warn_limit = self.limit(self.role)
-        msg = {"roommate": f"你在 {self.floor}。先找張椅子坐下，裝成在讀書的樣子。",
-               "catcher": "閉眼 10 秒，室友正在躲……" if self.mode == "hide" else "室友在 2F–6F 某一層。裝成普通同學，去認出他！",
-               "librarian": "開館了。注意哪個同學怪怪的；監控室就在你旁邊。"}[self.role]
+        msg = {"roommate": L(f"你在 {self.floor}。先找張椅子坐下，裝成在讀書的樣子。", f"You're on {self.floor}. Find a chair and sit down, act like you're studying."),
+               "catcher": L("閉眼 10 秒，室友正在躲……", "Eyes closed for 10 s, the roommate is hiding...") if self.mode == "hide" else L("室友在 2F–6F 某一層。裝成普通同學，去認出他！", "The roommate is on one of 2F-6F. Act like a normal student and spot them!"),
+               "librarian": L("開館了。注意哪個同學怪怪的；監控室就在你旁邊。", "The library is open. Watch for odd students; the CCTV room is right next to you.")}[self.role]
         if self.char:
             name, skill, desc, _ = CHARS[self.role][self.char]
             q = SHORT.get(self.char, ("", ""))[1]
-            msg += f"\n你是{name}：按 Q {skill}" + (f"（{q}）。" if q else "。")
+            msg += L(f"\n你是{name}：按 Q {skill}", f"\nYou are {name}: press Q for {skill}") + (L(f"（{q}）。", f" ({q}).") if q else L("。", "."))
             names = [CHARS[p.role][p.char][0] for p in self.foes() if p.char in CHARS.get(p.role, {})]
             if names:
-                msg += f"\n對手是{'、'.join(names)}！"
+                msg += L(f"\n對手是{'、'.join(names)}！", f"\nYour opponent: {', '.join(names)}!")
         if len(self.roster) > 2:
             nr, nc = self.team("roommate"), self.team("catcher")
-            msg += (f"\n{nc} 鬼對 {nr} 室友：考古題全隊共用 {self.need} 份，任何一個室友溜出去就贏；"
-                    f"{'抓光所有室友' if nr > 1 else '抓到室友'}鬼才贏。被抓的人改當觀戰。")
+            msg += (L(f"\n{nc} 鬼對 {nr} 室友：考古題全隊共用 {self.need} 份，任何一個室友溜出去就贏；"
+                    f"{'抓光所有室友' if nr > 1 else '抓到室友'}鬼才贏。被抓的人改當觀戰。", f"\n{nc} catcher(s) vs {nr} roommates: {self.need} shared exams, any roommate escaping wins; "
+                    f"the catchers win only by {'catching every roommate' if nr > 1 else 'catching the roommate'}. Caught players spectate."))
             k = self.underdog(self.role)
             if k and self.cd_mult() < 1:     # 1v2 不補（使用者 12/16），只有 1v3 有
-                msg += f"\n你們人比較少：每人可以抓錯 {self.warn_limit} 次，技能冷卻只要 {int(self.cd_mult() * 100)}%。"
+                msg += L(f"\n你們人比較少：每人可以抓錯 {self.warn_limit} 次，技能冷卻只要 {int(self.cd_mult() * 100)}%。", f"\nYour side is smaller: each of you gets {self.warn_limit} wrong grabs, and skill cooldowns are only {int(self.cd_mult() * 100)}%.")
         if self.mode == "hide":
             self.show_brief()            # 任務卡已經寫了這些，不用再跳一大段提示
-            self.g.show_hint("開始！", 2, level="info")
+            self.g.show_hint(L("開始！", "Go!"), 2, level="info")
         else:
-            self.g.show_hint("開始！" + msg, 5, level="info")
+            self.g.show_hint(L("開始！", "Go!") + msg, 5, level="info")
 
     # ---------- 座位 ----------
     # 使用者（12/16）：室友不能出生在同一個地方；樓層越高（離出口越遠）坐得離那層考古題越近，越低越遠
@@ -403,7 +405,7 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
                 return key in ("escape", "e")
         if self.ride is not None:
             if not self.in_car() and key in ("e", "w", "a", "s", "d", "escape"):   # 還在門口等：E 或移動就不搭了
-                self.cancel_ride("你不等電梯了。")
+                self.cancel_ride(L("你不等電梯了。", "You stop waiting for the lift."))
                 return key in ("e", "escape")
             return key in ("1", "2", "q", "e")
         if key in ("1", "2"):
@@ -415,9 +417,9 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
                 n = self.lift.get("n", 0) + (1 if key in ("w", "up arrow") else -1)
                 i = FLOORS.index(self.floor) + n
                 if abs(n) > LIFT_MAX:
-                    self.g.show_hint(f"運書電梯一次最多跑 {LIFT_MAX} 層。", 1.5, level="info")
+                    self.g.show_hint(L(f"運書電梯一次最多跑 {LIFT_MAX} 層。", f"The book lift goes at most {LIFT_MAX} floors."), 1.5, level="info")
                 elif not 0 <= i < len(FLOORS):
-                    self.g.show_hint(BLOCKED.get((FLOORS[0 if i < 0 else -1], "down" if i < 0 else "up"), "沒有那層。"),
+                    self.g.show_hint(BLOCKED.get((FLOORS[0 if i < 0 else -1], "down" if i < 0 else "up"), L("沒有那層。", "No such floor.")),
                                      2, level="info")
                 else:
                     lf = self.lift
@@ -432,7 +434,7 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
             if key in ("e", "q"):
                 self.lift = None
                 self.skill_cd = 10
-                self.g.show_hint("不搭了，從運書電梯爬出來。（10 秒後才能再用）", 2, level="info")
+                self.g.show_hint(L("不搭了，從運書電梯爬出來。（10 秒後才能再用）", "Never mind, you climb out of the book lift. (usable again in 10 s)"), 2, level="info")
                 return True
         if key == "q":
             before = self.skill_cd
@@ -460,7 +462,7 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
             worst = max(self.net.pings().values(), default=0)
             if worst >= LAG_WARN and _clock.monotonic() - getattr(self, "lag_told", -99) > 30:
                 self.lag_told = _clock.monotonic()      # 使用者 12/18：網路延遲監測 → 太慢時提醒（30 秒最多一次）
-                g.show_hint(f"網路延遲有點高（{worst} ms），畫面上的人可能慢半拍。按 ` 看連線狀態。", 3, level="info")
+                g.show_hint(L(f"網路延遲有點高（{worst} ms），畫面上的人可能慢半拍。按 ` 看連線狀態。", f"High network lag ({worst} ms); people on screen may lag behind. Press ` for connection info."), 3, level="info")
         for pr in self.peers.values():
             self.update_avatar(pr)
         self.hear()
@@ -508,15 +510,15 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
                                                                                   or self.ride is not None)
         if doing:
             self.task_bar.scale_x = 0.49 * min(1.0, self.do_t / self.task_need())
-            self.task_text.text = "翻書找考古題……（E 停下來）"
+            self.task_text.text = L("翻書找考古題……（E 停下來）", "Searching for the exam... (E to stop)")
         elif self.ride is not None:
             self.task_bar.scale_x = 0.49 * min(1.0, 1 - self.ride["t"] / self.ride["full"])
-            self.task_text.text = f"搭電梯去 {self.ride['to']}……"
+            self.task_text.text = L(f"搭電梯去 {self.ride['to']}……", f"Taking the lift to {self.ride['to']}...")
         elif self.lift is not None:
             self.task_bar.scale_x = 0.49 * min(1.0, 1 - self.lift["t"] / self.lift["full"])
             n = self.lift.get("n", 0)
-            pick = FLOORS[FLOORS.index(self.floor) + n] if n else "還沒選"
-            self.task_text.text = f"搭運書電梯……W 往上／S 往下，最多 {LIFT_MAX} 層（現在：{pick}）　E 取消"
+            pick = FLOORS[FLOORS.index(self.floor) + n] if n else L("還沒選", "none")
+            self.task_text.text = L(f"搭運書電梯……W 往上／S 往下，最多 {LIFT_MAX} 層（現在：{pick}）　E 取消", f"Book lift... W up / S down, max {LIFT_MAX} floors (now: {pick})   E cancel")
         self.cover.enabled = self.cover_text.enabled = covered
         self.cover_text.y = 0.33 if self.brief.enabled else 0       # 任務卡在下面，倒數字移上去
         if self.brief_t > 0:
@@ -528,12 +530,13 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
         self.keys_tip.enabled = (self.started and not self.over and not self.out and not self.brief.enabled
                                  and self.round - self.time_left < KEYS_TIP_TIME)
         if blind:
-            self.cover_text.text = f"閉上眼睛數到 10……　{int(self.time_left - (self.round - HEADSTART)) + 1}\n室友正在找地方躲"
+            self.cover_text.text = L(f"閉上眼睛數到 10……　{int(self.time_left - (self.round - HEADSTART)) + 1}\n室友正在找地方躲", f"Eyes closed, counting to 10...   {int(self.time_left - (self.round - HEADSTART)) + 1}\nThe roommate is hiding")
         elif self.changing > 0:
-            self.cover_text.text = f"在廁所換衣服……　{int(self.changing) + 1}"
+            self.cover_text.text = L(f"在廁所換衣服……　{int(self.changing) + 1}", f"Changing in the toilet...   {int(self.changing) + 1}")
         if self.cctv is not None:
-            self.cctv_text.text = (f"● REC　{self.cams[self.cctv][0]}　CAM {self.cctv + 1}/{len(self.cams)}"
-                                   "　（A／D 切換，E 離開）")
+            self.cctv_text.text = (L(f"● REC　{self.cams[self.cctv][0]}　CAM {self.cctv + 1}/{len(self.cams)}"
+                                   "　（A／D 切換，E 離開）", f"● REC   {self.cams[self.cctv][0]}   CAM {self.cctv + 1}/{len(self.cams)}"
+                                   "   (A/D switch, E leave)"))
         sitting = self.seat is not None
         if self.stun > 0:
             self.stun -= dt
@@ -547,7 +550,7 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
         g.running = g.moving and bool(held_keys["shift"]) and not g.sneaking
         if g.running and self.role == "roommate" and self.mode == "hide" and not self.run_tip and not self.out:
             self.run_tip = True        # 新手引導：第一次跑步提醒一次
-            g.show_hint("提示：跑步會有腳步聲，而且比路人快很多，鬼一看就知道是你！", 3, level="info")
+            g.show_hint(L("提示：跑步會有腳步聲，而且比路人快很多，鬼一看就知道是你！", "Tip: running makes footsteps and is much faster than NPCs. The catcher will spot you at once!"), 3, level="info")
         speed = 3.2 if g.running else 0.9 if g.sneaking else 1.25     # 走路速度跟路人差不多（1.0–1.45），Shift 是快走
         fast = max(1.7 if self.boost > 0 else 1.0, 1.6 if self.dash > 0 else 1.0,
                    ATHLETE_FAST if self.char == "athlete" else 1.0,
@@ -580,9 +583,9 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
         if self.host and self.time_left <= 0:
             if self.mode == "hide":
                 # 使用者（12/3）：撐到閉館算和局（不然室友整局坐著不動就贏，考古題變得可有可無）
-                self.finish("draw", f"（叮咚）22:00 閉館了。室友只拿到 {len(self.done)}/{self.need} 份，抓人的也沒抓到人——和局。")
+                self.finish("draw", L(f"（叮咚）22:00 閉館了。室友只拿到 {len(self.done)}/{self.need} 份，抓人的也沒抓到人——和局。", f"(Chime) 22:00, closing time. The roommate got only {len(self.done)}/{self.need} exams and the catcher caught no one: draw."))
             else:
-                self.finish("librarian", "（叮咚）22:00 閉館了，抓人的沒抓到室友，也被館員盯到最後。")
+                self.finish("librarian", L("（叮咚）22:00 閉館了，抓人的沒抓到室友，也被館員盯到最後。", "(Chime) 22:00, closing time. The catcher didn't catch the roommate, but the librarian watched them till the end."))
 
     SKILL_ICON = {"senior": "scan", "athlete": "dash", "guard": "lock", "stalker": "trap", "dresser": "dress",
                   "faker": "frame", "nerd": "elim", "shy": "cloak", "twin": "twin", "worker": "lift"}
@@ -633,8 +636,8 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
         if getattr(self, "demo_text", None) is None:
             self.demo_text = Text(parent=camera.ui, position=(0, 0.46), origin=(0, 0), scale=0.9, z=-0.9,
                                   color=color.rgb32(255, 220, 140), background=True)
-        self.demo_text.text = (f"Demo：{rest} 秒後回開房畫面" if left else
-                               f"Demo：{rest} 秒後自動回選角大廳（給下一組玩）")
+        self.demo_text.text = (L(f"Demo：{rest} 秒後回開房畫面", f"Demo: back to the host screen in {rest} s") if left else
+                               L(f"Demo：{rest} 秒後自動回選角大廳（給下一組玩）", f"Demo: back to the character lobby in {rest} s (next group's turn)"))
         if self.demo_t < wait:
             return
         self.demo_text.enabled = False

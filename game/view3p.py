@@ -5,6 +5,7 @@
 · 看得到自己的身體：雙人模式長得跟對方螢幕上的你一模一樣（同一個亂數種子）
 · 選擇存在設定檔，下一局也一樣
 """
+from lang import L
 import math
 import random
 
@@ -32,7 +33,7 @@ class ThirdPerson:
         """V／F5：第一人稱 ↔ 從前面看自己（不用轉頭就看得到後面）。"""
         self.mode = 0 if self.mode else 2
         self.dist = 0.4
-        self.g.show_hint("看後面：從前面看自己（V 切回）" if self.mode else "第一人稱（V 看後面）", 1.8)
+        self.g.show_hint(L("看後面：從前面看自己（V 切回）", "Looking behind: see yourself from the front (V to switch back)") if self.mode else L("第一人稱（V 看後面）", "First person (V to look behind)"), 1.8)
         return self.mode
 
     # ---------- 自己的身體 ----------

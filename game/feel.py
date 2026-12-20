@@ -6,6 +6,7 @@
 · PauseScreen：暫停選單（跟主選單同一個樣式，右邊看目前線索和下一步）
 介面都用 menu.Painter 畫成圖片貼上去。
 """
+from lang import L
 import json
 import math
 import random
@@ -536,7 +537,7 @@ class Results:
 
 
 # ---------------------------------------------------------------- 暫停選單
-PAUSE_ITEMS = ["繼續遊戲", "設定", "回主選單"]
+PAUSE_ITEMS = [L("繼續遊戲", "Resume"), L("設定", "Settings"), L("回主選單", "Main Menu")]
 
 
 class PauseScreen:
@@ -558,7 +559,7 @@ class PauseScreen:
         self.W = p.W
         p.img.paste((8, 8, 14, 205), (0, 0) + p.img.size)
         p.shade(left=600, dim=0, vignette=False)
-        p.text((70, 60), "暫停", 64, fill=(255, 236, 200), stroke=2, sc=(150, 30, 30))
+        p.text((70, 60), L("暫停", "Paused"), 64, fill=(255, 236, 200), stroke=2, sc=(150, 30, 30))
         sub = g.clock_text.text.replace("　", "·") if g.clock_text.text else ""
         p.text((76, 150), sub[:40], 20, fill=GRY)
         self.hits = []
@@ -571,28 +572,28 @@ class PauseScreen:
                 p.text((100, y + 2), name, 34, fill=(225, 225, 230))
             self.hits.append(((70, y - 6, 420, y + 52), i))
         if g.versus:
-            p.text((100, 470), "雙人模式不會真的暫停：對方還在動！", 20, fill=(255, 150, 120))
+            p.text((100, 470), L("雙人模式不會真的暫停：對方還在動！", "Multiplayer doesn't really pause: the other side keeps moving!"), 20, fill=(255, 150, 120))
         else:
             x0 = p.W - 500
             p.panel((x0, 150, p.W - 60, 590), a=200)
-            p.text((x0 + 26, 172), "目前線索", 26, fill=YEL)
+            p.text((x0 + 26, 172), L("目前線索", "Current Clues"), 26, fill=YEL)
             if "phase2" in g.items:
-                rows = [("考試用書", f"讀了 {len(g.studied)} / {len(g.required)} 本", True),
-                        ("被室友抓", f"{g.caught} / 3 次", True)]
+                rows = [(L("考試用書", "Exam books"), L(f"讀了 {len(g.studied)} / {len(g.required)} 本", f"Read {len(g.studied)} / {len(g.required)}"), True),
+                        (L("被室友抓", "Caught by roommate"), L(f"{g.caught} / 3 次", f"{g.caught} / 3 times"), True)]
             else:
                 jacket, hat, bag = g.outfit
                 rows = [(k, v if key in g.items else "？", key in g.items)
-                        for k, v, key in (("外套", jacket, "clue_jacket"), ("帽子", hat, "clue_hat"), ("書包", bag, "clue_bag"))]
+                        for k, v, key in ((L("外套", "Jacket"), jacket, "clue_jacket"), (L("帽子", "Hat"), hat, "clue_hat"), (L("書包", "Backpack"), bag, "clue_bag"))]
             for i, (a, b, ok) in enumerate(rows):
                 y = 225 + i * 50
                 p.text((x0 + 26, y), a, 22, fill=GRY)
                 p.text((x0 + 130, y), b, 24, fill=WHITE if ok else (120, 120, 130))
-            p.text((x0 + 26, 400), "下一步", 22, fill=YEL)
+            p.text((x0 + 26, 400), L("下一步", "Next step"), 22, fill=YEL)
             goal = g.goal_text.text.replace("目標：", "") if g.goal_text.text else ""
             for j, ln in enumerate(p.wrap(goal, 20, 410)[:4]):
                 p.text((x0 + 26, 435 + j * 30), ln, 20)
-            p.text((x0 + 26, 556), f"館員警告 {g.warnings} / 3", 20, fill=GRY)
-        p.text((100, 660), "↑↓ 選擇　Enter 確定　Esc 繼續", 18, fill=GRY)
+            p.text((x0 + 26, 556), L(f"館員警告 {g.warnings} / 3", f"Librarian warnings {g.warnings} / 3"), 20, fill=GRY)
+        p.text((100, 660), L("↑↓ 選擇　Enter 確定　Esc 繼續", "↑↓ Select　Enter Confirm　Esc Resume"), 18, fill=GRY)
         self.root.texture = tex(p.img)
         self.root.scale = (window.aspect_ratio, 1)
 
