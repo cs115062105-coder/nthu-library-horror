@@ -77,7 +77,10 @@ class HelpMixin:
         if not self.helping and (self.stage_time > self.cfg.get("help_after", 90) or self.mistakes >= 2):
             self.helping = True
             self.play("chime", volume=0.4)
-            self.show_hint("卡住了嗎？跟著黃色驚嘆號走（小地圖上也有）。", 4)
+            if stage == "trail2" and self.world.floor == "2F":   # 卡在電腦教室密碼：直接講索書號在哪查
+                self.show_hint("卡住了嗎？密碼是室友預約那本微積分「索書號」的最後四碼\n（取書櫃的書背、1F 櫃臺電腦都查得到）。", 6)
+            else:
+                self.show_hint("卡住了嗎？跟著黃色驚嘆號走（小地圖上也有）。", 4)
         target = self.help_target() if self.helping else None
         self.minimap.mark(target)
         self.goal_bang.enabled = self.helping

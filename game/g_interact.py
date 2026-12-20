@@ -5,11 +5,6 @@ from world import cell_pos
 from game_data import (CLUES, NOTES, READABLE, wrap)
 
 
-LAB_CODE = "2684"
-LAB_PUZZLE = ("螢幕旁貼著室友的便條：「密碼是四位數 ABCD」\n"
-              "A × B = 12　　C = A + B\n"
-              "D = C - 2 × A　　四個數字加起來 = 20")
-
 class InteractMixin:
     """Game 的一部分：互動：看得到哪些東西、按 E、密碼輸入、紙條。self 就是 Game。"""
 
@@ -173,7 +168,8 @@ class InteractMixin:
             else:
                 self.items.add("trail2")
                 self.play("page")
-                self.show_note("櫃子裡：《微積分 精選 500 題》《線性代數 一次搞懂》《期中考 必勝寶典》\n"
+                self.show_note(f"櫃子裡：《微積分 精選 500 題》《線性代數 一次搞懂》《期中考 必勝寶典》\n"
+                               f"微積分的書背貼著索書號：314.1 {self.call_no}\n"
                                "還夾著一張「2F 電腦教室」的座位預約單，時間就是今天。")
         elif kind == "lab_pc":
             if "trail3" in self.items:
@@ -182,7 +178,7 @@ class InteractMixin:
                 self.show_hint("一台上鎖的電腦。（先去 1F 查查室友今天預約了什麼）", 3)
                 self.mistake()
             else:
-                self.open_entry("電腦教室　登入", LAB_PUZZLE, 4, self.lab_login)
+                self.open_entry("電腦教室　登入", "密碼提示：我今天預約的那本微積分，索書號的最後四碼", 4, self.lab_login)
         elif kind == "tape":
             if "trail3" not in self.items:
                 self.show_hint("一台還在播的錄音機。這是誰的？", 2)
@@ -196,14 +192,16 @@ class InteractMixin:
                 self.open_entry("清華書房　展示櫃", f"三碼密碼鎖　你記得的：{self.code_hint()}", 3, self.case_open)
 
     def reservation(self):
-        return (f"預約取書紀錄\n讀者：陳○○（你的室友）\n書名：《微積分　精選 500 題》等 3 本\n"
+        return (f"預約取書紀錄\n讀者：陳○○（你的室友）\n書名：《微積分　精選 500 題》（索書號 314.1 {self.call_no}）等 3 本\n"
                 f"取書櫃：A0?　櫃號提示：{LOCKER_RIDDLES[self.locker_no]}\n……說好的擺爛呢？")
 
-    # 使用者 12/20：建校年 1956 大家可能不知道、24 小時 60 分又太簡單 → 不用課外知識的推理題（答案唯一：2684）
+    # 使用者 12/20：建校年 1956 大家可能不知道 → 改成 1F 預約紀錄上那本書的索書號（每局不同，Demo 時看過的人也不能直接報答案）
     def lab_login(self, code):
-        if code != LAB_CODE:
-            self.show_hint("密碼錯誤。", 2)
-            self.mistake()
+        if code != self.call_no:
+            self.lab_wrong += 1
+            self.mistake()          # 先算錯誤（可能跳出卡關提示），再顯示密碼錯誤，才不會被蓋掉
+            self.show_hint("密碼錯誤。" if self.lab_wrong < 2 else
+                           "密碼錯誤。\n（忘了索書號？取書櫃裡的書背有貼，1F 櫃臺電腦也能再查一次預約紀錄）", 4)
             return
         self.items.add("trail3")
         self.items.add("clue_hat")

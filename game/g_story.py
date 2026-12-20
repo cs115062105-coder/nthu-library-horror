@@ -60,8 +60,8 @@ class StoryMixin:
                                 ["同學，你也是來找報告文獻的？現在的學生，報告都拖到最後一天。",
                                  "考你一題清華的常識，答對我就告訴你一件事。"], "nthu",
                                 lambda: ["不錯！剛剛有個學生在電腦教室最裡面那台電腦，一直在輸入密碼。",
-                                         "他螢幕旁還貼了一張便條，寫滿 A、B、C、D……八成是把密碼寫成謎題了。"],
-                                "電腦教室最裡面那台，密碼謎題就貼在螢幕旁。快去吧。")))
+                                         "他一邊看著一本微積分的書背，一邊打密碼……現在的學生，密碼都設這種。"],
+                                "電腦教室最裡面那台，密碼跟他那本微積分有關。快去吧。")))
         elif floor == "3F" and not phase2:
             out.append(dict(who="市民", anchor=self.anchor("tape"), label="跟阿伯說話",
                             action=lambda n: quiz_talk(
@@ -394,7 +394,7 @@ class StoryMixin:
         if "trail3" in items:
             return "到 3F 視聽區最裡面那台（螢幕亮著）聽錄音帶" if floor == "3F" else "上 3F，找視聽區還在播的那台錄音機"
         if "trail2" in items:
-            return ("登入電腦教室最裡面那台電腦（解開螢幕旁的密碼謎題）" if floor == "2F"
+            return ("登入電腦教室最裡面那台電腦（密碼跟他預約的書有關）" if floor == "2F"
                     else "上 2F，去室友預約的電腦教室")
         if floor != "1F":
             return "線索在 1F：回去查室友今天預約了什麼"
