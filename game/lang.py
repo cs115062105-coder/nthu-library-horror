@@ -56,3 +56,11 @@ def tokens(s):
         out.append(s[i:j])
         i = j
     return out
+
+
+_DIFF = {"簡單": "Easy", "普通": "Normal", "困難": "Hard"}
+
+
+def diff_name(d):
+    """難度的中文 key（存檔、排行榜用）→ 顯示用的名字。"""
+    return _DIFF.get(d, d) if EN else d

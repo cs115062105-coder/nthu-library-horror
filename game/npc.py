@@ -5,6 +5,7 @@
 室友：坐在 4F 的桌子讀書，每隔幾秒抬頭張望。被他看到（或聽到你跑步），他就抱著書逃到別張桌子。
       趁他低頭讀書時躡手躡腳靠近按 E，或在他逃跑時追上去碰到他，就抓到了。
 """
+from lang import L
 import math
 import os
 import weakref
@@ -810,7 +811,7 @@ class Librarian(Person):
         self._part(self.torso, body.vest_shape((40, 110, 80)))          # 圖書館的綠色背心、名牌
         self.books = self._part(self.hands[0], body.book_stack(), position=(0.05, 0.03, 0.04), rotation=(80, 0, 90))
         self.shh = Entity(parent=self.root, model="quad", y=2.35, scale=(0.8, 0.4), billboard=True,
-                          texture=bubble("噓！", game.font_path, (30, 30, 30)), enabled=False)
+                          texture=bubble(L("噓！", "Shh!"), game.font_path, (30, 30, 30)), enabled=False)
         self.target = None
         self.lookout = None      # 聽到聲音要過去看的位置
         self.pause = 0.0
@@ -859,7 +860,7 @@ class Librarian(Person):
             speed = g.cfg["speed"] * (1.5 if self.lookout else 1.0)
             if nxt == self.root.position or (step_toward(self.root, nxt, speed) and to_cell(nxt) == to_cell(goal)):
                 if self.lookout:
-                    g.show_hint("館員：「嗯？剛剛是誰？」", 2)
+                    g.show_hint(L("館員：「嗯？剛剛是誰？」", "Librarian: \"Hm? Who was that?\""), 2)
                 self.target = self.lookout = None
                 self.pause = random.uniform(1.0, 2.5)
             self.walk_anim(7)
@@ -1068,7 +1069,7 @@ class Hunter(Person):
             speed = g.cfg["speed"] * (1.4 if self.lookout else 0.9)
             if nxt == self.root.position or (step_toward(self.root, nxt, speed) and to_cell(nxt) == to_cell(goal)):
                 if self.lookout:
-                    g.show_hint("室友：「……是我聽錯了嗎？」", 2)
+                    g.show_hint(L("室友：「……是我聽錯了嗎？」", "Roommate: \"...Did I hear something?\""), 2)
                 self.target = self.lookout = None
                 self.pause = random.uniform(1.5, 3.0)
             self.walk_anim(7)

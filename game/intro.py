@@ -6,6 +6,8 @@
 空白鍵／Enter／滑鼠左鍵：下一句（字還在跑的話先整句跑完）
 Esc：整段跳過
 """
+from lang import EN, L
+from dialog import speaker
 import math
 
 from PIL import Image, ImageDraw
@@ -20,19 +22,19 @@ NAMES = {   # 說話的人 → 名牌顏色
 
 # (說話的人, 台詞, 鏡頭, 動作)
 SCRIPT = [
-    ("", "期中考前一週，清大宿舍。", "dorm_wide", None),
-    ("你", "我宣布，擺爛聯盟正式成立！這次期中考，誰都不准讀書。", "dorm_you", "you_raise"),
-    ("室友", "沒問題！我明天要在宿舍睡一整天。讀書？那是什麼？", "dorm_mate", "mate_raise"),
-    ("你", "一言為定！", "dorm_wide", "high_five"),
-    ("", "隔天你睡到下午五點。室友早就出門了，你連他今天穿什麼都不知道。", "dorm_empty", "mate_gone"),
-    ("你", "糟了，教授的報告明天要交，還要去總圖還書、找文獻……咦，他發了 IG 限動？", "phone", "phone"),
-    ("你", "這背景……是總圖的落地窗！說好一起擺爛，結果你偷卷？", "phone", "phone_angry"),
-    ("", "你抱著逾期的書衝進清大總圖。可是館員正在巡館——", "lib_wide", "lib"),
-    ("館員", "同學，館內請勿奔跑、保持安靜。警告三次，就請你出去喔。", "lib_guard", "lib"),
-    ("", "【任務】先到櫃臺還書，再一層層往上找線索。路人頭上有「？」就去問，答對題目他們會告訴你室友今天的外套、帽子和書包。", "lib_wide", "lib"),
-    ("", "【操作】WASD 走路、滑鼠看、E 互動。Shift 跑步很吵；按住 Ctrl 躡手躡腳；C 躲到桌子底下。", "lib_wide", "lib"),
-    ("", "【抓人】4F 坐滿了讀書的學生。照線索認出室友，趁他低頭時靠近按 E！認錯人會被館員罵。", "lib_guard", "lib"),
-    ("", "卡住的時候，跟著黃色驚嘆號走。22:00 閉館前，一定要抓到他！", "lib_wide", "lib"),
+    ("", L("期中考前一週，清大宿舍。", "One week before midterms. An NTHU dorm."), "dorm_wide", None),
+    ("你", L("我宣布，擺爛聯盟正式成立！這次期中考，誰都不准讀書。", "I hereby declare the Slacker Alliance founded! Nobody studies for this midterm."), "dorm_you", "you_raise"),
+    ("室友", L("沒問題！我明天要在宿舍睡一整天。讀書？那是什麼？", "Deal! I'm sleeping in the dorm all day tomorrow. Study? What's that?"), "dorm_mate", "mate_raise"),
+    ("你", L("一言為定！", "It's a promise!"), "dorm_wide", "high_five"),
+    ("", L("隔天你睡到下午五點。室友早就出門了，你連他今天穿什麼都不知道。", "The next day you sleep until 5 p.m. Your roommate is long gone, and you don't even know what he's wearing today."), "dorm_empty", "mate_gone"),
+    ("你", L("糟了，教授的報告明天要交，還要去總圖還書、找文獻……咦，他發了 IG 限動？", "Oh no, the professor's report is due tomorrow, and I need to return books and find references at the library... huh, he posted an IG story?"), "phone", "phone"),
+    ("你", L("這背景……是總圖的落地窗！說好一起擺爛，結果你偷卷？", "That background... it's the library's big windows! We agreed to slack off together, and you're secretly cramming?"), "phone", "phone_angry"),
+    ("", L("你抱著逾期的書衝進清大總圖。可是館員正在巡館——", "You rush into the NTHU main library with your overdue books. But the librarian is on patrol..."), "lib_wide", "lib"),
+    ("館員", L("同學，館內請勿奔跑、保持安靜。警告三次，就請你出去喔。", "No running in the library, and please keep quiet. Three warnings and you'll be asked to leave."), "lib_guard", "lib"),
+    ("", L("【任務】先到櫃臺還書，再一層層往上找線索。路人頭上有「？」就去問，答對題目他們會告訴你室友今天的外套、帽子和書包。", "[Mission] Return your books at the counter first, then search each floor for clues. Ask anyone with a \"?\" over their head. Answer their question right and they'll tell you your roommate's jacket, hat and backpack."), "lib_wide", "lib"),
+    ("", L("【操作】WASD 走路、滑鼠看、E 互動。Shift 跑步很吵；按住 Ctrl 躡手躡腳；C 躲到桌子底下。", "[Controls] WASD to walk, mouse to look, E to interact. Running with Shift is loud; hold Ctrl to tiptoe; C to hide under a table."), "lib_wide", "lib"),
+    ("", L("【抓人】4F 坐滿了讀書的學生。照線索認出室友，趁他低頭時靠近按 E！認錯人會被館員罵。", "[Catch him] 4F is full of students studying. Use the clues to spot your roommate and press E while his head is down! Grab the wrong person and the librarian will scold you."), "lib_guard", "lib"),
+    ("", L("卡住的時候，跟著黃色驚嘆號走。22:00 閉館前，一定要抓到他！", "When you're stuck, follow the yellow exclamation mark. Catch him before the library closes at 22:00!"), "lib_wide", "lib"),
 ]
 
 
@@ -158,7 +160,7 @@ class Intro:
         self.text = Text(parent=self.ui, position=(-0.7, -0.285), scale=1.5, color=color.rgb32(240, 236, 226),
                          line_height=1.25, z=-0.02)
         self.tip = Text(parent=self.ui, position=(0.72, -0.455), origin=(0.5, 0), scale=0.75,
-                        color=color.rgb32(170, 170, 170), text="空白鍵／點一下：下一句　　Esc：跳過動畫", z=-0.02)
+                        color=color.rgb32(170, 170, 170), text=L("空白鍵／點一下：下一句　　Esc：跳過動畫", "Space / click: next　　Esc: skip"), z=-0.02)
         self.bars = [Entity(parent=self.ui, model="quad", color=color.black, position=(0, y), scale=(4, 0.08), z=0.1)
                      for y in (0.47, -0.47)]
         self.phone = Entity(parent=self.ui, model="quad", position=(0.0, 0.1), scale=(0.24, 0.43), z=-0.03,
@@ -413,9 +415,9 @@ class Intro:
             return
         who, words, shot, act = SCRIPT[self.i]
         self.shown, self.t = 0.0, 0.0
-        self.name.text = who or "旁白"
+        self.name.text = speaker(who or "旁白")
         self.name_bg.color = color.rgb32(*NAMES[who])
-        self.name_bg.scale_x = 0.05 + 0.045 * len(self.name.text)
+        self.name_bg.scale_x = 0.05 + sum(0.045 if ord(ch) > 0x2E80 else 0.024 for ch in self.name.text)
         self.shot, self.act = shot, act
         self.phone.enabled = shot == "phone"
         if act == "mate_gone":
@@ -441,6 +443,9 @@ class Intro:
 
     @staticmethod
     def wrap(s, width=30):
+        if EN:              # 英文：照單字換行（中文 1 字算 2 格）
+            from hud import wrap as word_wrap
+            return word_wrap(s, 2 * width)
         return "\n".join(s[i:i + width] for i in range(0, len(s), width))
 
     def animate(self, act):
