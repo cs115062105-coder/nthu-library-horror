@@ -5,6 +5,11 @@ from world import cell_pos
 from game_data import (CLUES, NOTES, READABLE, wrap)
 
 
+LAB_CODE = "2684"
+LAB_PUZZLE = ("螢幕旁貼著室友的便條：「密碼是四位數 ABCD」\n"
+              "A × B = 12　　C = A + B\n"
+              "D = C - 2 × A　　四個數字加起來 = 20")
+
 class InteractMixin:
     """Game 的一部分：互動：看得到哪些東西、按 E、密碼輸入、紙條。self 就是 Game。"""
 
@@ -177,7 +182,7 @@ class InteractMixin:
                 self.show_hint("一台上鎖的電腦。（先去 1F 查查室友今天預約了什麼）", 3)
                 self.mistake()
             else:
-                self.open_entry("電腦教室　登入", "密碼提示：一天幾小時，接著一小時幾分鐘", 4, self.lab_login)
+                self.open_entry("電腦教室　登入", LAB_PUZZLE, 4, self.lab_login)
         elif kind == "tape":
             if "trail3" not in self.items:
                 self.show_hint("一台還在播的錄音機。這是誰的？", 2)
@@ -194,8 +199,9 @@ class InteractMixin:
         return (f"預約取書紀錄\n讀者：陳○○（你的室友）\n書名：《微積分　精選 500 題》等 3 本\n"
                 f"取書櫃：A0?　櫃號提示：{LOCKER_RIDDLES[self.locker_no]}\n……說好的擺爛呢？")
 
+    # 使用者 12/20：建校年 1956 大家可能不知道、24 小時 60 分又太簡單 → 不用課外知識的推理題（答案唯一：2684）
     def lab_login(self, code):
-        if code != "2460":      # 使用者 12/20：建校年 1956 大家可能不知道 → 改成人人算得出的 24 小時 60 分
+        if code != LAB_CODE:
             self.show_hint("密碼錯誤。", 2)
             self.mistake()
             return
@@ -235,6 +241,10 @@ class InteractMixin:
         self.hide_note()
         self.entry_bg.enabled = True
         self.entry_title.text = f"{title}\n{hint}"
+        extra = hint.count("\n") * 0.035                      # 提示比較長（推理題）時框往上長
+        self.entry_bg.scale_y = 0.45 + extra
+        self.entry_bg.y = extra / 2
+        self.entry_title.y = 0.16 + extra / 2
         self.player.mouse_sensitivity = Vec2(0, 0)
         self.refresh_entry()
 
