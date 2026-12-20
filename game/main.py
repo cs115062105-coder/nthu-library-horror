@@ -77,6 +77,8 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.fight = None            # 痛扁小遊戲
         self.arrival = None
         self.code = "000"
+        self.call_no = "0000"        # 2F 電腦教室密碼：室友預約那本書索書號的後四碼
+        self.lab_wrong = 0
         self.day = 1
         self.cfg = DIFFICULTIES["普通"]
         self.difficulty = "普通"
@@ -321,6 +323,8 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.items.clear()
         self.code = "".join(random.choice("123456789") for _ in range(3))   # 每局密碼都不同
         self.locker_no = random.randint(1, 6)
+        self.call_no = str(random.randint(1000, 9999))   # 使用者 12/20：電腦教室密碼改成索書號，每局不同
+        self.lab_wrong = 0
         self.outfit = random_outfit(random)
         dress_outfit(self.roommate, self.outfit)
         specs = random.random() < 0.45          # 室友今天有沒有戴眼鏡也是隨機的（路人也有一半戴）

@@ -30,16 +30,17 @@ def save_vsync(value):
     except Exception:
         pass
 
+# 使用者 12/20：一天要做完 1F–4F 再加第二階段 5F/6F，原本的時間太短 → 全部 ×1.5
 DIFFICULTIES = {
-    "簡單": dict(help_after=60, speed=1.6, seconds=300, sight=9, flee=4.6, hits=18, fight_time=7.0,
-               desc="館員走得慢、看不遠，一天有 5 分鐘。\n室友逃得慢，一下就打趴。",
-               points=["館員走得慢、看不遠", "一天有 5 分鐘", "卡住 60 秒就給提示", "室友一下就打趴"]),
-    "普通": dict(help_after=90, speed=2.0, seconds=240, sight=12, flee=5.2, hits=25, fight_time=7.0,
-               desc="原本設計的體驗。\n一天 4 分鐘（18:00–22:00）。",
-               points=["推薦第一次玩", "一天 4 分鐘", "卡住 90 秒給提示", "館員正常巡邏"]),
-    "困難": dict(help_after=120, speed=2.6, seconds=180, sight=15, flee=5.8, hits=32, fight_time=6.5,
+    "簡單": dict(help_after=60, speed=1.6, seconds=480, sight=9, flee=4.6, hits=18, fight_time=7.0,
+               desc="館員走得慢、看不遠，一天有 8 分鐘。\n室友逃得慢，一下就打趴。",
+               points=["館員走得慢、看不遠", "一天有 8 分鐘", "卡住 60 秒就給提示", "室友一下就打趴"]),
+    "普通": dict(help_after=90, speed=2.0, seconds=360, sight=12, flee=5.2, hits=25, fight_time=7.0,
+               desc="原本設計的體驗。\n一天 6 分鐘（18:00–22:00）。",
+               points=["推薦第一次玩", "一天 6 分鐘", "卡住 90 秒給提示", "館員正常巡邏"]),
+    "困難": dict(help_after=120, speed=2.6, seconds=270, sight=15, flee=5.8, hits=32, fight_time=6.5,
                desc="館員眼睛很利，室友跑很快。\n手要按得夠快。",
-               points=["館員眼睛很利", "一天只有 3 分鐘", "卡住 120 秒才給提示", "室友跑很快"]),
+               points=["館員眼睛很利", "一天只有 4 分半", "卡住 120 秒才給提示", "室友跑很快"]),
 }
 
 STORY = """期中考週。你和室友立下「擺爛聯盟」：這次期中考，誰都不准讀書。
