@@ -37,7 +37,7 @@ if __name__ == "__main__":
     langpick.ask()
 
 from lang import EN, L
-from ursina import (Ursina, Entity, Text, Texture, Vec2, Vec3, application, camera, color, destroy,
+from ursina import (Ursina, Entity, Text, scene, Texture, Vec2, Vec3, application, camera, color, destroy,
                     held_keys, invoke, mouse, time, window)
 
 import sfx  # noqa: F401
@@ -93,6 +93,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.session = 0             # 每開一局加一，舊的延遲事件就不會跑到新的一局
         self.font_path = font_path
         self.world = None
+        self.vs_floors = None     # 現在蓋好的六層是躲貓貓用過的（值是當時的畫質）：下一局可以沿用
         self.floor_cache = {}      # 這一局蓋過的樓層（藏起來，不拆）
         self.prebuild, self.prebuild_wait = [], 0
         # 載入畫面（menu.loading_image 畫的整張圖）：遊戲截圖當背景＋樓層名稱＋小提示＋進度條
@@ -281,6 +282,10 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
 
     def refresh_paths(self):
         """館員只走得到跟他出發點連在一起的走道（知識集圓形展區裡面那幾格走不進去），也不巡夜讀區。"""
+        w = self.world
+        if getattr(w, "patrol_cells", None) is not None:      # 這層算過了：走道不會變，直接用（換樓層少停一下）
+            self.librarian_walkable = w.patrol_cells
+            return
         open_cells = self.world.walkable - self.world.spec["safe"]
         start = to_cell(self.world.monster_start)
         reach, todo = {start}, [start]
@@ -290,7 +295,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
                 if nxt in open_cells and nxt not in reach:
                     reach.add(nxt)
                     todo.append(nxt)
-        self.librarian_walkable = reach
+        self.librarian_walkable = w.patrol_cells = reach
         nav.register(reach, self.world.nav)     # 館員也用細格子導航繞開桌椅
         self.world.nav.mask(reach)
 
@@ -358,6 +363,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.best_combo = 0
         self.roommate.clear_bruises()
         self.tape_playing = False
+        self.vs_floors = None
         self.load_floor("1F", came="start", fresh=True)   # 重蓋一次，東西都回到原狀
         # 使用者：第一次上樓也不要等 → 開局先把 2F–6F 都蓋好藏起來，畫面上顯示進度
         self.prebuild = ["2F", "3F", "4F", "5F", "6F"]
@@ -379,8 +385,12 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.hunter.hide()
         self.crowd.clear()
         self.librarian.root.enabled = False
-        self.load_floor("1F", came="start", fresh=True)
-        self.prebuild = ["2F", "3F", "4F", "5F", "6F"]
+        # 上一局也是躲貓貓、畫質沒改：六層樓都還在（躲貓貓不會動到樓層本身，道具、路人每局另外放）→ 直接用，
+        # 再來一局不用再等整棟重蓋。單人會撿走東西，所以玩過單人就一定重蓋（start 會把 vs_floors 清掉）
+        keep = self.vs_floors == self.quality and len(self.floor_cache) == 6
+        self.load_floor("1F", came="start", fresh=not keep)
+        self.prebuild = [f for f in ("2F", "3F", "4F", "5F", "6F") if f not in self.floor_cache]
+        self.vs_floors = self.quality
         self.prebuild_wait = 1
         self.state = "loading"
         self.player.enabled = False
@@ -408,6 +418,15 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.player.mouse_sensitivity = Vec2(40, 40)
         self.versus.build()
 
+    def upload(self, w):
+        """趁載入畫面先把這層的模型、貼圖送進顯示卡；不然第一次走到那層的那一幀才送，會卡一下。"""
+        win = application.base.win
+        gsg = win.getGsg() if win else None
+        if gsg:
+            for e in w.owned:
+                if e and not e.isEmpty() and e.parent is scene:
+                    e.prepareScene(gsg)
+
     def step_prebuild(self):
         """每一幀蓋一層（中間空一幀讓進度字先畫出來），全部蓋完才開始這一局。"""
         if self.prebuild_wait > 0:
@@ -421,6 +440,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
                 if self.q["lit"]:
                     light_scene(w.owned)
                 fastops.unlist_static(w.owned)
+                self.upload(w)
                 w.hide()
                 self.floor_cache[name] = w
             done = 6 - len(self.prebuild)
@@ -547,8 +567,8 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.scares.reset()
         self.note_text.text = ""
         if first:
-            msg = (L("18:00。你抱著逾期的書走進總圖。先去左邊的櫃臺還書，\n"
-                   "順便查查室友在搞什麼。頭上有「？」的路人可以問線索。", "18:00. You walk into the main library carrying overdue books. Return them at the counter on the left first,\n" "and find out what your roommate is up to. People with a \"?\" over their heads have clues."))
+            msg = (L("18:00。你抱著逾期的書走進總圖。\n"
+                   "先去左邊的櫃臺還書，順便查查室友在搞什麼。\n頭上有「？」的路人可以問線索。", "18:00. You walk into the main library carrying overdue books. Return them at the counter on the left first,\n" "and find out what your roommate is up to. People with a \"?\" over their heads have clues."))
         else:
             msg = L(f"{why}\n第 {self.day} 天 18:00，你又來到總圖 {self.world.floor}。查到的線索都還記得。", f"{why}\nDay {self.day}, 18:00. You're back at the main library, {self.world.floor}. You still remember every clue.")
             title = L(f"第 {self.day} 天　18:00", f"Day {self.day}   18:00")
@@ -603,7 +623,9 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.hint.text = msg
         self.hint_bg.enabled = self.hint_bar.enabled = bool(msg)
         lines = msg.count("\n") + 1
-        w, h = min(1.35, text_w(msg, self.hint.scale_x) + 0.09), lines * 0.042 + 0.024
+        box = self.hint.getTightBounds(camera.ui) if msg else None      # 量真的字寬：每台電腦字型不一樣，用估的會超出框
+        w = box[1][0] - box[0][0] if box else text_w(msg, self.hint.scale_x)
+        w, h = min(1.5, w + 0.09), lines * 0.042 + 0.024
         self.hint_bg.scale = (w, h)
         self.hint.x = 0.012                      # 左邊留給黃色細條
         self.hint_bar.position, self.hint_bar.scale = (-w / 2 + 0.012, -0.293), (0.007, h - 0.01)
@@ -672,15 +694,15 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
                                 f"館員警告 {self.warnings}/3", f"{minutes // 60:02d}:{minutes % 60:02d}   Day {self.day}   {self.world.floor}   " f"Warnings {self.warnings}/3")
                                 + (L(f"　被室友抓 {self.caught}/{CAUGHT_LIMIT}", f"   Caught by roommate {self.caught}/{CAUGHT_LIMIT}") if "phase2" in self.items else ""))
         goal = L("目標：", "Goal: ") + self.goal()
-        if EN:          # 英文比較長：目標換行，左上的卡片跟著變高、線索往下挪
-            goal = hud_wrap(goal, 84)
-            n = goal.count("\n")
-            if getattr(self, "_goal_lines", 0) != n:
-                self._goal_lines = n
-                h = 0.14 + 0.029 * n
-                self.hud_bg.scale_y = h
-                self.hud_bg.texture = card_tex(0.82, round(h, 3))
-                self.look_text.y = 0.385 - 0.029 * n
+        # 目標太長就換行，左上的卡片跟著變高、線索往下挪（中文謎語、4F 的目標以前會超出黑框）
+        goal = hud_wrap(goal, L(56, 84))
+        n = goal.count("\n")
+        if getattr(self, "_goal_lines", 0) != n:
+            self._goal_lines = n
+            step = L(0.033, 0.029) * n
+            self.hud_bg.scale_y = 0.14 + step
+            self.hud_bg.texture = card_tex(0.82, round(0.14 + step, 3))
+            self.look_text.y = 0.385 - step
         self.goal_text.text = goal
         self.look_text.text = "" if "phase2" in self.items else self.clue_text()
         self.update_help()
@@ -799,6 +821,7 @@ if not VSYNC:
     from panda3d.core import ClockObject as _CO
     _CO.getGlobalClock().setMode(_CO.MLimited)
     _CO.getGlobalClock().setFrameRate(144)
+fastops.install_fast_mesh()          # 攤平模型的點不用迴圈（結果一樣，載入比較快）
 fastops.install_fast_update(app)     # 每幀只檢查真的有 update 的物件（效果一樣、比較快）
 fastops.install_text_skip()          # 文字內容沒變就不重排（效果一樣、比較快）
 fastops.install_fast_rotation()      # 轉關節直接呼叫 Panda3D（換算一樣、比較快）

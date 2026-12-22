@@ -1037,9 +1037,12 @@ class PickRoom:
 
     def clear(self):
         if self.root:
-            for s in self.stands:
-                destroy(s["person"].root)
-            destroy(self.root)
+            # 連同底下的東西一起拆：Ursina 的 destroy 只拆最上層，一百多個小物件會留在場景清單裡，
+            # 每進一次選角大廳就多一批、越玩越重
+            doomed = []
+            for e in [s["person"].root for s in self.stands] + [self.root]:
+                doomed += fastops._descendants(e) + [e]
+            fastops.bulk_destroy(doomed)
         self.root = None
         self.stands = []
         if getattr(self, "other", None):

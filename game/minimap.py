@@ -96,9 +96,7 @@ class Minimap:
                     continue
                 else:
                     col = (66, 66, 74, 240)
-                for y in range(k):
-                    for x in range(k):
-                        img.putpixel((c * k + x, r * k + y), col)
+                img.paste(col, (c * k, r * k, c * k + k, r * k + k))      # 以前一點一點畫，換一次樓層要多停幾十毫秒
         self.map.texture = Texture(img, filtering=None)
         w, h = self.cols / max(self.cols, self.rows) * SIZE, self.rows / max(self.cols, self.rows) * SIZE
         self.w, self.h = w, h

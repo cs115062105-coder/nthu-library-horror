@@ -262,6 +262,15 @@ def _skin_task(task):
     return task.cont
 
 
+def merge_heads_now():
+    """把所有還沒合併的頭一次合好（躲貓貓載入時呼叫）。不然每層的人都等到第一次被看到的那一幀才一起合，
+    第一次走到每一層都會頓一下。"""
+    for p in list(_LIVE):
+        if p._head_dirty and not p.skin_np.is_empty() and not p.root.is_empty():
+            p._head_dirty = False
+            p._merge_head()
+
+
 class Person:
     """小人：hip 底下掛身體、頭、手腳（模型在 body.py 捏），動作都是轉關節。
     top：上衣（"jacket" 敞開的外套、"hoodie" 帽T、"tee" T 恤、"shirt" 襯衫）；build："m"／"f" 體型；
@@ -939,6 +948,7 @@ class Roommate(Person):
         self.state = "study"
         self.timer = random.uniform(1.5, 3.0)   # 剛坐下會比較快抬頭
         self.alarm.enabled = False
+        self.book.enabled = True
         self.sit()
 
     def flee(self):
@@ -952,6 +962,21 @@ class Roommate(Person):
         self.state = "flee"
         self.alarm.enabled = True
         self.stand()
+
+    def cower(self):
+        """被痛扁完：蹲下來縮成一團、雙手抱頭求饒。"""
+        self._mode = "cower"
+        self.hip.position = (0, 0.3, 0)
+        self.hip.rotation = (0, 0, 0)
+        self.torso.rotation = (38, 0, 0)
+        self.head.rotation = (22, 0, 0)
+        for i, leg in enumerate(self.legs):
+            leg.rotation = (-118, 0, 8 if i == 0 else -8)
+            self.knees[i].rotation_x = 138
+            self.feet[i].rotation = (-20, 0, 0)
+        for i, arm in enumerate(self.arms):
+            arm.rotation = (-128, 0, 14 if i == 0 else -14)
+            self.elbows[i].rotation_x = -105
 
     def noticed(self):
         """被他看到或聽到了嗎？"""
