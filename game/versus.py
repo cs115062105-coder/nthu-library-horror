@@ -22,7 +22,6 @@
 vs_catch 抓人、vs_skills 技能、vs_items 道具、vs_sync 連線、vs_hud 畫面、duo_panel 連線大廳；這裡留開局、主迴圈和收尾。
 """
 from lang import L
-import time as _clock
 import fastops
 import math
 import random
@@ -30,7 +29,7 @@ from crowd import Crowd, NPC, dress_outfit, random_outfit
 from npc import merge_heads_now
 from ursina import Entity, Text, Vec3, camera, color, destroy, held_keys, time
 from world import cell_pos
-from vs_common import (ATHLETE_FAST, BLOCKED, CHARS, COVER_FAST, CROWD, DRESS_EXTRA, DRESS_FAST, FLOORS, HEADSTART, DEMO_AGAIN, DEMO_BACK, HIDE_WARN_LIMIT, KEYS_TIP, KEYS_TIP_TIME, LAG_WARN, LIFT_EXTRA, LIFT_MAX, LOCK_FAST, LOOK_PER_MATE, LOOK_READERS, LOOK_WALKERS, MAX_SPEEDUP, MODES, NEED, Peer, ROUND, TOILET_USES, TRAP_MAX_CHARGE, TRAP_SLOW, UNDERDOG_CD, UPPER, WARN_LIMIT, _Far, swap_roster)
+from vs_common import (ATHLETE_FAST, BLOCKED, CHARS, COVER_FAST, CROWD, DRESS_EXTRA, DRESS_FAST, FLOORS, HEADSTART, DEMO_AGAIN, DEMO_BACK, HIDE_WARN_LIMIT, KEYS_TIP, KEYS_TIP_TIME, LIFT_EXTRA, LIFT_MAX, LOCK_FAST, LOOK_PER_MATE, LOOK_READERS, LOOK_WALKERS, MAX_SPEEDUP, MODES, NEED, Peer, ROUND, TOILET_USES, TRAP_MAX_CHARGE, TRAP_SLOW, UNDERDOG_CD, UPPER, WARN_LIMIT, _Far, swap_roster)
 from vs_car import CarMixin
 from vs_tasks import TaskMixin
 from vs_npcs import NpcMixin
@@ -458,13 +457,6 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
                 return
         if not self.built:         # 還在蓋樓
             return
-        self.lag_check = getattr(self, "lag_check", 0.0) - time.dt
-        if self.lag_check <= 0 and self.started and not self.over:
-            self.lag_check = 2.0
-            worst = max(self.net.pings().values(), default=0)
-            if worst >= LAG_WARN and _clock.monotonic() - getattr(self, "lag_told", -99) > 30:
-                self.lag_told = _clock.monotonic()      # 使用者 12/18：網路延遲監測 → 太慢時提醒（30 秒最多一次）
-                g.show_hint(L(f"網路延遲有點高（{worst} ms），畫面上的人可能慢半拍。按 ` 看連線狀態。", f"High network lag ({worst} ms); people on screen may lag behind. Press ` for connection info."), 3, level="info")
         for pr in self.peers.values():
             self.update_avatar(pr)
         self.hear()

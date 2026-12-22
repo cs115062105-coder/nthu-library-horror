@@ -7,6 +7,11 @@ destroy() 每拆一個也要在場景清單裡從頭找一次。一層樓有幾�
 · bulk_destroy：先標記，最後整理場景清單一次
 結果和原本一模一樣，只是快。
 """
+from array import array
+from itertools import chain
+from numbers import Real
+
+import numpy as np
 from ursina import Mesh, Vec3, destroy, scene
 from ursina.mesh_importer import load_model
 
@@ -41,13 +46,21 @@ def combine(parent):
     return parent.model
 
 
-def combine_tiled(parent, tile=16.0):
+def _destroy_steps(entities):
+    for k in range(0, len(entities), 400):
+        bulk_destroy(entities[k:k + 400])
+        yield
+
+
+def combine_tiled_steps(parent, tile=16.0):
     """跟 combine 一樣，但按地面位置每 tile 公尺切成一塊一個 mesh（掛在 parent 底下）。
     整層樓合成一個 mesh 的話，鏡頭背後的東西也要整塊畫；切塊後看不到的塊會被自動跳過，
-    畫出來的東西完全一樣。"""
+    畫出來的東西完全一樣。每合一塊 yield 一次（可以分很多幀做）。"""
     from ursina import Entity
     buckets = {}
-    for e in _descendants(parent):
+    for k, e in enumerate(_descendants(parent)):
+        if k % 40 == 39:
+            yield
         if _mergeable(e):
             p = e.getPos(scene)
             buckets.setdefault((int(p[0] // tile), int(p[2] // tile)), []).append(e)
@@ -58,41 +71,75 @@ def combine_tiled(parent, tile=16.0):
         t.model = _merge(es, t)
         t.texture = tex
         done += es
-    bulk_destroy(done)
-    return parent
+        yield
+    yield from _destroy_steps(done)
+
+
+def _flat(data):
+    """[(x, y, z)…] → 一長串數字；已經是一長串的（合併過的）原樣回傳。"""
+    return data if isinstance(data[0], Real) else list(chain.from_iterable(data))
+
+
+def _triangles(m, n):
+    """模型的三角形（攤平的點編號）；沒寫的話就是照順序。四邊形拆成兩個三角形。"""
+    tri = m.triangles
+    if not tri:
+        return range(n)
+    if not isinstance(tri[0], int) and set(map(len, tri)) == {3}:
+        return list(chain.from_iterable(tri))
+    flat = []
+    for t in tri:
+        if isinstance(t, int):
+            flat.append(t)
+        elif len(t) == 3:
+            flat.extend(t)
+        elif len(t) == 4:
+            flat.extend((t[0], t[1], t[2], t[2], t[3], t[0]))
+    return flat
 
 
 def _merge(entities, target, tint=True, scales=None):
+    """很多小模型 → 一個大模型（點搬到 target 的座標、貼圖座標乘上重複次數、顏色乘上物件的顏色）。
+    一層樓有幾十萬個點，用 numpy 整批算；以前一個點一個點算，佔蓋樓時間的三分之一。"""
     verts, tris, uvs, cols = [], [], [], []
-    o = 0
+    counts, tcounts, mats, tex, tints = [], [], [], [], []
     for i, e in enumerate(entities):
-        m = e.model.getTransform(target).getMat()
-        verts += [Vec3(*m.xformPoint(Vec3(*v))) for v in e.model.vertices]
-        if not e.model.triangles:
-            flat = list(range(len(e.model.vertices)))
-        else:
-            flat = []
-            for t in e.model.triangles:
-                if isinstance(t, int):
-                    flat.append(t)
-                elif len(t) == 3:
-                    flat.extend(t)
-                elif len(t) == 4:
-                    flat.extend((t[0], t[1], t[2], t[2], t[3], t[0]))
-        flat = [t + o for t in flat]
-        tris += [(flat[i], flat[i + 1], flat[i + 2]) for i in range(0, len(flat) - 2, 3)]
-        o += len(e.model.vertices)
-        if e.model.uvs:
+        m = e.model
+        v = _flat(m.vertices)
+        n = len(v) // 3
+        verts.extend(v)
+        counts.append(n)
+        mat = m.getTransform(target).getMat()
+        mats.append([tuple(mat.getRow3(k)) for k in range(4)])
+        t = _triangles(m, n)
+        tris.extend(t)
+        tcounts.append(len(t))
+        if m.uvs:
             ts, to = scales[i] if scales else (e.texture_scale, e.texture_offset)
-            uvs += [(uv[0] * ts[0] + to[0], uv[1] * ts[1] + to[1]) for uv in e.model.uvs]
+            uvs.extend(_flat(m.uvs))
+            tex.append((ts[0], ts[1], to[0], to[1]))
         else:
-            uvs += [(0, 0)] * len(e.model.vertices)
-        tc = e.color if tint else (1, 1, 1, 1)
-        if e.model.colors:
-            cols += [tuple(c * k for c, k in zip(vc, tc)) for vc in e.model.colors]
-        else:
-            cols += [tuple(tc)] * len(e.model.vertices)
-    return Mesh(vertices=verts, triangles=tris, uvs=uvs, colors=cols, mode="triangle")
+            uvs.extend((0.0, 0.0) * n)
+            tex.append((1.0, 1.0, 0.0, 0.0))
+        cols.extend(_flat(m.colors) if m.colors else (1.0, 1.0, 1.0, 1.0) * n)
+        tints.append(tuple(e.color) if tint else (1.0, 1.0, 1.0, 1.0))
+    V = np.array(verts, np.float64).reshape(-1, 3)
+    M = np.repeat(np.array(mats, np.float64), counts, axis=0)
+    V = V[:, :1] * M[:, 0] + V[:, 1:2] * M[:, 1] + V[:, 2:3] * M[:, 2] + M[:, 3]
+    S = np.repeat(np.array(tex, np.float64), counts, axis=0)
+    UV = np.array(uvs, np.float64).reshape(-1, 2) * S[:, :2] + S[:, 2:]
+    C = np.array(cols, np.float64).reshape(-1, 4) * np.repeat(np.array(tints, np.float64), counts, axis=0)
+    first = np.cumsum([0] + counts[:-1])
+    T = np.array(tris, np.uint32) + np.repeat(first, tcounts).astype(np.uint32)
+    return Mesh(vertices=_arr("f", V), triangles=_arr("I", T[:len(T) // 3 * 3]), uvs=_arr("f", UV),
+                colors=_arr("f", C), mode="triangle")
+
+
+def _arr(kind, a):
+    """numpy → array.array：Ursina 的 Mesh 可以整塊搬進顯示資料，又跟一般清單一樣能用。"""
+    out = array(kind)
+    out.frombytes(np.ascontiguousarray(a, np.float32 if kind == "f" else np.uint32).tobytes())
+    return out
 
 
 def _special(e):
@@ -168,8 +215,6 @@ def unlist_static(entities):
 def install_fast_mesh():
     """Ursina 的 Mesh 把 [(x, y, z)…] 攤平成一長串數字時是用迴圈一點一點接；蓋一棟樓要攤平一千多萬個點。
     換成 itertools.chain（結果一樣，載入快一截）。"""
-    from itertools import chain
-    from numbers import Real
     from ursina.mesh import Mesh
     old = Mesh.indices.fget
 
@@ -269,14 +314,16 @@ def install_fast_update(app):
     app._update_task = app.taskMgr.add(types.MethodType(_update, app), "update")
 
 
-def merge_loose(entities, shader, keep_ids=(), tile=16.0):
+def merge_loose_steps(entities, shader, keep_ids=(), tile=16.0):
     """把直接放在場景上、不會動的零散物件（天花板燈條、地上光暈、螢幕…）按「畫法完全一樣」分組，
     每 tile 公尺合成一個 mesh。顏色、貼圖、shader、透明、雙面這些畫法設定原封不動搬到合併後的物件上，
     所以畫面一樣，只是顯示卡少畫幾百次。有碰撞、有 update、有子物件、被程式記住的都不動。"""
     from ursina import Entity, Vec2
     from panda3d.core import NodePath, TexMatrixAttrib
     buckets = {}
-    for e in entities:
+    for k, e in enumerate(entities):
+        if k % 100 == 99:
+            yield
         if (not e or id(e) in keep_ids or e.parent is not scene or e.children or e.collider
                 or not e.visible or callable(getattr(e, "update", None)) or e.shader is not shader
                 or not _mergeable(e)):
@@ -289,7 +336,7 @@ def merge_loose(entities, shader, keep_ids=(), tile=16.0):
         e._fo_ts = (ts, to)
         p = e.getPos(scene)
         buckets.setdefault((st, ms, int(p[0] // tile), int(p[2] // tile)), []).append(e)
-    done, made = [], []
+    done = []
     for (st, ms, _, _), es in buckets.items():
         if len(es) < 2:
             for e in es:
@@ -301,9 +348,8 @@ def merge_loose(entities, shader, keep_ids=(), tile=16.0):
         t.node().setState(st)
         t.model.node().setState(ms)
         done += es
-        made.append(t)
-    bulk_destroy(done)
-    return made
+        yield
+    yield from _destroy_steps(done)
 
 
 def install_text_skip():
