@@ -15,6 +15,7 @@ import random
 from pathlib import Path
 
 import sys
+import time as _time      # ursina 的 time 是另一個東西
 if sys.platform == "win32":      # Windows 螢幕縮放 125%/150%：不設的話視窗會比螢幕大、滑鼠位置對不準
     try:
         import ctypes
@@ -57,7 +58,7 @@ import fastops
 import nav
 from shading import light_scene, refresh_nodes as refresh_shader_nodes, set_fog, update_camera
 from ursina.shaders import unlit_shader
-from world import World, cell_pos
+from world import FloorBuilder, World, cell_pos
 from g_settings import SettingsMixin
 from g_menu_scene import MenuSceneMixin
 from g_help import HelpMixin
@@ -66,6 +67,11 @@ from g_interact import InteractMixin
 from game_data import *  # noqa: F401,F403  測試和其他檔案照舊 main.XXX
 from game_data import (CAUGHT_LIMIT, EXAM_BOOKS, FLOOR_LABEL, LOCKS, MENU_LIBRARIAN, MENU_SPOT, QUALITY,
                        RENDER_SCALES, SKY, find_font, load_setting, save_setting, setup_font, wrap)
+
+
+FLOOR_ORDER = ("1F", "2F", "3F", "4F", "5F", "6F")
+PREBUILD_MS = (20, 35)   # 選角大廳站著不動時，每幀花幾毫秒在背景蓋樓（剛停下來、停了 1.5 秒以上）
+PREBUILD_STILL = 0.3     # 停下來幾秒才開始蓋（走動、轉頭時完全不蓋，才不會頓）
 
 
 class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
@@ -93,6 +99,10 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.session = 0             # 每開一局加一，舊的延遲事件就不會跑到新的一局
         self.font_path = font_path
         self.world = None
+        self.ready_floors = {}    # 選角時在背景先蓋好、還沒用過的樓層（藏著）
+        self.still_view, self.still_t = None, 0.0
+        self.builder = None       # 正在背景蓋的那層：[樓層名稱, FloorBuilder, 收尾步驟]
+        self.ready_quality = None # 上面那些是用哪個畫質蓋的
         self.vs_floors = None     # 現在蓋好的六層是躲貓貓用過的（值是當時的畫質）：下一局可以沿用
         self.floor_cache = {}      # 這一局蓋過的樓層（藏起來，不拆）
         self.prebuild, self.prebuild_wait = [], 0
@@ -249,6 +259,9 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
             self.world = None
         if self.world:
             self.world.hide()
+        w = self.take_ready(name) if fresh else None
+        if w is not None:
+            cache[name] = w
         built = name not in cache
         if built:
             cache[name] = World(self.font_path, name)
@@ -427,6 +440,72 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
                 if e and not e.isEmpty() and e.parent is scene:
                     e.prepareScene(gsg)
 
+    def finish_floor(self, w):
+        """樓層蓋好之後：套光影、送進顯示卡、藏起來。每個 yield 都可以先停下來。"""
+        w.set_code(self.code)
+        if self.q["lit"]:
+            for k in range(0, len(w.owned), 100):
+                light_scene(w.owned[k:k + 100])
+                yield
+        fastops.unlist_static(w.owned)
+        yield
+        self.upload(w)
+        yield
+        w.hide()
+
+    def drop_ready(self):
+        """背景先蓋的樓層不要了（改了畫質）。"""
+        if self.builder:
+            self.builder[1].cancel()
+            self.builder = None
+        for w in self.ready_floors.values():
+            w.unload()
+        self.ready_floors = {}
+
+    def prebuild_idle(self):
+        """選角大廳裡站著不動時（看角色卡、等對方）先蓋樓，第一局就不用乾等那麼久。
+        上一局的樓還能沿用時不用蓋。"""
+        p = self.player
+        view = (p.x, p.z, p.rotation_y, p.camera_pivot.rotation_x)
+        if view != self.still_view:
+            self.still_view, self.still_t = view, 0.0
+        self.still_t += min(time.dt, 0.1)
+        if self.still_t < PREBUILD_STILL:
+            return
+        if self.vs_floors == self.quality and len(self.floor_cache) == 6:
+            return
+        if self.ready_quality != self.quality:
+            self.drop_ready()
+            self.ready_quality = self.quality
+        if not self.builder:
+            todo = [f for f in FLOOR_ORDER if f not in self.ready_floors]
+            if not todo:
+                return
+            self.builder = [todo[0], FloorBuilder(self.font_path, todo[0]), None]
+        self.run_builder(PREBUILD_MS[self.still_t > 1.5])
+
+    def run_builder(self, ms=None):
+        """繼續蓋目前這層；ms=None 就一次蓋完。"""
+        name, b, tail = self.builder
+        end = None if ms is None else _time.perf_counter() + ms / 1000
+        if not b.run(ms):
+            return
+        if tail is None:
+            tail = self.builder[2] = self.finish_floor(b.world)
+        while end is None or _time.perf_counter() < end:
+            if next(tail, "done") == "done":
+                self.ready_floors[name] = b.world
+                self.builder = None
+                return
+
+    def take_ready(self, name):
+        """拿背景先蓋好的那層（蓋到一半就把它蓋完）；沒有就回傳 None。"""
+        if self.ready_quality != self.quality:
+            self.drop_ready()
+        if self.builder and self.builder[0] == name:
+            self.run_builder()
+        return self.ready_floors.pop(name, None)
+
     def step_prebuild(self):
         """每一幀蓋一層（中間空一幀讓進度字先畫出來），全部蓋完才開始這一局。"""
         if self.prebuild_wait > 0:
@@ -435,13 +514,13 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         if self.prebuild:
             name = self.prebuild.pop(0)
             if name not in self.floor_cache:
-                w = World(self.font_path, name)
-                w.set_code(self.code)
-                if self.q["lit"]:
-                    light_scene(w.owned)
-                fastops.unlist_static(w.owned)
-                self.upload(w)
-                w.hide()
+                w = self.take_ready(name)
+                if w is None:
+                    w = World(self.font_path, name)
+                    for _ in self.finish_floor(w):
+                        pass
+                else:
+                    w.set_code(self.code)        # 單人每局的密碼不同
                 self.floor_cache[name] = w
             done = 6 - len(self.prebuild)
             nxt = self.prebuild[0] if self.prebuild else ""
@@ -480,6 +559,9 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         if self.cut.active:          # 動畫播到一半回大廳：直接收掉，不跑播完要做的事
             self.cut.on_done = None
             self.cut.finish()
+        if self.builder:             # 選角到一半離開：蓋到一半的那層拆掉（蓋好的留著，下次用）
+            self.builder[1].cancel()
+            self.builder = None
         self.session += 1
         self.state = "menu"
         self.prebuild = []
@@ -670,6 +752,8 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         if self.state == "loading":
             self.step_prebuild()
             return
+        if self.state == "pickroom":
+            self.prebuild_idle()
         if self.versus:
             if self.state in ("play", "loading_vs", "pause"):      # 雙人模式開選單時遊戲照跑（對方沒有停）
                 self.versus.update()

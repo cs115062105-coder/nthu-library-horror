@@ -9,6 +9,7 @@ import os
 import math
 from pathlib import Path
 import random
+import time as _time
 
 from PIL import Image
 from ursina import Entity, Mesh, Texture, Vec3, color, destroy, scene
@@ -575,11 +576,44 @@ def facing_y(d):
 
 BUMP = 1.2      # 電梯／樓梯間凹進牆裡的深度（公尺）
 
+class FloorBuilder:
+    """把一層樓分很多幀蓋完。run(毫秒) 蓋到時間用完就停，蓋完回傳 True。
+    停著的時候別人（選角大廳）也會往場景放東西，所以每次停下來都記住「到目前為止是我蓋的」。"""
+
+    def __init__(self, font_path, floor):
+        self.world = World(font_path, floor, lazy=True)
+        self.own = []
+        self.done = False
+
+    def run(self, ms=None):
+        if self.done:
+            return True
+        w = self.world
+        mine = set(map(id, self.own))
+        w._before = {id(e) for e in scene.entities if id(e) not in mine}
+        end = None if ms is None else _time.perf_counter() + ms / 1000
+        for _ in w.steps:
+            if end is not None and _time.perf_counter() >= end:
+                self.own = w._mine()
+                return False
+        self.done, self.own = True, []
+        return True
+
+    def cancel(self):
+        """不蓋了：已經放上去的拆掉。"""
+        if self.done:
+            self.world.unload()
+        else:
+            fastops.bulk_destroy(self.own)
+        self.own = []
+
+
 class World:
     _textures = None   # 材質只產生一次，換樓層時沿用
 
-    def __init__(self, font_path, floor="1F"):
-        before = set(map(id, scene.entities))
+    def __init__(self, font_path, floor="1F", lazy=False):
+        """lazy=True：只準備好，不馬上蓋；由 FloorBuilder 一小塊一小塊蓋（選角時在背景先蓋）。"""
+        self._before = set(map(id, scene.entities))
         self.font_path = font_path
         self.floor = floor
         self.spec = FLOORS[floor]
@@ -605,35 +639,58 @@ class World:
         self.hides = []         # 可以躲進去的桌子底下（位置）
         self.seats = []         # 真的椅子：(位置, 坐的人面向的角度)，路人和室友坐下就坐在這裡
         self.groups = {}        # 不會動的裝飾依材質分組，最後每組合併成一個 mesh，顯示卡才跑得動
+        self.steps = self._steps()
+        if not lazy:
+            for _ in self.steps:
+                pass
+
+    def _mine(self):
+        """場景清單裡這層樓蓋出來的東西（開始蓋之前就在的、中途別人放的都不算）。"""
+        return [e for e in scene.entities if id(e) not in self._before]
+
+    def _steps(self):
+        """蓋一層樓的全部步驟；每個 yield 都是可以先停下來、下一幀再繼續的地方。順序和以前一次蓋完一模一樣。"""
+        floor = self.floor
         self.load_textures()
-        self.build()
-        self.wall_details()
-        self.ceiling_details()
-        self.stack_ceiling()
-        self.table_clutter([e for e in scene.entities if id(e) not in before])
-        self.contact_shadows([e for e in scene.entities if id(e) not in before])
+        yield
+        yield from self.build()
+        yield from self.wall_details()
+        yield
+        yield from self.ceiling_details()
+        yield
+        yield from self.stack_ceiling()
+        yield
+        self.table_clutter(self._mine())
+        yield
+        self.contact_shadows(self._mine())
+        yield
         tile = float(os.environ.get("TJ_TILE", "16"))
         for tex, g in self.groups.values():
             if tile > 0:
                 g.texture = tex
-                fastops.combine_tiled(g, tile)      # 切塊合併：鏡頭看不到的塊自動不畫
+                yield from fastops.combine_tiled_steps(g, tile)      # 切塊合併：鏡頭看不到的塊自動不畫
             else:
                 fastops.combine(g)
             g.texture = tex
             g.color = color.rgb(SHADE, SHADE, SHADE)
+            yield
         if os.environ.get("TJ_LOOSE", "1") != "0":
-            fastops.merge_loose([e for e in scene.entities if id(e) not in before], Entity.default_shader,
-                                self._referenced(), tile if tile > 0 else 1e9)
+            yield from fastops.merge_loose_steps(self._mine(), Entity.default_shader,
+                                                 self._referenced(), tile if tile > 0 else 1e9)
         if floor == "4F":
             self.place_clues()
         self.build_banks()
-        self.owned = [e for e in scene.entities if id(e) not in before]   # 換樓層時要拆掉的東西
+        yield
+        self.owned = self._mine()   # 換樓層時要拆掉的東西
         # NPC 導航：把擋路的碰撞箱畫到 0.5 公尺小格子上（使用者：NPC 可以穿過任何東西）
         self.nav = nav.Nav([e for e in self.owned if getattr(e, "collider", None) is not None],
                            self.walkable, CELL, self.rows, self.cols, self.owned)
+        yield
         nav.register(self.walkable, self.nav)
         nav.register(self.reach(), self.nav)
+        yield
         self.nav.mask(self.reach())     # 先算好，不要第一次有人找路時才算（會頓一下）
+        yield
         self.nav.mask(self.walkable)
 
     @staticmethod
@@ -652,6 +709,7 @@ class World:
         alarm_left = 0
         gap = 1
         for r, row in enumerate(self.level):
+            yield
             for c, ch in enumerate(row):
                 if ch != "#" or (c, r) in recess:
                     continue
@@ -801,6 +859,7 @@ class World:
         y = WALL_H - 0.005
         white = color.rgb32(240, 240, 238)
         for c, r in self.walkable:
+            yield
             if self.char(c, r) != ".":
                 continue
             p = cell_pos(c, r)
@@ -1022,7 +1081,7 @@ class World:
 
     def _referenced(self):
         """程式之後還會用到的物件（互動點、書架、牆…）：合併時不能動它們。燈之後不會再開關，可以合。"""
-        ids, stack = set(), [v for k, v in self.__dict__.items() if k not in ("lights", "groups", "t")]
+        ids, stack = set(), [v for k, v in self.__dict__.items() if k not in ("lights", "groups", "t", "_before", "steps")]
         while stack:
             v = stack.pop()
             if isinstance(v, Entity):
@@ -1074,6 +1133,7 @@ class World:
         shelf_run = 0
         for r, row in enumerate(self.level):
             for c, ch in enumerate(row):
+                yield
                 p = cell_pos(c, r)
                 if ch not in BLOCKED:
                     self.walkable.add((c, r))
@@ -1165,35 +1225,51 @@ class World:
                     self.wall_bench(c, r, p)
                 elif ch == "x":
                     self.collider(p + Vec3(0, WALL_H / 2, 0), (CELL, WALL_H, CELL), occludes=False)
-        self.curves()
+        yield
+        yield from self.curves()
+        yield
         if "island" in self.spec:
             self.island_terminals(*self.spec["island"])
+        yield
         if "circle" in self.spec:
             self.circle(self.spec["circle"])
+        yield
         if "carpet" in self.spec:
-            self.carpet_floor(self.spec["carpet"])
+            yield from self.carpet_floor(self.spec["carpet"])
+        yield
         for name, *rect in self.spec.get("floor_regions", []):
             self.floor_region(name, *rect)
+        yield
         if "practice_room" in self.spec:
             self.practice_room(*self.spec["practice_room"])
+        yield
         for cell in self.spec.get("bell_lights", []):
             self.bell_light(cell_pos(*cell))
+        yield
         for (c, r), d, lines in self.spec.get("wall_texts", []):
             self.wall_text(cell_pos(c, r), Vec3(d[0], 0, -d[1]), lines)
+        yield
         if "nthu_wall" in self.spec:
             self.nthu_wall(*self.spec["nthu_wall"])
+        yield
         if "halo" in self.spec:
             self.halo(**self.spec["halo"])
+        yield
         if "elevator" in self.spec:
             self.elevator_lobby(**self.spec["elevator"])
+        yield
         if "art" in self.spec:
             self.art_wall(**self.spec["art"])
+        yield
         if "gallery" in self.spec:
             self.gallery_wall(**self.spec["gallery"])
+        yield
         if "spiral" in self.spec:
             self.spiral_stair(*self.spec["spiral"])
+        yield
         for cell in self.spec.get("slat_cells", []):
             self.slat_ceiling(*cell)
+        yield
         if "slat_band" in self.spec and "label_counter" in self.spec:    # 2F：只有長櫃上方那一帶是深色木條
             a, b = self.spec["label_counter"]["a"], self.spec["label_counter"]["b"]
             cm = self.spec.get("campus_model", (-9, -9))
@@ -1202,30 +1278,42 @@ class World:
                     if self.char(c, r) not in "#x" and self.seg_dist((c, r), a, b) <= self.spec["slat_band"] \
                             and math.hypot(c - cm[0], r - cm[1]) > 1.6:
                         self.slat_ceiling(c, r, dark=True)
+        yield
         for name, *rect in self.spec.get("ceiling_regions", []):
             self.ceiling_region(name, *rect)
+        yield
         for cell in self.spec.get("tri_lights", []):
             self.tri_light(cell_pos(*cell))
+        yield
         if "label_counter" in self.spec:
             self.label_counter(**self.spec["label_counter"])
+        yield
         self.exhibit_2f()
+        yield
         if "plank_ceiling" in self.spec:
             self.plank_ceiling(*self.spec["plank_ceiling"])
+        yield
         for rect in self.spec.get("grid_ceilings", []):
             self.grid_ceiling(*rect)
+        yield
         if "soffit" in self.spec:
             self.soffit(**self.spec["soffit"])
+        yield
         for g0, g1 in self.spec.get("pickup_gates", []):
             arc = pane_arc(9.6, 19.4, g0, g1)
             self.pickup_gate(*arc[0][-1])
             self.pickup_gate(*arc[1][0])
+        yield
         for pts in self.spec.get("ropes", []):
             self.rope(pts)
+        yield
         for c, r in self.spec.get("stands", []):
             self.stand(cell_pos(c, r))
             self.walkable.discard((c, r))
+        yield
         if self.spec.get("lift_doors"):
             self.lifts(self.spec["lift_doors"])
+        yield
         if self.spec.get("stools"):     # 書架走道上的白色圓形踏凳（踢凳）
             aisles = sorted(cell for cell in self.walkable
                             if self.char(cell[0], cell[1] - 1) == "B" or self.char(cell[0], cell[1] + 1) == "B")
@@ -1236,28 +1324,38 @@ class World:
                     self.kick_stool(q)
                 else:
                     self.book_cart(cell_pos(c, r) + Vec3(self.rng.uniform(-0.3, 0.3), 0, 0), self.rng.choice((0, 180)))
+        yield
         if "campus_model" in self.spec:
             c, r = self.spec["campus_model"]
             self.campus_model(Vec3(c * CELL, 0, -r * CELL))
+        yield
         for c, r, rot, word in self.spec.get("ink_panels", []):
             self.ink_panel(Vec3(c * CELL, 0, -r * CELL), rot, word)
+        yield
         for c, r, *rot in self.spec.get("wave_chairs", []):
             self.wave_chair(cell_pos(c, r), *rot)
             self.walkable.discard((round(c), round(r)))
+        yield
         if "lake_mural" in self.spec:
             self.lake_mural(*self.spec["lake_mural"])
+        yield
         if "mural" in self.spec:
             self.mural_wall(**self.spec["mural"])
+        yield
         if "olive_chairs" in self.spec:
             self.olive_chairs(self.spec["olive_chairs"])
+        yield
         if "lang_rooms" in self.spec:
             self.lang_rooms(**self.spec["lang_rooms"])
             self.walkable.discard((c, r))
+        yield
         for (c, r), kind in self.spec.get("draped", []):
             self.draped_table(cell_pos(c, r), kind)
             self.walkable.discard((c, r))
+        yield
         for c, r, rot in self.spec.get("banners", []):
             self.rollup_banner(Vec3(c * CELL, 0, -r * CELL), rot, ["WELCOME", "教師指定參考書", "Course Reserved Books"])
+        yield
         if "av_line" in self.spec:
             s = self.spec["av_line"]
             items = []                        # (沿線距離 m, 種類)
@@ -1292,48 +1390,67 @@ class World:
                 size = {"tv": (1.8, 1.2, 0.8), "glass": (1.6, 1.4, 0.5), "sofa+": (1.7, 0.9, 0.85), "sofa-": (1.7, 0.9, 0.85)}[kind]
                 Entity(model="cube", position=p + Vec3(0, size[1] / 2, 0), rotation_y=rot, scale=size, collider="box", visible=False)
                 self.walkable.discard((round(c), round(r)))
+        yield
         if "gate_bank" in self.spec:
             self.gate_bank(**self.spec["gate_bank"])
+        yield
         for (c, r), zh, en in self.spec.get("facade_doors", []):
             self.facade_door(Vec3(c * CELL, 0, -r * CELL), zh, en)
+        yield
         if "lounge6" in self.spec:
             self.lounge6(**self.spec["lounge6"])
+        yield
         for c, r, R, a0, a1 in self.spec.get("red_benches", []):
             self.red_bench(Vec3(c * CELL, 0, -r * CELL), R, a0, a1)
             self.walkable.discard((round(c), round(r)))
+        yield
         for (c, r), d in self.spec.get("blue_lockers", []):
             self.blue_lockers(cell_pos(c, r), Vec3(d[0], 0, -d[1]))
             self.walkable.discard((c, r))
+        yield
         for c, r, rot in self.spec.get("extra_carts", []):
             self.book_cart(Vec3(c * CELL, 0, -r * CELL), rot)
+        yield
         if "fire_walls" in self.spec:
             self.fire_walls(self.spec["fire_walls"])
+        yield
         for (c, r), d in self.spec.get("water", []):
             self.water_dispenser(cell_pos(c, r), Vec3(d[0], 0, -d[1]))
             self.walkable.discard((c, r))
+        yield
         if "hss" in self.spec:
             self.hss_exhibit(self.spec["hss"])
+        yield
         for c, r in self.spec.get("plinths", []):
             self.plinth(Vec3(c * CELL, 0, -r * CELL))
             self.walkable.discard((round(c), round(r)))
+        yield
         for c, r, rot, sx in self.spec.get("decals", []):
             Entity(model="quad", position=Vec3(c * CELL, 0.012, -r * CELL), rotation=(90, rot, 0), scale=(3.2 * sx, 1.6 * sx),
                    texture=self.t["leaf"])
+        yield
         for (c, r), d, ch in self.spec.get("frames", []):
             self.calligraphy(cell_pos(c, r), Vec3(d[0], 0, -d[1]), ch)
+        yield
         if "quiet_tables" in self.spec:
             self.quiet_tables(self.spec["quiet_tables"])
+        yield
         if "orange_desks" in self.spec:
             self.orange_desks(self.spec["orange_desks"])
+        yield
         for (c, r), rot in self.spec.get("racks", []):
             self.dvd_rack(cell_pos(c, r), rot)
             self.walkable.discard((c, r))
+        yield
         if "wood_wall" in self.spec:
             self.wood_wall(*self.spec["wood_wall"])
+        yield
         for (c, r), d in self.spec.get("tvs", []):
             self.tv(cell_pos(c, r), Vec3(d[0], 0, -d[1]))
+        yield
         for (c, r), lines in self.spec["hanging"].items():
             self.hanging_sign(cell_pos(c, r), lines)
+        yield
         for (c, r), (dc, dr), kind in self.spec["posters"]:
             dvec = Vec3(dc, 0, -dr)
             back = 0.0
@@ -1345,6 +1462,7 @@ class World:
                 back = BUMP - 0.11                         # 貼在樓梯門外面一點（門板前面 3 公分；原本剛好跟門面重疊會閃）
             self.quad(cell_pos(c, r) + dvec * (CELL / 2 + 0.025) - out * back + Vec3(self.rng.uniform(-0.4, 0.4), 1.55, 0),
                       (0.6, 0.85), self.t[kind], rot=(0, facing_y(out), self.rng.uniform(-4, 4)))
+        yield
         self.ceiling_lights()
 
     def curves(self):
@@ -1361,7 +1479,9 @@ class World:
                 hk = getattr(self, "hist_k", 0); self.hist_k = hk + 1
                 strip = tx.history_wall(hk, self.font_path, w=int(total * 256)).resize((int(total * 160), 384), Image.LANCZOS)
                 wall_tex, run_s = Texture(strip, filtering="mipmap"), 0.0
+            yield
             for a, b in zip(pts, pts[1:]):
+                yield
                 d = b - a
                 rot = math.degrees(math.atan2(d.x, d.z))
                 mid = (a + b) / 2
@@ -2159,6 +2279,7 @@ class World:
                 if (c + dc, r + dr) in self.walkable:
                     cells.add((c + dc, r + dr))
         for (c, r) in cells:
+            yield
             p = cell_pos(c, r)
             Entity(parent=g, model="quad", position=p + Vec3(0, WALL_H - 0.05, 0), scale=(CELL + 0.02, CELL + 0.02),
                    rotation_x=-90, color=dark)
@@ -3631,8 +3752,10 @@ class World:
                 for m in range(1, len(pts) - 1):
                     tris.extend((n, n + m, n + m + 1))
 
+            yield
             growing = {}         # 同一段 (i0, i1) 一列一列往下長，長不下去就收成一個長方形
             for j in range(H + 1):
+                yield
                 runs = set()
                 if j < H:
                     edge = np.diff(np.concatenate(([0], (Z[j] == t).astype(np.int8), [0])))
@@ -3644,6 +3767,7 @@ class World:
                     growing.setdefault(key, j)
             for q in smooth.get(t, []):
                 add(q, 0.004)
+            yield
             if verts:
                 Entity(model=Mesh(vertices=verts, triangles=tris, uvs=uvs), texture=self.carpet_tex(name),
                        double_sided=True, color=color.rgb(shade, shade, shade))
