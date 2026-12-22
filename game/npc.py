@@ -939,6 +939,7 @@ class Roommate(Person):
         self.state = "study"
         self.timer = random.uniform(1.5, 3.0)   # 剛坐下會比較快抬頭
         self.alarm.enabled = False
+        self.book.enabled = True
         self.sit()
 
     def flee(self):

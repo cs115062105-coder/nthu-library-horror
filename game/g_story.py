@@ -323,6 +323,7 @@ class StoryMixin:
         r = self.roommate
         r.state = "caught"
         r.alarm.enabled = False
+        r.book.enabled = False     # 手上的書放掉，不然痛扁時一塊藍板子卡在腰上、頭上
         r.stand()
         away = self.player.position - r.position
         away.y = 0
