@@ -240,11 +240,20 @@ class StoryMixin:
         self.later(go, 0.05)
 
     def start_phase2(self):
+        r = self.roommate
+        r.cower()                          # 旁白說他縮在地上求饒：真的蹲下來抱頭，鏡頭往下看著他
+        away = self.player.position - r.position
+        away.y = 0
+        if away.length() > 1.5:            # 從椅子前面挪出來一點，不要跟椅子疊在一起
+            r.root.position += away.normalized() * 0.45
+        self.player.camera_pivot.rotation_x = 36
+
         def go():
             self.items.add("phase2")
             self.roommate.hide()
             self.cleared = False
             self.player.mouse_sensitivity = Vec2(40, 40)
+            self.player.camera_pivot.rotation_x = 5
             self.spawn_roommate()
             self.show_hint(L("第二階段：上 5F、6F 找 3 本考試用書，坐下偷偷讀。小心頭包繃帶的室友！", "Phase 2: find 3 exam books on 5F and 6F, then sit down and read them in secret. Watch out for your bandaged roommate!"), 5)
         self.dialog.talk(TRANSCRIPT, on_done=go, lock=1.5)   # 剛痛扁完還在狂按 E，等一下才吃按鍵

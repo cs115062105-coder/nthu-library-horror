@@ -953,6 +953,21 @@ class Roommate(Person):
         self.alarm.enabled = True
         self.stand()
 
+    def cower(self):
+        """被痛扁完：蹲下來縮成一團、雙手抱頭求饒。"""
+        self._mode = "cower"
+        self.hip.position = (0, 0.3, 0)
+        self.hip.rotation = (0, 0, 0)
+        self.torso.rotation = (38, 0, 0)
+        self.head.rotation = (22, 0, 0)
+        for i, leg in enumerate(self.legs):
+            leg.rotation = (-118, 0, 8 if i == 0 else -8)
+            self.knees[i].rotation_x = 138
+            self.feet[i].rotation = (-20, 0, 0)
+        for i, arm in enumerate(self.arms):
+            arm.rotation = (-128, 0, 14 if i == 0 else -14)
+            self.elbows[i].rotation_x = -105
+
     def noticed(self):
         """被他看到或聽到了嗎？"""
         g = self.game

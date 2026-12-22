@@ -547,8 +547,8 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.scares.reset()
         self.note_text.text = ""
         if first:
-            msg = (L("18:00。你抱著逾期的書走進總圖。先去左邊的櫃臺還書，\n"
-                   "順便查查室友在搞什麼。頭上有「？」的路人可以問線索。", "18:00. You walk into the main library carrying overdue books. Return them at the counter on the left first,\n" "and find out what your roommate is up to. People with a \"?\" over their heads have clues."))
+            msg = (L("18:00。你抱著逾期的書走進總圖。\n"
+                   "先去左邊的櫃臺還書，順便查查室友在搞什麼。\n頭上有「？」的路人可以問線索。", "18:00. You walk into the main library carrying overdue books. Return them at the counter on the left first,\n" "and find out what your roommate is up to. People with a \"?\" over their heads have clues."))
         else:
             msg = L(f"{why}\n第 {self.day} 天 18:00，你又來到總圖 {self.world.floor}。查到的線索都還記得。", f"{why}\nDay {self.day}, 18:00. You're back at the main library, {self.world.floor}. You still remember every clue.")
             title = L(f"第 {self.day} 天　18:00", f"Day {self.day}   18:00")
@@ -603,7 +603,9 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.hint.text = msg
         self.hint_bg.enabled = self.hint_bar.enabled = bool(msg)
         lines = msg.count("\n") + 1
-        w, h = min(1.35, text_w(msg, self.hint.scale_x) + 0.09), lines * 0.042 + 0.024
+        box = self.hint.getTightBounds(camera.ui) if msg else None      # 量真的字寬：每台電腦字型不一樣，用估的會超出框
+        w = box[1][0] - box[0][0] if box else text_w(msg, self.hint.scale_x)
+        w, h = min(1.5, w + 0.09), lines * 0.042 + 0.024
         self.hint_bg.scale = (w, h)
         self.hint.x = 0.012                      # 左邊留給黃色細條
         self.hint_bar.position, self.hint_bar.scale = (-w / 2 + 0.012, -0.293), (0.007, h - 0.01)
@@ -672,15 +674,15 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
                                 f"館員警告 {self.warnings}/3", f"{minutes // 60:02d}:{minutes % 60:02d}   Day {self.day}   {self.world.floor}   " f"Warnings {self.warnings}/3")
                                 + (L(f"　被室友抓 {self.caught}/{CAUGHT_LIMIT}", f"   Caught by roommate {self.caught}/{CAUGHT_LIMIT}") if "phase2" in self.items else ""))
         goal = L("目標：", "Goal: ") + self.goal()
-        if EN:          # 英文比較長：目標換行，左上的卡片跟著變高、線索往下挪
-            goal = hud_wrap(goal, 84)
-            n = goal.count("\n")
-            if getattr(self, "_goal_lines", 0) != n:
-                self._goal_lines = n
-                h = 0.14 + 0.029 * n
-                self.hud_bg.scale_y = h
-                self.hud_bg.texture = card_tex(0.82, round(h, 3))
-                self.look_text.y = 0.385 - 0.029 * n
+        # 目標太長就換行，左上的卡片跟著變高、線索往下挪（中文謎語、4F 的目標以前會超出黑框）
+        goal = hud_wrap(goal, L(56, 84))
+        n = goal.count("\n")
+        if getattr(self, "_goal_lines", 0) != n:
+            self._goal_lines = n
+            step = L(0.033, 0.029) * n
+            self.hud_bg.scale_y = 0.14 + step
+            self.hud_bg.texture = card_tex(0.82, round(0.14 + step, 3))
+            self.look_text.y = 0.385 - step
         self.goal_text.text = goal
         self.look_text.text = "" if "phase2" in self.items else self.clue_text()
         self.update_help()
