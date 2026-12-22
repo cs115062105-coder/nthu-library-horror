@@ -165,6 +165,27 @@ def unlist_static(entities):
         scene.entities = [e for e in scene.entities if id(e) not in drop]
 
 
+def install_fast_mesh():
+    """Ursina 的 Mesh 把 [(x, y, z)…] 攤平成一長串數字時是用迴圈一點一點接；蓋一棟樓要攤平一千多萬個點。
+    換成 itertools.chain（結果一樣，載入快一截）。"""
+    from itertools import chain
+    from numbers import Real
+    from ursina.mesh import Mesh
+    old = Mesh.indices.fget
+
+    def _ravel(self, data):
+        return data if isinstance(data[0], Real) else list(chain.from_iterable(data))
+
+    def indices(self):
+        t = self.triangles
+        if t and not isinstance(t[0], Real) and set(map(len, t)) == {3}:      # 全部都是三角形（絕大多數）
+            return list(chain.from_iterable(t))
+        return old(self)
+
+    Mesh._ravel = _ravel
+    Mesh.indices = property(indices)
+
+
 def install_fast_update(app):
     """Ursina 每一幀會把場景裡每個物件都檢查一次「祖先有沒有被關掉」（一層樓好幾百個人物零件、文字），
     但真正有 update() 要跑的只有十幾個。這裡把順序換一下：先看它有沒有事要做，有才去檢查祖先。

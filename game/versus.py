@@ -27,6 +27,7 @@ import fastops
 import math
 import random
 from crowd import Crowd, NPC, dress_outfit, random_outfit
+from npc import merge_heads_now
 from ursina import Entity, Text, Vec3, camera, color, destroy, held_keys, time
 from world import cell_pos
 from vs_common import (ATHLETE_FAST, BLOCKED, CHARS, COVER_FAST, CROWD, DRESS_EXTRA, DRESS_FAST, FLOORS, HEADSTART, DEMO_AGAIN, DEMO_BACK, HIDE_WARN_LIMIT, KEYS_TIP, KEYS_TIP_TIME, LAG_WARN, LIFT_EXTRA, LIFT_MAX, LOCK_FAST, LOOK_PER_MATE, LOOK_READERS, LOOK_WALKERS, MAX_SPEEDUP, MODES, NEED, Peer, ROUND, TOILET_USES, TRAP_MAX_CHARGE, TRAP_SLOW, UNDERDOG_CD, UPPER, WARN_LIMIT, _Far, swap_roster)
@@ -291,6 +292,7 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
             self.inv[0] = "ask"
         elif self.mode == "hide" and self.role == "roommate":    # 使用者：室友沒有東西對標問館員 → 同學罩我
             self.inv[0] = "cover"
+        merge_heads_now()
         self.built = True
         self.ready_me = True
         self.net.send({"t": "ready"})
@@ -709,6 +711,7 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
             fastops.bulk_destroy([self.result])
             self.result = None
         for b in getattr(self, "btns", None) or []:
+            b.on_click = int         # 換成什麼都不做：按鈕記得「按了要叫這一局做什麼」，不清掉的話整局的資料都放不掉
             destroy(b)
         self.btns = None
         if self.cctv is not None:
@@ -731,11 +734,17 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
             fastops.bulk_destroy([self.beam])
             self.beam = None
         g.bang.enabled = False
-        for e in (self.cover, self.cover_text, self.brief, self.keys_tip, self.book_screen, self.cctv_tint, self.cctv_text,
-                  self.task_bg, self.task_bar, self.task_text, self.skill_text, self.skill_bg):
+        # 這局的介面拆掉（以前只是關掉，每打一局就多二十幾個留在記憶體裡）
+        ui = [self.cover, self.cover_text, self.brief, self.keys_tip, self.book_screen, self.cctv_tint, self.cctv_text,
+              self.task_bg, self.task_bar, self.task_text, self.skill_text, self.skill_bg]
+        for pair in self.slots:
+            ui += pair
+        doomed = []
+        for e in ui:
             e.enabled = False
-        for bg, t in self.slots:
-            bg.enabled = t.enabled = False
+            back = getattr(e, "background_entity", None)      # 字的底色是另一個 Entity
+            doomed += ([back] if back else []) + fastops._descendants(e) + [e]
+        fastops.bulk_destroy(doomed)
         self.hud.show(False)
         for e in (g.clock_text, g.goal_text, g.look_text):
             e.enabled = True

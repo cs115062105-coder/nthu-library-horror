@@ -52,7 +52,43 @@ class Ray:
         return None
 
 
+class RayFan:
+    """很多條射線一次打完。走路每一步要看幾十條線（前方 9 條＋身體四周 8 方向×2 高度），
+    以前一條一條打，每條都把整棟場景從頭走一遍，一幀 40 幾趟＝Python 時間的一半以上。
+    這裡把線段放在同一個節點裡，場景只走一趟；打到什麼、距離多少跟一條一條打完全一樣
+    （tools/test_walk.py 會比對）。"""
+
+    def __init__(self, count):
+        node = CollisionNode("player_fan")
+        node.set_into_collide_mask(0)
+        self.segments = [CollisionSegment() for _ in range(count)]
+        for seg in self.segments:
+            node.add_solid(seg)
+        self.index = {seg.this: k for k, seg in enumerate(self.segments)}
+        self.np = builtins.render.attach_new_node(node)
+        self.queue = CollisionHandlerQueue()
+        self.trav = CollisionTraverser()
+        self.trav.add_collider(self.np, self.queue)
+
+    def cast(self, lines, ignore=()):
+        """lines：[(起點, 終點)…]，數量要等於 count。回傳每條最近碰到的距離（沒碰到是 None）。"""
+        for seg, (a, b) in zip(self.segments, lines):
+            seg.set_point_a(a)
+            seg.set_point_b(b)
+        self.trav.traverse(scene)
+        best = [None] * len(self.segments)
+        for e in self.queue.get_entries():
+            if ignore and e.get_into_node_path().parent.getPythonTag("Entity") in ignore:
+                continue
+            k = self.index[e.get_from().this]
+            d = (Vec3(*e.get_surface_point(builtins.render)) - lines[k][0]).length()
+            if best[k] is None or d < best[k]:
+                best[k] = d
+        return best
+
+
 RADIAL = [Vec3(math.cos(k * math.pi / 4), 0, math.sin(k * math.pi / 4)) for k in range(8)]
+AROUND = [r * RADIUS for r in RADIAL]
 
 
 class Player(FirstPersonController):
@@ -65,6 +101,8 @@ class Player(FirstPersonController):
         self.look_locked = False  # 答題時 True：滑鼠是游標，不轉視角
         self.people = None       # 回傳附近的人（路人、館員……）位置的函式，撞到會停（由遊戲設定）
         self.ray = Ray()
+        self.fan = RayFan(9 + 16)      # 前方 9 條＋走過去之後四周 16 條
+        self.ring = RayFan(16)         # 某個位置四周 16 條
         super().__init__(**kwargs)
 
     # ---------- 滑鼠 ----------
@@ -151,23 +189,32 @@ class Player(FirstPersonController):
         1. 在腳、腰、頭三個高度，從身體中間和左右兩側往前打射線。
         2. 斜的牆（落地窗、玻璃房、弧形矮櫃）會從身體斜前方擠進來，前方的射線看不到，
            所以再看走過去之後身體四周八個方向有沒有東西貼得比現在更近；只准越走越鬆，不准越走越擠。"""
+        here = self.position
         side = Vec3(along.z, 0, -along.x) * (RADIUS * 0.8)
+        reach = along * (dist + RADIUS)
+        lines = []
         for h in (0.3, 1.0, 1.7):
             for off in (side, -side, Vec3(0, 0, 0)):
-                if self.ray.cast(self.position + Vec3(0, h, 0) + off, along, dist + RADIUS, self.ignore_list) is not None:
-                    return True
-        after = self.clearance(self.position + along * dist)
-        return after < RADIUS * 0.95 and after < self.clearance(self.position) - 1e-3
+                a = here + Vec3(0, h, 0) + off
+                lines.append((a, a + reach))
+        hits = self.fan.cast(lines + self.around(here + along * dist), self.ignore_list)
+        if any(d is not None for d in hits[:9]):
+            return True
+        after = min([RADIUS] + [d for d in hits[9:] if d is not None])
+        return after < RADIUS * 0.95 and after < self.clearance(here) - 1e-3
+
+    @staticmethod
+    def around(pos):
+        """pos 四周：膝蓋、腰兩個高度，各往八個方向伸 RADIUS 長的線段。"""
+        out = []
+        for h in (0.3, 1.0):
+            a = pos + Vec3(0, h, 0)
+            out += [(a, a + r) for r in AROUND]
+        return out
 
     def clearance(self, pos):
         """從 pos 往八個方向看，最近的東西有多遠（最多看到 RADIUS）。"""
-        best = RADIUS
-        for h in (0.3, 1.0):
-            for k in range(8):
-                hit = self.ray.cast(pos + Vec3(0, h, 0), RADIAL[k], RADIUS, self.ignore_list)
-                if hit is not None:
-                    best = min(best, hit)
-        return best
+        return min([RADIUS] + [d for d in self.ring.cast(self.around(pos), self.ignore_list) if d is not None])
 
     def slide(self, move):
         self._bumped = False

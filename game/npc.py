@@ -262,6 +262,15 @@ def _skin_task(task):
     return task.cont
 
 
+def merge_heads_now():
+    """把所有還沒合併的頭一次合好（躲貓貓載入時呼叫）。不然每層的人都等到第一次被看到的那一幀才一起合，
+    第一次走到每一層都會頓一下。"""
+    for p in list(_LIVE):
+        if p._head_dirty and not p.skin_np.is_empty() and not p.root.is_empty():
+            p._head_dirty = False
+            p._merge_head()
+
+
 class Person:
     """小人：hip 底下掛身體、頭、手腳（模型在 body.py 捏），動作都是轉關節。
     top：上衣（"jacket" 敞開的外套、"hoodie" 帽T、"tee" T 恤、"shirt" 襯衫）；build："m"／"f" 體型；

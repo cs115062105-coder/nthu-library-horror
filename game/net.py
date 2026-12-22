@@ -1,6 +1,6 @@
 """多人連線（2–4 人）：一台開房間（host），其他台加入（client），大家連同一個 Wi-Fi 或手機熱點就好。
 
-· 用 TCP 傳一行一行的 JSON，收資料放在背景執行緒，遊戲每一幀從 poll() 拿，不會因為網路慢而卡畫面。
+· 用 TCP 傳一行一行的 JSON，收和送都在背景執行緒，遊戲每一幀從 poll() 拿、send() 只是排進佇列，不會因為網路慢而卡畫面。
 · 開房間的那台每秒用 UDP 廣播一次「這裡有房間」，加入的那台按「自動找房間」就收得到，不用打 IP。
   （有些校園 Wi-Fi 會擋廣播，這時候改用 IP 加入。）
 """
@@ -11,6 +11,7 @@ import queue
 import socket
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 PORT = 50517          # 遊戲連線
@@ -49,28 +50,72 @@ class Conn:
 
     def __init__(self, sock, pid):
         self.sock, self.pid = sock, pid
-        self.lock = threading.Lock()
         self.alive = True
-        self.last_rx = time.time()
+        self.last_rx = time.monotonic()
         self.peer_hb = False          # 對方的版本有送心跳才開始算逾時（舊版不會送，免得誤判斷線）
         self.rtt = None               # 來回延遲（秒，平滑過），心跳順便量
+        self.out = deque()            # 等著送的 (key, 資料)
+        self.wake = threading.Condition()
+        self.closing = False          # True：把剩下的送完就關
 
-    def send_raw(self, data):
-        if not self.alive:
-            return False
-        try:
-            with self.lock:
+    def send_raw(self, data, key=None):
+        """排進佇列，馬上返回；真的送出去是 write_loop 的事。
+        以前直接在這裡 sendall：對方的 Wi-Fi 一斷，系統緩衝塞滿後整個遊戲畫面就卡死在這一行，
+        心跳也在等同一把鎖，連「斷線了」都判斷不出來。
+        key：位置這類「只有最新的有用」的訊息。前一則還沒送出去就直接換成新的，網路恢復後不會補播一長串舊位置。"""
+        with self.wake:
+            if not self.alive or self.closing:
+                return False
+            if key is not None:
+                for item in self.out:
+                    if item[0] == key:
+                        self.out.remove(item)
+                        break
+            self.out.append((key, data))
+            self.wake.notify()
+        return True
+
+    def write_loop(self, on_fail):
+        while True:
+            with self.wake:
+                while self.alive and not self.out and not self.closing:
+                    self.wake.wait()
+                if not self.alive:
+                    return
+                if not self.out:              # closing，而且都送完了
+                    break
+                data = self.out.popleft()[1]
+            try:
                 self.sock.sendall(data)
-            return True
-        except OSError:
-            return False
+            except OSError:
+                on_fail(self)
+                return
+        self.close()
+
+    def finish(self):
+        """送完佇列裡剩下的（例如「我離開了」）再關。"""
+        with self.wake:
+            self.closing = True
+            self.wake.notify_all()
 
     def close(self):
-        self.alive = False
+        with self.wake:
+            self.alive = False
+            self.wake.notify_all()
+        try:
+            self.sock.shutdown(socket.SHUT_RDWR)      # 叫醒還卡在收／送的背景執行緒
+        except OSError:
+            pass
         try:
             self.sock.close()
         except OSError:
             pass
+
+
+def state_key(m):
+    """只有最新一則有用的訊息（玩家位置、某層路人的位置、選角大廳的位置）→ 給一個 key；其他訊息一則都不能少。"""
+    t = m.get("t")
+    return (t, m.get("from"), m.get("f") if t == "n" else None) if t in ("s", "n", "lp") else None
 
 
 class Net:
@@ -91,11 +136,11 @@ class Net:
 
     @property
     def connected(self):
-        return any(c.alive for c in self.conns.values())
+        return any(c.alive for c in list(self.conns.values()))
 
     def peers(self):
         """房主這台：現在連著的加入者編號。"""
-        return sorted(k for k, c in self.conns.items() if c.alive)
+        return sorted(k for k, c in list(self.conns.items()) if c.alive)
 
     # ---------- 開房間 ----------
     def host(self, info=None, max_peers=1):
@@ -216,14 +261,16 @@ class Net:
         c = Conn(s, pid)
         self.conns[pid] = c
         threading.Thread(target=self._read, args=(c,), daemon=True).start()
+        threading.Thread(target=c.write_loop, args=(self._drop,), daemon=True).start()
         threading.Thread(target=self._heartbeat, args=(c,), daemon=True).start()
         return c
 
     def _drop(self, c):
         """一條連線斷了：房主這台告訴其他人「某某離開了」；加入的那台就是跟房主斷線。"""
-        if not c.alive:
-            return
-        c.close()
+        with self.lock:               # 收、送、心跳三個執行緒都可能發現斷線，只算一次
+            if not c.alive:
+                return
+            c.close()
         if self.closed:
             return
         if self.is_host:
@@ -234,9 +281,13 @@ class Net:
 
     def _heartbeat(self, c):
         while not self.closed and c.alive:
+            before = time.monotonic()
             time.sleep(HEARTBEAT)
-            c.send_raw(b'{"t":"hb","s":%.4f}\n' % time.time())
-            if c.peer_hb and time.time() - c.last_rx > TIMEOUT:
+            now = time.monotonic()
+            if now - before > HEARTBEAT + 2:      # 是這台自己停住了（睡著、整台卡住），收資料的執行緒也停了：
+                c.last_rx = max(c.last_rx, now - TIMEOUT + 3)      # 先給 3 秒收一下，不要一醒來就說對方斷線
+            c.send_raw(b'{"t":"hb","s":%.4f}\n' % now, key="hb")
+            if c.peer_hb and now - c.last_rx > TIMEOUT:
                 self._drop(c)
                 return
 
@@ -250,7 +301,7 @@ class Net:
             if not data:
                 self._drop(c)
                 return
-            c.last_rx = time.time()
+            c.last_rx = time.monotonic()
             buf += data
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
@@ -266,7 +317,7 @@ class Net:
                     continue
                 if t == "hbr":
                     try:
-                        r = max(0.0, time.time() - float(m["s"]))
+                        r = max(0.0, time.monotonic() - float(m["s"]))
                     except (KeyError, TypeError, ValueError):
                         continue
                     c.rtt = r if c.rtt is None else c.rtt * 0.7 + r * 0.3
@@ -299,15 +350,15 @@ class Net:
 
     def _fan(self, m, skip=None):
         data = (json.dumps(m, separators=(",", ":")) + "\n").encode()
+        key = state_key(m)
         for k, c in list(self.conns.items()):
-            if k != skip and c.alive and not c.send_raw(data):
-                self._drop(c)
+            if k != skip:
+                c.send_raw(data, key)
 
     def _send_to(self, pid, m):
         c = self.conns.get(pid)
-        if c and c.alive:
-            if not c.send_raw((json.dumps(m, separators=(",", ":")) + "\n").encode()):
-                self._drop(c)
+        if c:
+            c.send_raw((json.dumps(m, separators=(",", ":")) + "\n").encode(), state_key(m))
 
     def send(self, msg):
         """送給大家（房主：所有加入者；加入者：房主會再轉給其他人）。msg 有 "to" 就只給那個人。"""
@@ -322,19 +373,17 @@ class Net:
             else:
                 self._fan(msg)
         else:
-            c = self.conns.get(0)
-            if c and c.alive and not c.send_raw((json.dumps(msg, separators=(",", ":")) + "\n").encode()):
-                self._drop(c)
+            self._send_to(0, msg)
 
     def pings(self):
         """每條連線的延遲（毫秒）：房主這台是每個加入的人，加入的那台只有房主（編號 0）。"""
-        return {k: int(c.rtt * 1000) for k, c in self.conns.items() if c.alive and c.rtt is not None}
+        return {k: int(c.rtt * 1000) for k, c in list(self.conns.items()) if c.alive and c.rtt is not None}
 
     def kick(self, pid):
         c = self.conns.get(pid)
         if c:
             c.send_raw(b'{"t":"bye"}\n')
-            c.close()
+            c.finish()
 
     def poll(self):
         out = []
@@ -345,12 +394,10 @@ class Net:
                 return out
 
     def close(self):
-        if self.connected:
-            for c in self.conns.values():
-                c.send_raw(b'{"t":"bye","from":%d}\n' % self.pid)
         self.closed = True
-        for c in self.conns.values():
-            c.close()
+        for c in list(self.conns.values()):
+            c.send_raw(b'{"t":"bye","from":%d}\n' % self.pid)
+            c.finish()
         if self.server:
             try:
                 self.server.close()
