@@ -1,4 +1,5 @@
 """雙人模式：連線：送狀態、對方的身體、聽腳步、收訊息（從 versus.py 拆出來，行為不變）。"""
+from lang import L
 import fastops
 import math
 import random
@@ -156,16 +157,16 @@ class SyncMixin:
             if pr.warn >= cap and self.mode == "hide":
                 pr.out = True
             if mate:
-                g.show_hint(f"隊友在 {f} 抓錯人了（{pr.warn}/{cap}）" +
-                            ("，他出局了！" if pr.out else ""), 2.5, level="report")
+                g.show_hint(L(f"隊友在 {f} 抓錯人了（{pr.warn}/{cap}）", f"A teammate grabbed the wrong person on {f} ({pr.warn}/{cap})") +
+                            (L("，他出局了！", ", they're out!") if pr.out else ""), 2.5, level="report")
             elif self.role == "roommate":
-                g.show_hint(f"抓人的在 {f} 抓錯人了！（{pr.warn}/{cap}）" +
-                            ("他出局了！" if pr.out else ""), 2.5, level="report")
+                g.show_hint(L(f"抓人的在 {f} 抓錯人了！（{pr.warn}/{cap}）", f"The catcher grabbed the wrong person on {f}! ({pr.warn}/{cap})") +
+                            (L("他出局了！", " They're out!") if pr.out else ""), 2.5, level="report")
             elif self.role == "librarian":
-                g.show_hint(f"{f} 有同學被騷擾！（抓人的抓錯 {pr.warn}/{cap}）", 3, level="report")
+                g.show_hint(L(f"{f} 有同學被騷擾！（抓人的抓錯 {pr.warn}/{cap}）", f"Someone is harassing students on {f}! (catcher misses {pr.warn}/{cap})"), 3, level="report")
                 self.ping(f, Vec3(m.get("x", 0), 0, m.get("z", 0)))
             else:
-                g.show_hint(f"館員盤查錯人了。（{pr.warn}/{cap}）", 2.5, level="report")
+                g.show_hint(L(f"館員盤查錯人了。（{pr.warn}/{cap}）", f"The librarian questioned the wrong person. ({pr.warn}/{cap})"), 2.5, level="report")
             if pr.out:
                 self.after_out()
         elif t == "grab_try":        # 鬼說他抓到我了：用我自己真正的位置判定（使用者 12/18）
@@ -176,15 +177,16 @@ class SyncMixin:
             if ok:
                 self.net.send({"t": "caught", "who": self.me, "by": pid})
                 g.play("punch")
-                self.become_spectator("你被抓到了！改當觀戰：可以自由走動、走樓梯（別人看不到你）。"
-                                      "隊友任何一個溜出去，全隊就贏！")
+                self.become_spectator(L("你被抓到了！改當觀戰：可以自由走動、走樓梯（別人看不到你）。"
+                                      "隊友任何一個溜出去，全隊就贏！", "You got caught! Now spectating: walk freely and take the stairs (nobody can see you). "
+                                      "If any teammate escapes, the whole team wins!"))
                 self.after_out()
             else:
                 self.net.send({"t": "grab_miss", "to": pid, "who": self.me})
                 if not self.out and not self.over:
-                    g.show_hint("鬼撲了個空！好險，你剛好不在那裡。", 2.5, level="good")
+                    g.show_hint(L("鬼撲了個空！好險，你剛好不在那裡。", "The catcher grabbed thin air! Close call, you weren't there."), 2.5, level="good")
         elif t == "grab_miss":
-            g.show_hint("撲了個空！他剛剛已經不在那裡了（不算抓錯）。", 2.5, level="info")
+            g.show_hint(L("撲了個空！他剛剛已經不在那裡了（不算抓錯）。", "Missed! They had already moved (not a wrong grab)."), 2.5, level="info")
         elif t == "caught":          # 某個室友被抓了（多人：被抓的改當觀戰）
             who = m.get("who")
             if m.get("by") == self.me and who in self.peers:      # 我抓到的（對方確認過）
@@ -196,20 +198,21 @@ class SyncMixin:
                 self.after_out()
                 if not self.over:
                     g.play("caught")
-                    g.show_hint(f"抓到一個室友！他出局了，還剩 {self.standing('roommate')} 個。", 3, level="good")
+                    g.show_hint(L(f"抓到一個室友！他出局了，還剩 {self.standing('roommate')} 個。", f"Caught a roommate! They're out, {self.standing('roommate')} left."), 3, level="good")
                 return
             if who == self.me:
                 g.play("punch")
-                self.become_spectator("你被抓到了！改當觀戰：可以自由走動、走樓梯（別人看不到你）。"
-                                      "隊友任何一個溜出去，全隊就贏！")
+                self.become_spectator(L("你被抓到了！改當觀戰：可以自由走動、走樓梯（別人看不到你）。"
+                                      "隊友任何一個溜出去，全隊就贏！", "You got caught! Now spectating: walk freely and take the stairs (nobody can see you). "
+                                      "If any teammate escapes, the whole team wins!"))
             elif who in self.peers:
                 self.peers[who].out = True
                 if self.peers[who].avatar is not None:
                     self.peers[who].avatar.root.enabled = False
                 if self.role == "roommate":
-                    g.show_hint(f"隊友被抓到了！還剩 {self.standing('roommate')} 個室友在場上。", 3, level="danger")
+                    g.show_hint(L(f"隊友被抓到了！還剩 {self.standing('roommate')} 個室友在場上。", f"A teammate got caught! {self.standing('roommate')} roommates still free."), 3, level="danger")
                 else:
-                    g.show_hint(f"隊友抓到一個室友！還剩 {self.standing('roommate')} 個。", 3, level="good")
+                    g.show_hint(L(f"隊友抓到一個室友！還剩 {self.standing('roommate')} 個。", f"Your teammate caught a roommate! {self.standing('roommate')} left."), 3, level="good")
             self.after_out()
         elif t == "fx":
             if m["k"] == "puddle":       # 隊友倒的水自己人踩不會滑
@@ -220,15 +223,15 @@ class SyncMixin:
                 self.throw(m.get("f", "1F"), Vec3(m["x"], m["y"], m["z"]), Vec3(m["dx"], m["dy"], m["dz"]), mine=False)
         elif t == "lock" and mate:
             self.relock[m["f"]] = m["s"] + RELOCK
-            g.show_hint(f"隊友把 {m['f']} 的樓梯、電梯封鎖了 {m['s']} 秒。", 2.5, level="info")
+            g.show_hint(L(f"隊友把 {m['f']} 的樓梯、電梯封鎖了 {m['s']} 秒。", f"Your teammate locked the stairs and lift on {m['f']} for {m['s']} s."), 2.5, level="info")
         elif t == "lock":
             self.locks[m["f"]] = m["s"]
             here = m["f"] == self.floor and not self.in_car() and not self.out
             if here and self.ride is not None:      # 還在門口等電梯就被封鎖：電梯不來了
-                self.cancel_ride("電梯被糾察隊長封鎖了，不來了！")
+                self.cancel_ride(L("電梯被糾察隊長封鎖了，不來了！", "The Hall Monitor locked the lift. It's not coming!"))
             self.net.send({"t": "lock_ans", "f": m["f"], "here": here and not self.out, "to": pid})     # 關門警報：只回答在不在這層
             if here:
-                g.show_hint(f"喀嚓——{m['f']} 的樓梯、電梯被鎖住了（{m['s']} 秒）！糾察隊長知道你在這層，{LOCK_NOTASK} 秒內也不能翻考古題。", 4, level="danger")
+                g.show_hint(L(f"喀嚓——{m['f']} 的樓梯、電梯被鎖住了（{m['s']} 秒）！糾察隊長知道你在這層，{LOCK_NOTASK} 秒內也不能翻考古題。", f"Click! The stairs and lift on {m['f']} are locked ({m['s']} s)! The Hall Monitor knows you're here, and you can't search for {LOCK_NOTASK} s."), 4, level="danger")
         elif t == "lock_ans":
             la = self.lock_answers
             if la is None or la[0] != m["f"] or la[2]:
@@ -237,25 +240,25 @@ class SyncMixin:
             if m.get("here"):
                 la[2] = True
                 g.play("sting", volume=0.4)
-                g.show_hint(f"！{m['f']} 有人！室友就在這層，{LOCK_TIME} 秒內他跑不掉，前 {LOCK_NOTASK} 秒也不能翻考古題。", 4, level="report")
+                g.show_hint(L(f"！{m['f']} 有人！室友就在這層，{LOCK_TIME} 秒內他跑不掉，前 {LOCK_NOTASK} 秒也不能翻考古題。", f"! Someone's on {m['f']}! The roommate is here and can't leave for {LOCK_TIME} s, or search for the first {LOCK_NOTASK} s."), 4, level="report")
             elif la[1] < len(self.foes()):      # 多人：等每個室友都回答了才知道是不是空樓層
                 return
             else:
                 full = CHARS["catcher"]["guard"][3] * self.cd_mult()
                 self.skill_cd = min(self.skill_cd, full / 2)     # 使用者 12/17：冷卻 65 秒、空鎖退一半
-                g.show_hint(f"{m['f']} 沒人。封鎖空樓層，冷卻退一半。", 3, level="info")
+                g.show_hint(L(f"{m['f']} 沒人。封鎖空樓層，冷卻退一半。", f"Nobody on {m['f']}. Locked an empty floor, half the cooldown refunded."), 3, level="info")
         elif t == "unping" and not mate:      # 變裝達人換裝：之前標的位置作廢
             if self.pings and self.role == "catcher":
                 self.pings = []
                 g.minimap.mark(None)
                 g.minimap.mark_more([])
-                g.show_hint("小地圖上的驚嘆號突然不見了……有人換了衣服？", 2.5, level="info")
+                g.show_hint(L("小地圖上的驚嘆號突然不見了……有人換了衣服？", "The ! on the map suddenly vanished... did someone change clothes?"), 2.5, level="info")
         elif t == "misread" and not mate:
             g.play("sting", volume=0.35)
-            g.show_hint(f"！{m['f']} 有人把書櫃翻得亂七八糟（答錯了），偷卷的就在那層！", 4, level="report")
+            g.show_hint(L(f"！{m['f']} 有人把書櫃翻得亂七八糟（答錯了），偷卷的就在那層！", f"! Someone messed up a shelf on {m['f']} (wrong answer). The roommate is on that floor!"), 4, level="report")
         elif t == "lock_alarm" and not mate:
             g.play("sting", volume=0.5)
-            g.show_hint(f"警鈴！有人想從 {m['f']} 的樓梯或電梯溜走！", 4, level="report")
+            g.show_hint(L(f"警鈴！有人想從 {m['f']} 的樓梯或電梯溜走！", f"Alarm! Someone tried to slip away by the stairs or lift on {m['f']}!"), 4, level="report")
         elif t == "trap":
             self.add_trap(m.get("id", 0), m["f"], m["x"], m["z"])
         elif t == "tripped":
@@ -265,28 +268,28 @@ class SyncMixin:
             g.play("sting", volume=0.5)
             if m.get("full"):
                 pr.outline = TRAP_OUTLINE
-                g.show_hint(f"感應器響了！室友在 {m['f']} 的埋伏點，輪廓亮 {int(TRAP_OUTLINE)} 秒，他也變慢了！", 4, level="report")
+                g.show_hint(L(f"感應器響了！室友在 {m['f']} 的埋伏點，輪廓亮 {int(TRAP_OUTLINE)} 秒，他也變慢了！", f"Sensor triggered! The roommate is at your trap on {m['f']}: outline shown for {int(TRAP_OUTLINE)} s, and they're slowed!"), 4, level="report")
             else:
-                g.show_hint(f"感應器響了！有人經過 {m['f']} 的埋伏點……", 4, level="report")
+                g.show_hint(L(f"感應器響了！有人經過 {m['f']} 的埋伏點……", f"Sensor triggered! Someone passed your trap on {m['f']}..."), 4, level="report")
             self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 6)
         elif t == "probe":           # 抓人的（學長）探查：回傳自己在哪層、大概哪裡
             if mate or self.out:
                 return
             f, p, lied = self.report_spot(PROBE_FUZZ)
             self.net.send({"t": "probed", "f": f, "to": pid, "x": round(p.x, 1), "z": round(p.z, 1), "fake": lied})
-            g.show_hint(f"學長在探查你……你扯了個謊，他以為你在 {f}。" if lied else
-                        "你覺得背後有人在打量你……（剛騙過人，這次沒騙成）" if self.char == "faker" else "你覺得背後有人在打量你……",
+            g.show_hint(L(f"學長在探查你……你扯了個謊，他以為你在 {f}。", f"The Senior scanned you... you lied, and they think you're on {f}.") if lied else
+                        L("你覺得背後有人在打量你……（剛騙過人，這次沒騙成）", "You feel someone sizing you up... (you just lied, so it didn't work this time)") if self.char == "faker" else L("你覺得背後有人在打量你……", "You feel someone sizing you up..."),
                         2.5, level="good" if lied else "danger")
         elif t == "probed":
             if len(self.foes()) > 1:     # 多人：每個室友各回一次，提示列出全部（之前後到的會蓋掉先到的）
                 self.probe_hits.append(m["f"])
-                g.show_hint(f"探查：室友在 {'、'.join(self.probe_hits)}！（到那層看小地圖的驚嘆號）", 3, level="report")
+                g.show_hint(L(f"探查：室友在 {'、'.join(self.probe_hits)}！（到那層看小地圖的驚嘆號）", f"Scan: roommates on {', '.join(self.probe_hits)}! (go there and check the ! on the map)"), 3, level="report")
             else:
-                g.show_hint(f"探查：室友現在在 {m['f']}！（到那層看小地圖的驚嘆號）", 3, level="report")
+                g.show_hint(L(f"探查：室友現在在 {m['f']}！（到那層看小地圖的驚嘆號）", f"Scan: the roommate is on {m['f']} now! (go there and check the ! on the map)"), 3, level="report")
             self.ping(m["f"], Vec3(m["x"], 0, m["z"]), 3)
             if m.get("fake"):          # 使用者 12/16：被騙子學弟騙到時學長知道這次可能是假的（但不知道真的在哪）
                 g.play("beep", volume=0.4)
-                g.show_hint(f"探查：{m['f']}……訊號異常！這次的位置可能是假的。", 3.5, level="danger")
+                g.show_hint(L(f"探查：{m['f']}……訊號異常！這次的位置可能是假的。", f"Scan: {m['f']}... signal glitch! This location may be fake."), 3.5, level="danger")
         elif t == "task":
             k = m["i"]
             if not m.get("fake"):
@@ -294,29 +297,29 @@ class SyncMixin:
             if mate and 0 <= k < len(self.tasks):       # 隊友拿到了：全隊共用進度
                 n = len(self.done)
                 if n >= self.need:
-                    g.show_hint(f"隊友拿到最後一份考古題！大家快去 {self.exit_floor()} 的出口，任何一個人溜出去就贏。", 5, level="good")
+                    g.show_hint(L(f"隊友拿到最後一份考古題！大家快去 {self.exit_floor()} 的出口，任何一個人溜出去就贏。", f"Your teammate got the last exam! Everyone to the exit on {self.exit_floor()}; anyone who escapes wins."), 5, level="good")
                 else:
-                    g.show_hint(f"隊友在 {self.tasks[k]['floor']} 拿到{self.tasks[k]['label']}！（{n}/{self.need}）", 3, level="good")
+                    g.show_hint(L(f"隊友在 {self.tasks[k]['floor']} 拿到{self.tasks[k]['label']}！（{n}/{self.need}）", f"Your teammate got the {self.tasks[k]['label']} on {self.tasks[k]['floor']}! ({n}/{self.need})"), 3, level="good")
                 if self.doing is not None and self.doing[0] == k:
                     self.doing = None
             elif 0 <= k < len(self.tasks):
                 tk = self.tasks[m.get("as", k)]          # 栽贓：通報報成別層
                 if m.get("n", 0) >= self.need:
                     # 使用者（12/12）：抓人的知道出口確切位置就直接去堵門 → 只說在幾樓，不標位置
-                    g.show_hint(f"室友的偷卷任務全做完了！出口在 {self.exit_floor()}，但不知道在那層哪裡，快去把他找出來！", 5,
+                    g.show_hint(L(f"室友的偷卷任務全做完了！出口在 {self.exit_floor()}，但不知道在那層哪裡，快去把他找出來！", f"The roommate finished every task! The exit is on {self.exit_floor()}, exact spot unknown. Go find them!"), 5,
                                 level="danger")
                 elif "as" in m:      # 栽贓（使用者 12/10）：一真一假兩個樓層一起報，順序隨機，讓抓人的自己猜
                     pair = [self.tasks[k]["floor"], tk["floor"]]
                     random.shuffle(pair)
                     self.alerts.append([m.get("d", ALERT_DELAY),
-                                        f"有人翻到了考古題！通報亂掉了：在 {pair[0]} 或 {pair[1]}，其中一個是假的"])
+                                        L(f"有人翻到了考古題！通報亂掉了：在 {pair[0]} 或 {pair[1]}，其中一個是假的", f"Someone found an exam! The alert is scrambled: {pair[0]} or {pair[1]}, one of them is fake")])
                 else:     # 不說進度：栽贓才騙得到人；晚幾秒、只說哪一層，不在小地圖標位置
-                    self.alerts.append([m.get("d", ALERT_DELAY), f"有人在 {tk['floor']} 翻到了{tk['label']}！"])
+                    self.alerts.append([m.get("d", ALERT_DELAY), L(f"有人在 {tk['floor']} 翻到了{tk['label']}！", f"Someone found the {tk['label']} on {tk['floor']}!")])
         elif t == "hit":
             self.blind = 1.3
             self.doing = None
             g.play("thud")
-            g.show_hint("一本書砸在你臉上！", 1.5, level="danger")
+            g.show_hint(L("一本書砸在你臉上！", "A book hits you in the face!"), 1.5, level="danger")
         elif t == "pick":
             f = m.get("f", "1F")
             if 0 <= m["i"] < len(self.pickups.get(f, [])):
@@ -327,9 +330,9 @@ class SyncMixin:
             f, p, lied = self.report_spot(5.0)
             self.net.send({"t": "near", "f": f, "to": pid, "x": round(p.x, 1), "z": round(p.z, 1)})
             if lied:
-                g.show_hint(f"抓人的去問館員了……館員被你騙過，說你在 {f}。", 2.5, level="good")
+                g.show_hint(L(f"抓人的去問館員了……館員被你騙過，說你在 {f}。", f"The catcher asked the librarian... you fooled them, they said you're on {f}."), 2.5, level="good")
             elif self.char == "faker":
-                g.show_hint("抓人的去問館員了……剛騙過人，這次館員說了實話！", 2.5, level="danger")
+                g.show_hint(L("抓人的去問館員了……剛騙過人，這次館員說了實話！", "The catcher asked the librarian... you just lied, so this time the librarian told the truth!"), 2.5, level="danger")
         elif t == "car":             # 對方搭了電梯：樓層燈跳到他去的那層，到站時同層聽得到叮
             self.set_car(m["to"])
             self.car_busy = m.get("s", 3)
@@ -341,16 +344,16 @@ class SyncMixin:
             self.net.send({"t": "seen", "f": self.floor, "x": round(p.x, 1), "z": round(p.z, 1), "to": pid})
         elif t == "seen":
             f = m.get("f", "1F")
-            g.show_hint(f"同學：「抓人的現在就在 {f} 這裡！」（小地圖驚嘆號，{int(COVER_SEEN)} 秒）", COVER_SEEN, level="report")
+            g.show_hint(L(f"同學：「抓人的現在就在 {f} 這裡！」（小地圖驚嘆號，{int(COVER_SEEN)} 秒）", f"Classmate: \"The catcher is right here on {f}!\" (! on the map for {int(COVER_SEEN)} s)"), COVER_SEEN, level="report")
             self.ping(f, Vec3(m["x"], 0, m["z"]), COVER_SEEN)
         elif t == "near":
             f = m.get("f", "1F")
-            g.show_hint(f"館員：「穿這樣的同學？好像在 {f} 那一帶。」（到 {f} 看小地圖上的驚嘆號）", 5, level="report")
+            g.show_hint(L(f"館員：「穿這樣的同學？好像在 {f} 那一帶。」（到 {f} 看小地圖上的驚嘆號）", f"Librarian: \"Someone dressed like that? Somewhere around {f}.\" (go to {f} and check the ! on the map)"), 5, level="report")
             self.ping(f, Vec3(m["x"], 0, m["z"]), 20)
         elif t == "toilet":
             if self.cctv is not None:
                 f = m.get("f", "1F")
-                g.show_hint(f"（監視器）有人走進 {f} 的廁所了……", 3, level="report")
+                g.show_hint(L(f"（監視器）有人走進 {f} 的廁所了……", f"(CCTV) Someone walked into the toilet on {f}..."), 3, level="report")
                 if f in self.toilets:
                     self.ping(f, cell_pos(*self.toilets[f]["cell"]), 6)
         elif t == "clones":         # 對方（影分身）開技：這台也變出兩個分身，照同樣的方向跑
@@ -362,7 +365,7 @@ class SyncMixin:
                     self.puff(c["f"], c["n"].root.position)
             self.clear_clones(owner)
             if owner == self.me:
-                self.g.show_hint("抓人的撲向分身，愣住了！快走。", 2, level="good")
+                self.g.show_hint(L("抓人的撲向分身，愣住了！快走。", "The catcher pounced on a clone and froze! Go!"), 2, level="good")
         elif t == "outfit":
             if pr.avatar is not None and pr.avatar is not g.librarian:
                 dress_outfit(pr.avatar, tuple(m["o"]))
@@ -386,7 +389,7 @@ class SyncMixin:
         elif t in ("lost", "bye"):
             if pid == 0 or pr is None or (self.host and not self.net.connected):     # 跟房主斷線：整局結束
                 if not self.over:
-                    self.finish(None, "跟房主斷線了，連線中斷。" if len(self.roster) > 2 else "對方離開了，連線中斷。", send=False)
+                    self.finish(None, L("跟房主斷線了，連線中斷。", "Lost connection to the host.") if len(self.roster) > 2 else L("對方離開了，連線中斷。", "The other player left. Disconnected."), send=False)
                 else:
                     self.gone = True
                     self.draw_result()
@@ -398,9 +401,9 @@ class SyncMixin:
                 self.draw_result()
                 return
             if not self.foes():
-                self.finish(None, "對手都離開了，連線中斷。" if len(self.roster) > 2 else "對方離開了，連線中斷。")
+                self.finish(None, L("對手都離開了，連線中斷。", "All opponents left. Disconnected.") if len(self.roster) > 2 else L("對方離開了，連線中斷。", "The other player left. Disconnected."))
                 return
-            g.show_hint(f"{'隊友' if mate else ROLE_NAME.get(pr.role, '')}離開了遊戲。", 3, level="report")
+            g.show_hint(L(f"{'隊友' if mate else ROLE_NAME.get(pr.role, '')}離開了遊戲。", f"{'A teammate' if mate else ROLE_NAME.get(pr.role, '')} left the game."), 3, level="report")
             pr.out = True
             self.check_go()
             self.after_out()

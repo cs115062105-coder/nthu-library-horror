@@ -1,4 +1,5 @@
 """雙人模式：考古題任務、出口（從 versus.py 拆出來，行為不變）。"""
+from lang import L
 import math
 import random
 from quiz import pick as pick_quiz
@@ -46,7 +47,7 @@ class TaskMixin:
     def start_task(self, k, j):
         left = self.locks.get(self.floor, 0) - (LOCK_TIME - LOCK_NOTASK)
         if left > 0:      # 使用者：封鎖的前 10 秒不能開始翻（已經在翻的不中斷）
-            self.g.show_hint(f"糾察隊長在這層巡邏，現在翻考古題太明顯了。（還有 {int(left) + 1} 秒）", 2, level="danger")
+            self.g.show_hint(L(f"糾察隊長在這層巡邏，現在翻考古題太明顯了。（還有 {int(left) + 1} 秒）", f"The Hall Monitor is patrolling this floor; searching now is too obvious. ({int(left) + 1} s)"), 2, level="danger")
             return
         stand, look = self.tasks[k]["spots"][j]
         self.doing, self.do_t = (k, j), 0.0
@@ -68,11 +69,11 @@ class TaskMixin:
         t["searched"].add(j)
         if j != t["hidden"]:
             left = len(t["spots"]) - len(t["searched"])
-            self.g.show_hint(f"這格沒有……（還有 {left} 格沒翻）", 2, level="info")
+            self.g.show_hint(L(f"這格沒有……（還有 {left} 格沒翻）", f"Not here... ({left} spots left)"), 2, level="info")
             return
         # 使用者：A+C → 找到考古題之後還要答對上面的一題；答錯就看不懂，塞回去後換到別格
         self.g.play("page")
-        self.g.dialog.talk([("旁白", f"找到{t['label']}了！上面寫著一題：")],
+        self.g.dialog.talk([(L("旁白", "Narrator"), L(f"找到{t['label']}了！上面寫著一題：", f"Found the {t['label']}! There's a question on it:"))],
                            quiz=self.quiz_for(t["floor"]), title=f"{t['floor']} {t['label']}",
                            on_right=lambda: self.complete_task(k), on_wrong=lambda: self.wrong_answer(k, j))
 
@@ -84,7 +85,7 @@ class TaskMixin:
             wrong = random.choice([i for i in range(len(opts)) if i != right])
             keep = sorted([right, wrong])
             opts, right = [opts[i] for i in keep], keep.index(right)
-            q = q + "（學霸模式：剩兩個選項）"
+            q = q + L("（學霸模式：剩兩個選項）", " (Study Mode: two choices left)")
         return q, opts, right
 
     def wrong_answer(self, k, j):
@@ -92,13 +93,13 @@ class TaskMixin:
         if self.char == "nerd" and not self.over:     # 書呆子被動：答錯不用重翻，馬上換一題
             t = self.tasks[k]
             self.g.play("shh")
-            line = "答錯了……不過你翻到下一頁，還有一題："
+            line = L("答錯了……不過你翻到下一頁，還有一題：", "Wrong... but you flip to the next page, there's another question:")
             if getattr(self, "elim_q", False) and self.refunds < NERD_REFUNDS:   # 使用者 12/9：用了學霸模式還答錯 → 冷卻退回（一局最多 2 次）
                 self.elim_q = False
                 self.refunds += 1
                 self.skill_cd = 0.0
-                line = f"答錯了……學霸模式的冷卻退回了（退還 {self.refunds}/{NERD_REFUNDS}，下一份可以馬上再用）。翻到下一頁，還有一題："
-            self.g.dialog.talk([("旁白", line)],
+                line = L(f"答錯了……學霸模式的冷卻退回了（退還 {self.refunds}/{NERD_REFUNDS}，下一份可以馬上再用）。翻到下一頁，還有一題：", f"Wrong... Study Mode cooldown refunded ({self.refunds}/{NERD_REFUNDS}, use it again right away). Next page, another question:")
+            self.g.dialog.talk([(L("旁白", "Narrator"), line)],
                                quiz=self.quiz_for(t["floor"]), title=f"{t['floor']} {t['label']}",
                                on_right=lambda: self.complete_task(k), on_wrong=lambda: self.wrong_answer(k, j))
             return
@@ -106,7 +107,7 @@ class TaskMixin:
             self.net.send({"t": "misread", "f": self.tasks[k]["floor"]})
         self.tasks[k]["searched"].discard(j)     # 站點版：答錯就要重翻一次（再花 4 秒）
         self.g.play("shh")
-        self.g.show_hint("答錯了……書櫃被你翻得亂七八糟，抓人的知道這層有人了！再按 E 翻一次（4 秒），換一題。", 3, level="danger")
+        self.g.show_hint(L("答錯了……書櫃被你翻得亂七八糟，抓人的知道這層有人了！再按 E 翻一次（4 秒），換一題。", "Wrong... you made a mess of the shelf, and the catcher knows someone is on this floor! Press E to search again (4 s) for a new question."), 3, level="danger")
 
     def complete_task(self, k):
         if self.over:
@@ -128,17 +129,18 @@ class TaskMixin:
                 msg["as"] = random.choice(others)
         self.net.send(msg)
         if n >= self.need:
-            self.g.show_hint(f"答對了！考古題都到手了，快去 {self.exit_floor()} 的出口溜出去！抓人的知道出口在幾樓，但不知道在哪裡。", 4,
+            self.g.show_hint(L(f"答對了！考古題都到手了，快去 {self.exit_floor()} 的出口溜出去！抓人的知道出口在幾樓，但不知道在哪裡。", f"Correct! You have all the exams. Sneak out the exit on {self.exit_floor()}! The catcher knows the floor but not the spot."), 4,
                              level="good")
         else:
             if "as" in msg:
-                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{self.need}）栽贓成功：抓人的會看到 {t['floor']} 和 "
-                                 f"{self.tasks[msg['as']]['floor']} 兩個樓層，猜不出是哪一層。", 4, level="good")
+                self.g.show_hint(L(f"答對了，{t['label']}到手！（{n}/{self.need}）栽贓成功：抓人的會看到 {t['floor']} 和 "
+                                 f"{self.tasks[msg['as']]['floor']} 兩個樓層，猜不出是哪一層。", f"Correct, got the {t['label']}! ({n}/{self.need}) Frame worked: the catcher sees both {t['floor']} and "
+                                 f"{self.tasks[msg['as']]['floor']} and can't tell which is real."), 4, level="good")
             else:
-                self.g.show_hint(f"答對了，{t['label']}到手！（{n}/{self.need}）抓人的會知道這層有人在偷卷，快離開。", 3, level="good")
+                self.g.show_hint(L(f"答對了，{t['label']}到手！（{n}/{self.need}）抓人的會知道這層有人在偷卷，快離開。", f"Correct, got the {t['label']}! ({n}/{self.need}) The catcher will know someone is cramming on this floor. Leave fast."), 3, level="good")
 
     def escape(self):
-        self.finish("roommate", f"室友抱著考古題從 {self.exit_floor()} 的出口溜出去了，偷卷成功！")
+        self.finish("roommate", L(f"室友抱著考古題從 {self.exit_floor()} 的出口溜出去了，偷卷成功！", f"The roommate slipped out the exit on {self.exit_floor()} with the exams. Cramming success!"))
 
     # 使用者：出口固定在 1F 閘門，鬼（抓人的）可以直接守門 → 每局隨機一層、一個離樓梯電梯遠的角落。
     # 兩台用同一個 seed 算，結果一樣，不用另外同步。

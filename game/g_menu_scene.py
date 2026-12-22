@@ -1,4 +1,5 @@
 """大廳背景的鏡頭和路人（從 main.py 拆出來，行為不變）。"""
+from lang import L
 import fastops
 import math
 import random
@@ -42,7 +43,7 @@ class MenuSceneMixin:
                 break
         if self.menu_people:      # 最靠近鏡頭的那個嘴硬
             talker = self.menu_people[0]
-            img = menu_bubble("我真的沒讀啦！", self.font_path)
+            img = menu_bubble(L("我真的沒讀啦！", "I swear I didn't study!"), self.font_path)
             self.menu_bubble = Entity(parent=talker.root, model="quad", y=1.75, billboard=True,
                                       scale=(0.42 * img.width / img.height, 0.42),
                                       texture=Texture(img, filtering="bilinear"))

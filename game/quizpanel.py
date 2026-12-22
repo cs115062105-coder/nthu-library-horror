@@ -6,6 +6,7 @@
 · 作答後選的那個變綠（答對）或變紅（答錯，同時把正確答案標綠）0.8 秒再關掉
 整張用 PIL 畫成一張圖再貼到畫面上（跟主選單一樣），字才不會糊、排版才好控制。
 """
+from lang import L
 import os
 import re
 
@@ -127,12 +128,12 @@ def render(cjk, aspect, k, who, who_col, question, options, hover=-1, picked=-1,
     # 標題列：誰出的題（彩色小牌子）＋ 右邊的操作提示
     y = y0 + pad * 0.7
     f_tag = font(cjk, int(22 * k))
-    tag = who if tag else f"{who}出題" if who and who != "旁白" else "答題"
+    tag = who if tag else L(f"{who}出題", f"{who}'s question") if who and who not in ("旁白", "Narrator") else L("答題", "Question")
     tw = f_tag.getlength(tag) / k + 30
     d.rounded_rectangle(S(x0 + pad, y, x0 + pad + tw, y + 38), int(19 * k), fill=who_col)
     d.text(S(x0 + pad + tw / 2, y + 19), tag, font=f_tag, fill=(255, 255, 255), anchor="mm")
     f_tip = font(cjk, int(18 * k))
-    tip = "看完答案…" if picked >= 0 else "按 1–4 或用滑鼠點選項"
+    tip = L("看完答案…", "Check the answer…") if picked >= 0 else L("按 1–4 或用滑鼠點選項", "Press 1–4 or click an option")
     d.text(S(x0 + pw - pad, y + 19), tip, font=f_tip, fill=SUB, anchor="rm")
     y += head
 
@@ -165,7 +166,7 @@ def render(cjk, aspect, k, who, who_col, question, options, hover=-1, picked=-1,
         d.ellipse(S(bx, cy - badge / 2, bx + badge, cy + badge / 2), fill=bcol)
         d.text(S(bx + badge / 2, cy), str(i + 1), font=font(cjk, int(28 * k)), fill=(255, 255, 255), anchor="mm")
         if picked >= 0 and i in (answer, picked):
-            mark = "答對" if i == answer and i == picked else "正解" if i == answer else "答錯"
+            mark = L("答對", "Correct") if i == answer and i == picked else L("正解", "Answer") if i == answer else L("答錯", "Wrong")
             d.text(S(box[2] - 18, cy), mark, font=f_tip, fill=GOOD if i == answer else BAD, anchor="rm")
         r.draw(d, (bx + badge + 22) * k, (cy - r.h / k / 2) * k, txt)
         y += rh + 12

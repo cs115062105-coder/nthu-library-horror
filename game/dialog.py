@@ -6,10 +6,23 @@ talk(lines, quiz=None, on_right=None, on_wrong=None, on_done=None)
 """
 from ursina import Entity, Text, application, camera, color, mouse, time, window
 
+from lang import EN, L
 import quizpanel
+from hud import card_tex
 
 COLORS = {"你": (230, 120, 30), "室友": (70, 120, 200), "館員": (40, 130, 90), "旁白": (120, 120, 128),
           "教授": (130, 80, 160), "學生": (60, 140, 160), "市民": (160, 110, 60), "櫃臺館員": (40, 130, 90)}
+# 英文版的說話人名字（lang.L）用同樣的顏色
+COLORS.update({"You": COLORS["你"], "Roommate": COLORS["室友"], "Librarian": COLORS["館員"], "Narrator": COLORS["旁白"],
+               "Professor": COLORS["教授"], "Student": COLORS["學生"], "Citizen": COLORS["市民"],
+               "Counter Librarian": COLORS["櫃臺館員"]})
+# 說話人的名字在程式裡用中文當 key（路人種類、劇情台詞），英文版顯示時換成英文
+SPEAKER_EN = {"你": "You", "室友": "Roommate", "館員": "Librarian", "旁白": "Narrator", "教授": "Professor",
+              "學生": "Student", "市民": "Local", "櫃臺館員": "Counter Librarian"}
+
+
+def speaker(who):
+    return SPEAKER_EN.get(who, who) if EN else who
 
 
 def text_width(s):
@@ -39,7 +52,8 @@ def wrap(s, width=64):
 class Dialog:
     def __init__(self):
         self.root = Entity(parent=camera.ui, z=-0.65, enabled=False)
-        Entity(parent=self.root, model="quad", color=color.rgba32(15, 15, 20, 230), position=(0, -0.33), scale=(1.5, 0.27))
+        Entity(parent=self.root, model="quad", texture=card_tex(1.5, 0.27, (16, 17, 23, 235)), position=(0, -0.33),
+               scale=(1.5, 0.27))     # 使用者 12/20 優化 UI：圓角深色卡片
         self.name_bg = Entity(parent=self.root, model="quad", position=(-0.6, -0.18), scale=(0.2, 0.055), z=-0.01)
         self.name = Text(parent=self.root, position=(-0.6, -0.18), origin=(0, 0), scale=1.2, color=color.white, z=-0.02)
         self.text = Text(parent=self.root, position=(-0.7, -0.235), scale=1.35, color=color.rgb32(240, 236, 226),
@@ -78,10 +92,11 @@ class Dialog:
 
     def show_line(self):
         who, _ = self.lines[self.i]
-        self.name.text = who
+        self.name.text = speaker(who)
         self.name_bg.color = color.rgb32(*COLORS.get(who, (90, 90, 96)))
-        self.name_bg.scale_x = 0.05 + 0.045 * len(who)
-        self.tip.text = "空白鍵／E：下一句"
+        self.name_bg.scale_x = 0.05 + sum(0.045 if ord(ch) > 0x2E80 else 0.024 for ch in speaker(who))
+        self.name_bg.texture = card_tex(self.name_bg.scale_x, 0.055, (255, 255, 255, 255), None, r=0.014)
+        self.tip.text = L("空白鍵／E：下一句", "Space / E: next")
         self.shown = 0.0
 
     def ask(self):
@@ -100,7 +115,7 @@ class Dialog:
     def draw_panel(self):
         q, options, right = self.quiz
         k = max(1.0, min(2.0, window.size[1] / 720)) if window.size else 1.0
-        who = self.title or self.who
+        who = self.title or speaker(self.who)
         col = (60, 110, 170) if self.title else COLORS.get(self.who, (90, 90, 96))
         img, self.boxes = quizpanel.render(self.font_path, window.aspect_ratio, k, who, col, q, options,
                                            hover=self.hover, picked=self.picked, answer=right,

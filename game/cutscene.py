@@ -9,6 +9,7 @@
 只有鏡頭看得到。播放時玩家停用（Ursina 會把鏡頭交還給場景），播完再啟用就會回到玩家眼睛。
 Esc／空白鍵可以跳過。
 """
+from lang import L
 import math
 
 from ursina import Entity, Text, Texture, Vec3, camera, color, destroy, time
@@ -100,7 +101,7 @@ class Cutscene:
         g.hide_help()
         self.saved_fov = camera.fov
         g.player.enabled = False
-        self.hud = [e for e in (g.ui_left, g.hint, g.hint_bg, g.minimap.root, g.bang, g.edge_bang) if e.enabled]
+        self.hud = [e for e in (g.ui_left, g.hint, g.hint_bg, g.hint_bar, g.minimap.root, g.bang, g.edge_bang) if e.enabled]
         for e in self.hud:                    # 動畫時把介面藏起來，只留黑邊和字幕
             e.enabled = False
         g.hint.text = ""
@@ -122,7 +123,7 @@ class Cutscene:
         self.ents = []
         self.ui.enabled = False
         for e in self.hud:
-            if e is not self.game.hint_bg:
+            if e not in (self.game.hint_bg, self.game.hint_bar):
                 e.enabled = True
         camera.fov = self.saved_fov
         g = self.game
@@ -170,7 +171,7 @@ class Cutscene:
         yellow = color.rgb32(235, 200, 40)
         n, rise, run, w = 12, 0.17, 0.3, 1.45
         H = n * rise                      # 一段樓梯的高度
-        L = n * run                       # 一段樓梯的長度
+        SL = n * run                       # 一段樓梯的長度
         X1, X2 = -0.86, 0.86              # 第一段（往 +z 爬）、第二段（往 -z 爬）的中線
         TOP = 2 * H
 
@@ -179,51 +180,51 @@ class Cutscene:
         def tread(x, y, z, sx, sz):
             treads.append(Entity(parent=root, model="cube", position=(x, y - 0.015, z), scale=(sx, 0.03, sz), texture=tile,
                                  texture_scale=(sx / 0.6, sz / 0.6), color=color.rgb32(205, 205, 205)))
-        for k in range(n):                # 第一段：z 從 0 往 L，y 從 0 往 H
+        for k in range(n):                # 第一段：z 從 0 往 SL，y 從 0 往 H
             y, z = rise * (k + 1), run * (k + 0.5)
             tread(X1, y, z, w, run)
             self.box(root, (X1, y - rise / 2, z - run / 2), (w, rise, 0.02), riser_c)
             self.box(root, (X1, y / 2, z), (w, y, run), color.rgb32(90, 92, 94))   # 實心底
-        for k in range(n):                # 第二段：z 從 L 往 0，y 從 H 往 2H
-            y, z = H + rise * (k + 1), L - run * (k + 0.5)
+        for k in range(n):                # 第二段：z 從 SL 往 0，y 從 H 往 2H
+            y, z = H + rise * (k + 1), SL - run * (k + 0.5)
             tread(X2, y, z, w, run)
             self.box(root, (X2, y - rise / 2, z + run / 2), (w, rise, 0.02), riser_c)
-        self.box(root, (X2, H - 0.1, L / 2), (w, 0.2, L), white)          # 第二段的樓梯底板
-        for x, z0, z1, y0 in ((X1, 0.03, L - 0.03, 0), (X2, L - 0.03, 0.03, H)):   # 黃色止滑條：每段第一階、最後一階
+        self.box(root, (X2, H - 0.1, SL / 2), (w, 0.2, SL), white)          # 第二段的樓梯底板
+        for x, z0, z1, y0 in ((X1, 0.03, SL - 0.03, 0), (X2, SL - 0.03, 0.03, H)):   # 黃色止滑條：每段第一階、最後一階
             self.box(root, (x, y0 + rise + 0.003, z0 + (0.02 if z1 > z0 else -0.02)), (w, 0.006, 0.05), yellow)
             self.box(root, (x, y0 + H + 0.003, z1), (w, 0.006, 0.05), yellow)
         tread(0, 0.0, -1.0, 3.2, 2.0)                                       # 一樓樓梯口地板
-        tread(0, H, L + 0.8, 3.2, 1.6)                                      # 中間平台
-        self.box(root, (0, H / 2 - 0.02, L + 0.8), (3.2, H - 0.04, 1.6), white)
+        tread(0, H, SL + 0.8, 3.2, 1.6)                                      # 中間平台
+        self.box(root, (0, H / 2 - 0.02, SL + 0.8), (3.2, H - 0.04, 1.6), white)
         tread(0, TOP, -1.0, 3.2, 2.0)                                       # 上面樓梯口
         self.box(root, (0, TOP - 0.12, -1.0), (3.2, 0.2, 2.0), white)
         # 牆
         self.box(root, (-1.7, 3.0, 1.6), (0.2, 7.0, 7.0), white)
         self.box(root, (1.7, 3.0, 1.6), (0.2, 7.0, 7.0), white)
-        self.box(root, (0, 3.0, L + 1.7), (3.6, 7.0, 0.2), white)
+        self.box(root, (0, 3.0, SL + 1.7), (3.6, 7.0, 0.2), white)
         self.box(root, (0, 6.2, 1.6), (3.6, 0.2, 7.0), white)                # 天花板
         # 兩段中間：白色矮牆＋黑色鐵欄杆
-        ang = -math.degrees(math.atan2(H, L))
-        slope = math.hypot(H, L)
+        ang = -math.degrees(math.atan2(H, SL))
+        slope = math.hypot(H, SL)
         for y0, sgn in ((0, 1), (H, -1)):
-            mid = Vec3(0, y0 + H / 2, L / 2)
+            mid = Vec3(0, y0 + H / 2, SL / 2)
             self.box(root, mid + Vec3(0, 0.05, 0), (0.22, 0.42, slope), white, rot=(ang * sgn, 0, 0))
             for k, hh in enumerate((0.45, 0.62, 0.79, 0.96)):
                 self.box(root, mid + Vec3(0, hh, 0), (0.04, 0.03, slope), rail, rot=(ang * sgn, 0, 0))
             for f in (0.1, 0.4, 0.7, 0.95):           # 立柱
-                zz = L * f if sgn > 0 else L * (1 - f)
+                zz = SL * f if sgn > 0 else SL * (1 - f)
                 self.box(root, (0, y0 + H * f + 0.6, zz), (0.04, 0.85, 0.04), rail)
             for x in (-1.58, 1.58):                    # 外牆上的黑色圓扶手
                 if (x < 0) == (sgn > 0):
                     self.box(root, mid + Vec3(x, 0.9 - H / 2 + H / 2, 0), (0.05, 0.05, slope), rail, rot=(ang * sgn, 0, 0))
-        self.box(root, (0, H + 0.55, L + 0.02), (0.22, 1.1, 0.2), white)    # 平台轉角的矮牆
+        self.box(root, (0, H + 0.55, SL + 0.02), (0.22, 1.1, 0.2), white)    # 平台轉角的矮牆
         # 燈和指示牌
         for y in (H + 2.6, TOP + 2.4):
-            self.box(root, (0, y, L + 1.58), (1.0, 0.08, 0.1), color.rgb(1.6, 1.6, 1.55))
-        self.box(root, (0, H + 2.1, L + 1.59), (0.34, 0.14, 0.03), color.rgb32(40, 160, 80))      # 逃生指示燈
-        self.box(root, (-1.59, H + 2.3, L - 0.4), (0.03, 0.5, 0.9), color.rgb32(250, 222, 150))   # 牆上透光的小窗
+            self.box(root, (0, y, SL + 1.58), (1.0, 0.08, 0.1), color.rgb(1.6, 1.6, 1.55))
+        self.box(root, (0, H + 2.1, SL + 1.59), (0.34, 0.14, 0.03), color.rgb32(40, 160, 80))      # 逃生指示燈
+        self.box(root, (-1.59, H + 2.3, SL - 0.4), (0.03, 0.5, 0.9), color.rgb32(250, 222, 150))   # 牆上透光的小窗
         target = self.kw["target"]
-        Entity(parent=root, model="quad", position=(0, H + 1.55, L + 1.58), scale=(0.9, 0.34),
+        Entity(parent=root, model="quad", position=(0, H + 1.55, SL + 1.58), scale=(0.9, 0.34),
                texture=self.sign([f"{'↑' if up else '↓'} {target}", "樓梯間 Stairs"]))
         # 上下兩個樓梯口：灰色鐵門框的開口，外面是亮亮的圖書館
         view = Texture(_library_view(), filtering="bilinear")
@@ -245,13 +246,13 @@ class Cutscene:
         for e in treads:                                    # 換 shader 會把 texture_scale 洗掉，補回去
             e.texture_scale = (e.scale_x / 0.6, e.scale_z / 0.6)
         e1 = 1.55
-        path = [(X1, 0, -1.3), (X1, 0, 0), (X1, H, L), (X1, H, L + 0.75), (X2, H, L + 0.75), (X2, H, L),
+        path = [(X1, 0, -1.3), (X1, 0, 0), (X1, H, SL), (X1, H, SL + 0.75), (X2, H, SL + 0.75), (X2, H, SL),
                 (X2, TOP, 0), (X2, TOP, -1.3)]
         self.path = [STAIR_BASE + Vec3(px, py + e1, pz) for px, py, pz in path]
         if not up:
             self.path = self.path[::-1]
         self.seg = [(a - b).length() for a, b in zip(self.path[1:], self.path[:-1])]
-        self.caption.text = f"{'上' if up else '下'}樓到 {target}……"
+        self.caption.text = L(f"{'上' if up else '下'}樓到 {target}……", f"{'Up' if up else 'Down'} to {target}...")
 
     def path_at(self, s):
         for a, b, l in zip(self.path[:-1], self.path[1:], self.seg):
@@ -339,17 +340,17 @@ class Cutscene:
         d = door - spot
         self.lib.root.rotation_y = math.degrees(math.atan2(d.x, d.z))
         self.lib.stand()
-        self.caption.text = "館員：「同學，你已經被警告三次了。請你出去。」"
+        self.caption.text = L("館員：「同學，你已經被警告三次了。請你出去。」", "Librarian: \"You've been warned three times. Please leave.\"")
 
     def _along_path(self, k):
         pts = self.path
         segs = [(pts[i + 1] - pts[i]).length() for i in range(len(pts) - 1)]
         s = k * sum(segs)
-        for i, L in enumerate(segs):
-            if s <= L or i == len(segs) - 1:
-                q = pts[i] + (pts[i + 1] - pts[i]) * (min(s, L) / L)
+        for i, sl in enumerate(segs):
+            if s <= sl or i == len(segs) - 1:
+                q = pts[i] + (pts[i + 1] - pts[i]) * (min(s, sl) / sl)
                 return q, pts[i + 1] - pts[i]
-            s -= L
+            s -= sl
 
     def tick_expel(self, t):
         you, lib = self.you, self.lib
@@ -366,7 +367,7 @@ class Cutscene:
             you.stand()
         you.head.rotation_x = 22                                          # 垂頭喪氣
         if t > 2.4:
-            self.caption.text = "你被館員請出了圖書館……明天再來吧。"
+            self.caption.text = L("你被館員請出了圖書館……明天再來吧。", "The librarian escorted you out of the library... try again tomorrow.")
         cam = self.c0 + self.inside * 5.0 + self.along * (2.6 - t * 0.3) + Vec3(0, 2.1, 0)
         look(cam, q * 0.7 + self.path[4] * 0.3 + Vec3(0, 1.0, 0))
         self.black(1 - t / 0.3 if t < 0.3 else (t - (self.length - 0.6)) / 0.6)
@@ -394,7 +395,7 @@ class Cutscene:
         h.alarm.enabled = True
         self.book = self.own(Entity(model="cube", scale=(0.22, 0.3, 0.06), color=color.rgb32(200, 60, 50)))
         self.hits = 0
-        self.caption.text = "室友：「你在讀書？！你不是說要擺爛？」"
+        self.caption.text = L("室友：「你在讀書？！你不是說要擺爛？」", "Roommate: \"You're STUDYING?! Weren't we slacking off?\"")
 
     def tick_caught(self, t):
         g, h = self.game, self.game.hunter
@@ -422,13 +423,13 @@ class Cutscene:
             self.book.position = mine + (his - mine) * kb
             self.book.look_at(self.eye)
             if t > 1.5:
-                self.caption.text = "室友：「這本我沒收了！」"
+                self.caption.text = L("室友：「這本我沒收了！」", "Roommate: \"I'm confiscating this!\"")
         else:
             self.book.enabled = False
         # 2.0–3.9 秒：左右開弓，一拳一拳打過來
         shake, hit = Vec3(0, 0, 0), 0.0
         if 2.0 <= t < 3.9:
-            self.caption.text = "室友：「叫你偷卷！叫你偷卷！」"
+            self.caption.text = L("室友：「叫你偷卷！叫你偷卷！」", "Roommate: \"That's for cramming! And that's for cramming!\"")
             n = int((t - 2.0) / 0.32)
             ph = ((t - 2.0) % 0.32) / 0.32
             punch = math.sin(min(1.0, ph / 0.55) * math.pi)          # 出拳再收回
@@ -443,7 +444,7 @@ class Cutscene:
             hit = max(0.0, 1 - ((t - 2.0) % 0.32 - 0.08) / 0.18) if ph > 0.25 else 0.0
             side = camera.right * (0.08 if n % 2 else -0.08)
             shake = side * hit + Vec3(0, -0.03 * hit, 0)
-            self.big.text = "砰！" if hit > 0.3 else ""
+            self.big.text = L("砰！", "Bam!") if hit > 0.3 else ""
             self.big.rotation_z = -12 if n % 2 else 10
             self.big.position = (0.3 if n % 2 else -0.3, 0.18)
         else:
@@ -541,7 +542,7 @@ class Cutscene:
             self.big.color = color.rgba(0.95, 0.18, 0.18, p)
             self.big.rotation_z = 0
             self.big.position = (0, 0.12)
-            self.caption.text = f"你被室友抓到 {self.game.caught} 次，考試用書全部被沒收。"
+            self.caption.text = L(f"你被室友抓到 {self.game.caught} 次，考試用書全部被沒收。", f"Your roommate caught you {self.game.caught} times. All your exam books were confiscated.")
         self.black(1 - t / 0.3 if t < 0.3 else 0)
 
     def end_gameover(self):
@@ -574,8 +575,8 @@ class Cutscene:
         self.a = Vec3(self.door.position.x, 1.6, self.door.position.z) - d * 0.7
         self.b = Vec3(stair["pos"].x, 1.6, stair["pos"].z)
         self.door.enabled = False                 # 門打開：走出去的時候不要被門擋住
-        names = {"1F": "借還書 · 清沙龍", "2F": "期刊 · 學位論文", "3F": "視聽 · 語言學習",
-                 "4F": "中文圖書 000–499", "5F": "中文圖書 500–999", "6F": "西文圖書"}
+        names = {"1F": L("借還書 · 清沙龍", "Circulation · Tsing Salon"), "2F": L("期刊 · 學位論文", "Periodicals · Theses"), "3F": L("視聽 · 語言學習", "AV · Language Learning"),
+                 "4F": L("中文圖書 000–499", "Chinese Books 000–499"), "5F": L("中文圖書 500–999", "Chinese Books 500–999"), "6F": L("西文圖書", "Western Books")}
         self.caption.text = f"{g.world.floor}　{names.get(g.world.floor, '')}"
 
     def tick_arrive(self, t):

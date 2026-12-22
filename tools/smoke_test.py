@@ -173,7 +173,7 @@ def child_duo(side):
     assert v.brief.enabled, "開局任務卡沒出來"                 # 12/16 新手引導
     _steps(app, 5)
     _wait(app, lambda: v.net.pings(), 30, "量到網路延遲")          # 使用者 12/18：Ping 顯示
-    assert "網路延遲" in g.net_line(), f"連線狀態沒有延遲：{g.net_line()!r}"
+    assert any(w in g.net_line() for w in ("網路延遲", "Ping")), f"連線狀態沒有延遲：{g.net_line()!r}"
     if shots:
         app.win.saveScreenshot(os.path.join(shots, f"brief_{side}.png"))
     _steps(app, 55)
@@ -335,7 +335,7 @@ def child_multi(idx):
     _steps(app, 60)
     _wait(app, lambda: all(p.s for p in v.peers.values()), 120, "收到每個人的位置")
     if v.role == "roommate":
-        assert g.hud.team_t.text.count("隊友") == 2, f"隊友狀態列不對：{g.hud.team_t.text!r}"
+        assert g.hud.team_t.text.count("隊友") + g.hud.team_t.text.count("Teammate") == 2, f"隊友狀態列不對：{g.hud.team_t.text!r}"
         # 使用者 12/17：越高樓層開局離考古題越近（照走路距離）
         task = next(t for t in v.tasks if t["floor"] == v.floor)
         dist = v.walk_map(v.floor, task["pos"])
@@ -367,7 +367,7 @@ def child_multi(idx):
         g.show_hint = lambda msg, *a, **k: (misses.append(msg), orig_show(msg, *a, **k))[1]
         g.player.position = Vec3(9999, 0.1, 9999)
         v.grab(None, 1)
-        _wait(app, lambda: any("撲了個空" in x for x in misses), 60, "離很遠抓 1 號要撲空")
+        _wait(app, lambda: any("撲了個空" in x or "grabbed thin air" in x or "Missed!" in x for x in misses), 60, "離很遠抓 1 號要撲空")
         assert not v.peers[1].out and v.warnings == 0, "撲空不該算抓到、也不該算抓錯"
         g.show_hint = orig_show
         _wait(app, lambda: v.peers[1].s and v.peers[1].s.get("f"), 60, "收到 1 號的位置")
@@ -381,7 +381,7 @@ def child_multi(idx):
         assert not (v.over and v.winner == "catcher"), "抓到一個室友就結束了（應該還有 2 個）"   # 2 號可能已經馬上溜出去
     elif me == 1:
         _wait(app, lambda: v.out, 120, "1 號被抓、改觀戰")
-        assert not v.targets() or all(lbl in ("上樓", "下樓") for _, _, lbl, _ in v.targets()), "觀戰的人還能做事"
+        assert not v.targets() or all(lbl in ("上樓", "下樓", "Go up", "Go down") for _, _, lbl, _ in v.targets()), "觀戰的人還能做事"
     elif me == 2:
         _wait(app, lambda: v.peers[1].out, 120, "2 號知道 1 號被抓了")
         v.done = set(range(v.need))
@@ -390,7 +390,7 @@ def child_multi(idx):
     _steps(app, 60)
     assert v.winner == "roommate", f"室友溜出去應該是室友方贏（{v.winner}）"
     if v.role == "roommate":
-        assert "你們贏了" in v.head, f"室友方標題不對（{v.head}）"
+        assert "你們贏了" in v.head or "Your team wins" in v.head, f"室友方標題不對（{v.head}）"
     _wait(app, lambda: all(p.stats for p in v.peers.values()), 60, "收到每個人的結算資料")
     if os.environ.get("TJ_SHOT_DIR"):
         app.win.saveScreenshot(os.path.join(os.environ["TJ_SHOT_DIR"], f"multi_result_{idx}.png"))

@@ -1,4 +1,5 @@
 """單人模式卡關提示和新手導引（從 main.py 拆出來，行為不變）。"""
+from lang import L
 import math
 from ursina import Vec3, camera, color, time, window
 from world import ORDER
@@ -77,7 +78,10 @@ class HelpMixin:
         if not self.helping and (self.stage_time > self.cfg.get("help_after", 90) or self.mistakes >= 2):
             self.helping = True
             self.play("chime", volume=0.4)
-            self.show_hint("卡住了嗎？跟著黃色驚嘆號走（小地圖上也有）。", 4)
+            if stage == "trail2" and self.world.floor == "2F":   # 卡在電腦教室密碼：直接講索書號在哪查
+                self.show_hint(L("卡住了嗎？密碼是室友預約那本微積分「索書號」的最後四碼\n（取書櫃的書背、1F 櫃臺電腦都查得到）。", "Stuck? The password is the last 4 digits of the call number of the calculus book your roommate reserved\n(on the book's spine at the pickup locker, or on the 1F counter computer)."), 6)
+            else:
+                self.show_hint(L("卡住了嗎？跟著黃色驚嘆號走（小地圖上也有）。", "Stuck? Follow the yellow exclamation mark (it's on the minimap too)."), 4)
         target = self.help_target() if self.helping else None
         self.minimap.mark(target)
         self.goal_bang.enabled = self.helping
@@ -126,9 +130,9 @@ class HelpMixin:
             self.guide.rotation_z = -ang
         want = getattr(self, "help_want", self.world.floor)
         if want != self.world.floor:
-            text = f"往 {want}：先去樓梯 {int(dist)} m"
+            text = L(f"往 {want}：先去樓梯 {int(dist)} m", f"To {want}: stairs {int(dist)} m")
         else:
-            text = "就在附近" if dist < 2.5 else f"{int(dist)} m"
+            text = L("就在附近", "Right here") if dist < 2.5 else f"{int(dist)} m"
         if text != self.guide_text.text:
             self.guide_text.text = text
             self.guide_text.create_background(padding=0.008, radius=0.006, color=color.rgba32(0, 0, 0, 170))

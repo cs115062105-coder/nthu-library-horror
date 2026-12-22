@@ -1,4 +1,5 @@
 """單人劇情：線索、對話、第二階段讀書、痛扁、結局（從 main.py 拆出來，行為不變）。"""
+from lang import L, diff_name, outfit_en
 import math
 import random
 from minimap import bang_texture
@@ -16,8 +17,8 @@ class StoryMixin:
         """左上角：目前查到的室友穿著。"""
         jacket, hat, bag = self.outfit
         got = lambda key, v: v if key in self.items else "？"
-        return (f"室友今天：外套 {got('clue_jacket', jacket)}　帽子 {got('clue_hat', hat)}　"
-                f"書包 {got('clue_bag', bag)}")
+        return (L(f"室友今天：外套 {got('clue_jacket', jacket)}　帽子 {got('clue_hat', hat)}　"
+                f"書包 {got('clue_bag', bag)}", f"Roommate today: jacket {outfit_en(got('clue_jacket', jacket))}   hat {outfit_en(got('clue_hat', hat))}   " f"backpack {outfit_en(got('clue_bag', bag))}"))
 
     def anchor(self, kind, data=None):
         it = next((t for t in self.world.interactables if t["kind"] == kind and (data is None or t.get("data") == data)), None)
@@ -41,57 +42,57 @@ class StoryMixin:
 
             def wrong():
                 self.mistake()
-                self.dialog.talk([(n.who, "哈哈，答錯了。再想想，想好再來找我。")])
+                self.dialog.talk([(n.who, L("哈哈，答錯了。再想想，想好再來找我。", "Ha, wrong. Think it over and come back when you've got it."))])
             self.dialog.talk([(n.who, line) for line in intro], quiz=pick_quiz(kind), on_right=right, on_wrong=wrong,
                              title=QUIZ_NAMES.get(kind))
 
         if floor == "1F" and not phase2:
-            out.append(dict(who="學生", anchor=self.anchor("locker", self.locker_no), label="跟同學說話",
+            out.append(dict(who="學生", anchor=self.anchor("locker", self.locker_no), label=L("跟同學說話", "Talk to the student"),
                             action=lambda n: quiz_talk(
                                 n, "clue_bag",
-                                ["你在找人？剛剛有個人鬼鬼祟祟地在自助取書櫃拿書，還一直回頭看。",
-                                 "他背的書包我記得很清楚……想知道？先猜猜我的謎語。"], "riddle",
-                                lambda: [f"他背一個{self.outfit[2]}的書包！拿了三本微積分就往樓上衝。"],
-                                f"就是那個背{self.outfit[2]}書包的人。加油啊！")))
+                                [L("你在找人？剛剛有個人鬼鬼祟祟地在自助取書櫃拿書，還一直回頭看。", "Looking for someone? Someone was sneaking around the self-service pickup lockers just now, grabbing books and looking over his shoulder."),
+                                 L("他背的書包我記得很清楚……想知道？先猜猜我的謎語。", "I remember his backpack really well... Want to know? Solve my riddle first.")], "riddle",
+                                lambda: [L(f"他背一個{self.outfit[2]}的書包！拿了三本微積分就往樓上衝。", f"He had a {outfit_en(self.outfit[2])} backpack! Took three calculus books and rushed upstairs.")],
+                                L(f"就是那個背{self.outfit[2]}書包的人。加油啊！", f"The guy with the {outfit_en(self.outfit[2])} backpack. Good luck!"))))
         elif floor == "2F" and not phase2:
-            out.append(dict(who="教授", anchor=self.anchor("lab_pc"), label="跟教授說話",
+            out.append(dict(who="教授", anchor=self.anchor("lab_pc"), label=L("跟教授說話", "Talk to the professor"),
                             action=lambda n: quiz_talk(
                                 n, "prof_hint",
-                                ["同學，你也是來找報告文獻的？現在的學生，報告都拖到最後一天。",
-                                 "考你一題清華的常識，答對我就告訴你一件事。"], "nthu",
-                                lambda: ["不錯！剛剛有個學生在電腦教室最裡面那台電腦，一直在輸入密碼。",
-                                         "我瞄到他在試「建校那一年」……現在的學生，密碼都設這種。"],
-                                "電腦教室最裡面那台，密碼跟建校那年有關。快去吧。")))
+                                [L("同學，你也是來找報告文獻的？現在的學生，報告都拖到最後一天。", "Looking for references for your report too? Students these days leave reports to the last day."),
+                                 L("考你一題清華的常識，答對我就告訴你一件事。", "Here's a question about Tsinghua. Get it right and I'll tell you something.")], "nthu",
+                                lambda: [L("不錯！剛剛有個學生在電腦教室最裡面那台電腦，一直在輸入密碼。", "Not bad! A student was just at the last computer in the computer room, typing in a password again and again."),
+                                         L("他一邊看著一本微積分的書背，一邊打密碼……現在的學生，密碼都設這種。", "He kept looking at the spine of a calculus book while typing... students and their passwords these days.")],
+                                L("電腦教室最裡面那台，密碼跟他那本微積分有關。快去吧。", "The last computer in the computer room. The password has to do with his calculus book. Go!"))))
         elif floor == "3F" and not phase2:
-            out.append(dict(who="市民", anchor=self.anchor("tape"), label="跟阿伯說話",
+            out.append(dict(who="市民", anchor=self.anchor("tape"), label=L("跟阿伯說話", "Talk to the old man"),
                             action=lambda n: quiz_talk(
                                 n, "clue_jacket",
-                                ["少年仔，你在找人喔？剛剛有個同學在那邊聽錄音帶，聽得好認真。",
-                                 "阿伯考你一個謎語，猜對我就跟你說他穿什麼。"], "riddle",
-                                lambda: [f"他穿一件{self.outfit[0]}的外套，聽完錄音帶就往 4F 跑了。"],
-                                f"穿{self.outfit[0]}外套的那個啦，往 4F 去了。")))
+                                [L("少年仔，你在找人喔？剛剛有個同學在那邊聽錄音帶，聽得好認真。", "Looking for someone, kid? A student was listening to a tape over there, really focused."),
+                                 L("阿伯考你一個謎語，猜對我就跟你說他穿什麼。", "Answer this old man's riddle and I'll tell you what he was wearing.")], "riddle",
+                                lambda: [L(f"他穿一件{self.outfit[0]}的外套，聽完錄音帶就往 4F 跑了。", f"He had a {outfit_en(self.outfit[0])} jacket. Ran up to 4F after the tape.")],
+                                L(f"穿{self.outfit[0]}外套的那個啦，往 4F 去了。", f"The one in the {outfit_en(self.outfit[0])} jacket. Went up to 4F."))))
         elif floor == "4F" and not phase2:
-            out.append(dict(who="學生", anchor=self.world.stairs["down"]["pos"], label="跟同學說話", mark="…",
+            out.append(dict(who="學生", anchor=self.world.stairs["down"]["pos"], label=L("跟同學說話", "Talk to the student"), mark="…",
                             action=lambda n: self.dialog.talk([
-                                (n.who, "今天 4F 好多人在讀書，全部都穿得差不多……你在找誰？"),
-                                ("你", self.clue_text().replace("室友今天：", "我在找一個人：")),
-                                (n.who, "那你要看清楚喔，認錯人館員會過來罵人的。")])))
+                                (n.who, L("今天 4F 好多人在讀書，全部都穿得差不多……你在找誰？", "So many people studying on 4F today, and they all look the same... who are you looking for?")),
+                                ("你", self.clue_text().replace(L("室友今天：", "Roommate today: "), L("我在找一個人：", "I'm looking for someone: "))),
+                                (n.who, L("那你要看清楚喔，認錯人館員會過來罵人的。", "Look carefully then. Grab the wrong person and the librarian will come yell at you."))])))
         elif floor in ("5F", "6F") and phase2:
-            out.append(dict(who="學生", anchor=self.world.stairs["down"]["pos"], label="跟同學說話",
+            out.append(dict(who="學生", anchor=self.world.stairs["down"]["pos"], label=L("跟同學說話", "Talk to the student"),
                             action=lambda n: quiz_talk(
                                 n, f"tip_{floor}",
-                                ["……你也是來偷偷讀書的吧？我懂。頭包繃帶那個人一直在找你喔。",
-                                 "考你一題，答對我就告訴你考試用書放在哪。"], "prog",
+                                [L("……你也是來偷偷讀書的吧？我懂。頭包繃帶那個人一直在找你喔。", "...You're here to study in secret too, right? I get it. That guy with the bandaged head keeps looking for you."),
+                                 L("考你一題，答對我就告訴你考試用書放在哪。", "Answer this and I'll tell you where the exam books are.")], "prog",
                                 lambda: self.book_tip(),
-                                "書架那邊有發光的書，就是你要的。小心繃帶男。")))
+                                L("書架那邊有發光的書，就是你要的。小心繃帶男。", "The glowing books on the shelves are the ones you want. Watch out for bandage guy."))))
         return out
 
     def book_tip(self):
         self.helping = True      # 直接開黃色驚嘆號，標出書的位置
         left = [BOOKS[b][0] for b in self.required if f"book_{b}" not in self.items]
         if not left:
-            return ["你書都拿齊了？那就找張桌子坐下來讀吧，記得躲著繃帶男。"]
-        return [f"你要的是《{left[0]}》吧？我幫你在地圖上標起來了，跟著黃色驚嘆號走。"]
+            return [L("你書都拿齊了？那就找張桌子坐下來讀吧，記得躲著繃帶男。", "Got all your books? Then find a desk and read. Stay away from bandage guy.")]
+        return [L(f"你要的是《{left[0]}》吧？我幫你在地圖上標起來了，跟著黃色驚嘆號走。", f"You want \"{left[0]}\", right? I marked it on your map. Follow the yellow exclamation mark.")]
 
     def place_books(self):
         """第二階段：在 5F、6F 的書架上放發光的考試用書。"""
@@ -134,7 +135,7 @@ class StoryMixin:
             e.enabled = False
         self.world.interactables.remove(thing)
         self.play("page")
-        self.show_hint(f"拿到《{BOOKS[name][0]}》！找張桌子坐下來偷偷讀（按 E）。", 3)
+        self.show_hint(L(f"拿到《{BOOKS[name][0]}》！找張桌子坐下來偷偷讀（按 E）。", f"Got \"{BOOKS[name][0]}\"! Find a desk and sit down to read it in secret (press E)."), 3)
 
     def unread(self):
         return [b for b in self.required if f"book_{b}" in self.items and b not in self.studied]
@@ -146,7 +147,7 @@ class StoryMixin:
         self.reading_book = books[0]
         self.reading = 3.0
         self.player.speed = 0
-        self.show_hint(f"你翻開《{BOOKS[books[0]][0]}》，偷偷讀了起來……（別被室友看到）", 3)
+        self.show_hint(L(f"你翻開《{BOOKS[books[0]][0]}》，偷偷讀了起來……（別被室友看到）", f"You open \"{BOOKS[books[0]][0]}\" and start reading in secret... (don't let your roommate see)"), 3)
 
     def finish_reading(self):
         name = self.reading_book
@@ -156,21 +157,21 @@ class StoryMixin:
             self.studied.add(name)
             self.play("page")
             if all(b in self.studied for b in self.required):
-                self.dialog.talk([("你", f"……讀完了。{len(self.required)} 本都讀完了。"), ("旁白", "期中考當天。")],
+                self.dialog.talk([("你", L(f"……讀完了。{len(self.required)} 本都讀完了。", f"...Done. All {len(self.required)} books read.")), ("旁白", L("期中考當天。", "Exam day."))],
                                  on_done=self.ending)
             else:
-                self.show_hint(f"讀懂了！（{len(self.studied)}/{len(self.required)}）", 3)
+                self.show_hint(L(f"讀懂了！（{len(self.studied)}/{len(self.required)}）", f"Got it! ({len(self.studied)}/{len(self.required)})"), 3)
 
         def wrong():
             self.mistake()
             self.noise = 1.0
-            self.show_hint("算錯了！你翻書翻得太用力，整層都聽到了。（再讀一次）", 3)
-        self.dialog.talk([("旁白", f"《{BOOKS[name][0]}》的習題：")], quiz=pick_quiz(kind), title=QUIZ_NAMES.get(kind),
+            self.show_hint(L("算錯了！你翻書翻得太用力，整層都聽到了。（再讀一次）", "Wrong! You flipped pages so hard the whole floor heard. (Read it again)"), 3)
+        self.dialog.talk([("旁白", L(f"《{BOOKS[name][0]}》的習題：", f"An exercise from \"{BOOKS[name][0]}\":"))], quiz=pick_quiz(kind), title=QUIZ_NAMES.get(kind),
                          on_right=right, on_wrong=wrong)
 
     def grab_wrong(self, npc):
         self.mistake()
-        self.show_hint("認錯人了！那位同學嚇了一跳：「你誰啊？」", 3)
+        self.show_hint(L("認錯人了！那位同學嚇了一跳：「你誰啊？」", "Wrong person! The student jumps: \"Who are you?!\""), 3)
         npc.mode = "read"
         self.later(lambda: setattr(npc, "mode", "decoy"), 6)
         self.warn()
@@ -194,10 +195,10 @@ class StoryMixin:
             extra = next((b for b in EXTRA_BOOKS if b not in self.required), None)
             if extra:
                 self.required.append(extra)
-                why = (f"被室友抓到了！（{self.caught}/{CAUGHT_LIMIT}）書被沒收，"
-                       f"現在還要多讀一本《{BOOKS[extra][0]}》（在 {BOOKS[extra][1]}）。")
+                why = (L(f"被室友抓到了！（{self.caught}/{CAUGHT_LIMIT}）書被沒收，"
+                       f"現在還要多讀一本《{BOOKS[extra][0]}》（在 {BOOKS[extra][1]}）。", f"Caught by your roommate! ({self.caught}/{CAUGHT_LIMIT}) Your book was confiscated, " f"now you also have to read \"{BOOKS[extra][0]}\" (on {BOOKS[extra][1]})."))
             else:
-                why = f"被室友抓到了！（{self.caught}/{CAUGHT_LIMIT}）"
+                why = L(f"被室友抓到了！（{self.caught}/{CAUGHT_LIMIT}）", f"Caught by your roommate! ({self.caught}/{CAUGHT_LIMIT})")
             self.dead = False
             self.new_day(why=why)
             self.later(self.flash_fade, 0.4)
@@ -214,9 +215,9 @@ class StoryMixin:
         self.flash.color = color.rgba32(20, 10, 10, 120)
         self.note_bg.enabled = True
         self.note_x.enabled = False
-        self.note_text.text = (f"—— GAME OVER ——\n\n你被室友抓到 {self.caught} 次。\n"
+        self.note_text.text = (L(f"—— GAME OVER ——\n\n你被室友抓到 {self.caught} 次。\n"
                                "他把你的考試用書全部沒收，還在宿舍門口貼了一張「偷卷者」。\n\n"
-                               f"{self.difficulty}·第 {self.day} 天·館員警告 {self.total_warnings} 次\n按 Enter 回到大廳")
+                               f"{self.difficulty}·第 {self.day} 天·館員警告 {self.total_warnings} 次\n按 Enter 回到大廳", f"-- GAME OVER --\n\nYour roommate caught you {self.caught} times.\n" "He confiscated all your exam books and stuck a \"CRAMMER\" sign on the dorm door.\n\n" f"{diff_name(self.difficulty)} · Day {self.day} · Librarian warnings {self.total_warnings}\nPress Enter to return to the lobby"))
 
     def demo_jump(self, key):
         """Demo 快速跳關（使用者 pitch 用）：F1 線索都拿到、直接到 4F 認室友；F2 直接進第二階段的 5F。"""
@@ -234,8 +235,8 @@ class StoryMixin:
             self.load_floor(target, came="up")
             self.enter_floor(quiet=True)
             self.flash_fade()
-            self.show_hint("（Demo 跳關）" + ("線索都到手了：在 4F 的人群裡認出室友！" if key == "f1"
-                                             else "第二階段：在 5F、6F 找發光的考試用書，小心繃帶室友！"), 4)
+            self.show_hint(L("（Demo 跳關）", "(Demo skip) ") + (L("線索都到手了：在 4F 的人群裡認出室友！", "You have all the clues: spot your roommate in the 4F crowd!") if key == "f1"
+                                             else L("第二階段：在 5F、6F 找發光的考試用書，小心繃帶室友！", "Phase 2: find the glowing exam books on 5F and 6F. Watch out for your bandaged roommate!")), 4)
         self.later(go, 0.05)
 
     def start_phase2(self):
@@ -245,7 +246,7 @@ class StoryMixin:
             self.cleared = False
             self.player.mouse_sensitivity = Vec2(40, 40)
             self.spawn_roommate()
-            self.show_hint("第二階段：上 5F、6F 找 3 本考試用書，坐下偷偷讀。小心頭包繃帶的室友！", 5)
+            self.show_hint(L("第二階段：上 5F、6F 找 3 本考試用書，坐下偷偷讀。小心頭包繃帶的室友！", "Phase 2: find 3 exam books on 5F and 6F, then sit down and read them in secret. Watch out for your bandaged roommate!"), 5)
         self.dialog.talk(TRANSCRIPT, on_done=go, lock=1.5)   # 剛痛扁完還在狂按 E，等一下才吃按鍵
 
     def player_sees(self, target):
@@ -274,7 +275,7 @@ class StoryMixin:
 
             def out():
                 self.dead = False
-                self.new_day(why="你被館員請出了圖書館……")
+                self.new_day(why=L("你被館員請出了圖書館……", "The librarian escorted you out of the library..."))
                 self.later(self.flash_fade, 0.4)
 
             def go():               # 先黑畫面換到 1F（隔天也從大門口重新進來），在真的出入口演
@@ -290,8 +291,8 @@ class StoryMixin:
             self.flash.color = color.rgba32(0, 0, 0, 255)
             self.later(go, 0.05)
             return
-        line = "館內請勿奔跑！" if self.running else "請保持安靜！"
-        text = f"館員：「噓——同學，{line}」（警告 {self.warnings}/3）"
+        line = L("館內請勿奔跑！", "No running in the library!") if self.running else L("請保持安靜！", "Please keep quiet!")
+        text = L(f"館員：「噓——同學，{line}」（警告 {self.warnings}/3）", f"Librarian: \"Shh, {line}\" (warning {self.warnings}/3)")
         if (self.librarian.root.position - self.player.position).length() < 15:
             self.cut.play("warn", on_done=lambda: self.show_hint(text, 2), line=text)   # 動畫：館員轉過來搖手指
         else:
@@ -301,9 +302,9 @@ class StoryMixin:
     def roommate_spotted(self):
         self.spotted += 1
         self.play("sting", volume=0.35)
-        self.show_hint(random.choice(["室友：「！？你怎麼在這？」（抱著書逃走了）",
-                                      "室友：「我、我只是來還書的！」（拔腿就跑）",
-                                      "室友：「被發現了！」（把書塞進書包逃走）"]), 3)
+        self.show_hint(random.choice([L("室友：「！？你怎麼在這？」（抱著書逃走了）", "Roommate: \"?! What are you doing here?\" (runs off clutching his books)"),
+                                      L("室友：「我、我只是來還書的！」（拔腿就跑）", "Roommate: \"I-I'm just returning a book!\" (bolts)"),
+                                      L("室友：「被發現了！」（把書塞進書包逃走）", "Roommate: \"Busted!\" (shoves the book in his bag and flees)")]), 3)
         self.roommate.flee()
 
     def catch_roommate(self):
@@ -325,8 +326,8 @@ class StoryMixin:
         self.player.mouse_sensitivity = Vec2(0, 0)
         self.hidden = False
         self.fight = dict(hp=self.cfg["hits"], time=self.cfg["fight_time"], shake=0.0, hits=0)
-        self.fight_title.text = "抓到了！狂按 E 或滑鼠左鍵痛扁他！"
-        self.fight_line.text = "室友：「等、等一下！我可以解釋！」"
+        self.fight_title.text = L("抓到了！狂按 E 或滑鼠左鍵痛扁他！", "Got him! Mash E or left-click to beat him up!")
+        self.fight_line.text = L("室友：「等、等一下！我可以解釋！」", "Roommate: \"W-wait! I can explain!\"")
         self.hp_bg.enabled = self.hp_bar.enabled = True
         self.hp_bar.scale_x = 0.6
         self.play("sting", volume=0.4)
@@ -344,7 +345,7 @@ class StoryMixin:
             self.roommate.add_bruise()
         self.hp_bar.scale_x = 0.6 * max(0, f["hp"]) / self.cfg["hits"]
         if f["hits"] % 4 == 1:
-            self.fight_line.text = "室友：「" + random.choice(FIGHT_LINES) + "」"
+            self.fight_line.text = L("室友：「", "Roommate: \"") + random.choice(FIGHT_LINES) + L("」", "\"")
         if f["hp"] <= 0:
             self.end_fight_ui()
             self.start_phase2()
@@ -360,10 +361,10 @@ class StoryMixin:
         else:
             r.torso.rotation_x = 0
             r.head.rotation_z = 0
-        self.fight_title.text = f"狂按 E 或滑鼠左鍵痛扁他！　{max(0, f['time']):.1f} 秒"
+        self.fight_title.text = L(f"狂按 E 或滑鼠左鍵痛扁他！　{max(0, f['time']):.1f} 秒", f"Mash E or left-click to beat him up!   {max(0, f['time']):.1f} s")
         if f["time"] <= 0:   # 打不夠，他掙脫逃走
             self.end_fight_ui()
-            self.show_hint("室友掙脫了！「下次再說！」……他又跑了。", 3)
+            self.show_hint(L("室友掙脫了！「下次再說！」……他又跑了。", "Your roommate broke free! \"Some other time!\"... and he's gone again."), 3)
             self.mistake()
             self.spotted += 1
             self.roommate.flee()
@@ -382,25 +383,25 @@ class StoryMixin:
             missing = [b for b in self.required if f"book_{b}" not in items]
             n = len(self.required)
             if self.unread():
-                return f"找張桌子坐下，偷偷讀《{BOOKS[self.unread()[0]][0]}》（{len(self.studied)}/{n}）"
+                return L(f"找張桌子坐下，偷偷讀《{BOOKS[self.unread()[0]][0]}》（{len(self.studied)}/{n}）", f"Find a desk, sit down and secretly read \"{BOOKS[self.unread()[0]][0]}\" ({len(self.studied)}/{n})")
             if missing:
-                return f"到 {BOOKS[missing[0]][1]} 找《{BOOKS[missing[0]][0]}》（書架上發光的那本，{len(self.studied)}/{n}）"
-            return "讀完了！"
+                return L(f"到 {BOOKS[missing[0]][1]} 找《{BOOKS[missing[0]][0]}》（書架上發光的那本，{len(self.studied)}/{n}）", f"Go to {BOOKS[missing[0]][1]} and find \"{BOOKS[missing[0]][0]}\" (the glowing one on the shelf, {len(self.studied)}/{n})")
+            return L("讀完了！", "All read!")
         if "trail4" in items:
             if floor != "4F":
-                return "室友在 4F 中文書區！從樓梯間上去"
-            extra = "" if "notes" in items else "（清華書房的展示櫃好像藏著什麼）"
-            return f"從一堆讀書的同學裡認出室友，趁他低頭時靠近按 E 抓住他{extra}"
+                return L("室友在 4F 中文書區！從樓梯間上去", "Your roommate is in the 4F Chinese books area! Take the stairs up")
+            extra = "" if "notes" in items else L("（清華書房的展示櫃好像藏著什麼）", " (the Tsinghua Study display case seems to hide something)")
+            return L(f"從一堆讀書的同學裡認出室友，趁他低頭時靠近按 E 抓住他{extra}", f"Spot your roommate among the students, walk up while his head is down and press E to grab him{extra}")
         if "trail3" in items:
-            return "到 3F 視聽區最裡面那台（螢幕亮著）聽錄音帶" if floor == "3F" else "上 3F，找視聽區還在播的那台錄音機"
+            return L("到 3F 視聽區最裡面那台（螢幕亮著）聽錄音帶", "Go to the last station in the 3F AV area (screen on) and play the tape") if floor == "3F" else L("上 3F，找視聽區還在播的那台錄音機", "Go up to 3F and find the tape player still playing in the AV area")
         if "trail2" in items:
-            return ("登入電腦教室最裡面那台電腦（密碼提示在校史展示區）" if floor == "2F"
-                    else "上 2F，去室友預約的電腦教室")
+            return (L("登入電腦教室最裡面那台電腦（密碼跟他預約的書有關）", "Log in to the last computer in the computer room (the password has to do with his reserved book)") if floor == "2F"
+                    else L("上 2F，去室友預約的電腦教室", "Go up to 2F, to the computer room your roommate booked"))
         if floor != "1F":
-            return "線索在 1F：回去查室友今天預約了什麼"
+            return L("線索在 1F：回去查室友今天預約了什麼", "The clue is on 1F: go back and check what your roommate reserved today")
         if "locker_known" in items:
-            return f"到北邊的自助取書區，打開謎語說的那一櫃：「{LOCKER_RIDDLES[self.locker_no]}」"
-        return "先到左邊的聯合櫃臺還書，順便查室友的預約"
+            return L(f"到北邊的自助取書區，打開謎語說的那一櫃：「{LOCKER_RIDDLES[self.locker_no]}」", f"Go to the self-service pickup lockers to the north and open the one from the riddle: \"{LOCKER_RIDDLES[self.locker_no]}\"")
+        return L("先到左邊的聯合櫃臺還書，順便查室友的預約", "First return your books at the main counter on the left, and check your roommate's reservation")
 
     def ending(self):
         self.update_prompt(off=True)
@@ -416,10 +417,10 @@ class StoryMixin:
         self.note_bg.enabled = True
         self.note_x.enabled = False
         if "notes" in self.items:
-            story = ("成績公布：你 92，他 100。他翻出那本展示櫃裡的筆記：\n「這本來就是要給你的。我怕你被當，才偷偷讀。」\n"
-                     "你們決定期末不擺爛了，一起去總圖。\n\n—— 真結局：偷卷聯盟 ——")
+            story = (L("成績公布：你 92，他 100。他翻出那本展示櫃裡的筆記：\n「這本來就是要給你的。我怕你被當，才偷偷讀。」\n"
+                     "你們決定期末不擺爛了，一起去總圖。\n\n—— 真結局：偷卷聯盟 ——", "Results: you 92, him 100. He pulls out the notebook from the display case:\n\"This was for you all along. I was afraid you'd fail, so I studied in secret.\"\n" "You decide not to slack off for finals. You'll go to the library together.\n\n-- True Ending: The Cramming Club --"))
         else:
-            story = ("成績公布：你 85，他 100。\n兩個人在宿舍對看三秒，同時大喊：「你偷卷！」\n"
-                     "擺爛聯盟，正式解散。\n\n—— 結局：大家都在偷卷 ——")
-        self.note_text.text = (f"{story}\n{self.difficulty}·第 {self.day} 天·被室友發現 {self.spotted} 次·"
-                               f"館員警告 {self.total_warnings} 次\n按 Enter 看評分")
+            story = (L("成績公布：你 85，他 100。\n兩個人在宿舍對看三秒，同時大喊：「你偷卷！」\n"
+                     "擺爛聯盟，正式解散。\n\n—— 結局：大家都在偷卷 ——", "Results: you 85, him 100.\nYou stare at each other in the dorm for three seconds, then both shout: \"YOU CRAMMED!\"\n" "The Slacker Alliance is officially dissolved.\n\n-- Ending: Everyone Was Cramming --"))
+        self.note_text.text = (L(f"{story}\n{self.difficulty}·第 {self.day} 天·被室友發現 {self.spotted} 次·"
+                               f"館員警告 {self.total_warnings} 次\n按 Enter 看評分", f"{story}\n{diff_name(self.difficulty)} · Day {self.day} · Spotted by roommate {self.spotted} times · " f"Librarian warnings {self.total_warnings}\nPress Enter to see your rating"))

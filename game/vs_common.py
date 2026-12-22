@@ -1,10 +1,13 @@
 """雙人模式共用的常數、角色資料和小工具（從 versus.py 拆出來）。"""
 from ursina import Vec3
 
+from lang import EN, L
+
 FLOORS = ["1F", "2F", "3F", "4F", "5F", "6F"]
 UPPER = FLOORS[1:]
 MODES = {"hide": ("roommate", "catcher"), "patrol": ("catcher", "librarian")}
-MODE_NAME = {"hide": "躲貓貓：偷卷室友 vs 抓人的", "patrol": "巡館：抓人的 vs 館員"}
+MODE_NAME = {"hide": L("躲貓貓：偷卷室友 vs 抓人的", "Hide & Seek: Sneaky Roommate vs Catcher"),
+             "patrol": L("巡館：抓人的 vs 館員", "Patrol: Catcher vs Librarian")}
 ROUND = {"hide": 300, "patrol": 420}     # 使用者：室友十幾把沒贏過 → 躲貓貓 6 分鐘改 5 分鐘
 HEADSTART = 10         # 躲貓貓：抓人的先閉眼幾秒
 ASK_UNLOCK = 50        # 使用者（12/3）：問館員開局 50 秒後才能用，讓室友先分散
@@ -16,14 +19,18 @@ WRONG_CD = 5.0         # 平衡：抓錯之後同學跟你理論，5 秒內不�
 CROWD = {"1F": (5, 8), "2F": (4, 6), "3F": (4, 6), "4F": (5, 10), "5F": (5, 10), "6F": (5, 10)}   # 每層（走動、坐著）
 LOOK_READERS, LOOK_WALKERS = 2, 1     # 躲貓貓：每層跟室友穿一樣的同學（坐著的、走動的）
 LOOK_PER_MATE = (1, 1)   # 使用者 12/16：多人時每多一個室友，每層再多幾個穿一樣的（坐、走）；1v2 = 5 個
-ROLE_NAME = {"catcher": "抓人的", "roommate": "偷卷室友", "librarian": "館員"}
-ITEM_NAME = {"water": "一瓶水", "boost": "腎上腺素", "book": "一本書", "ask": "問館員", "cover": "同學罩我"}
+ROLE_NAME = {"catcher": L("抓人的", "Catcher"), "roommate": L("偷卷室友", "Roommate"), "librarian": L("館員", "Librarian")}
+ITEM_NAME = {"water": L("一瓶水", "Water Bottle"), "boost": L("腎上腺素", "Adrenaline"), "book": L("一本書", "Book"),
+             "ask": L("問館員", "Ask Librarian"), "cover": L("同學罩我", "Cover Me")}
 TOILET_USES = 2
 # 躲貓貓的偷卷任務：每層一個，室友做完 NEED 個再從出口溜出去就贏（使用者：改室友的獲勝機制，每層放任務）
 # 使用者：任務不要做成站點（太像第五人格）→ 改成「翻書櫃找考古題」：每層只知道大概哪一排，要一格一格翻
 # 使用者（12/2）：第一次玩的看不懂「找錯格」→ 改回站點：驚嘆號那格書櫃按 E 翻 4 秒，直接答題
-TASKS = {"1F": "別人忘在閱覽桌上的普物考古題", "2F": "夾在期刊裡的考古題", "3F": "離散數學的考古題",
-         "4F": "老師指定參考書裡的筆記", "5F": "微積分解答本", "6F": "原文書裡的期末重點"}
+TASKS = {"1F": L("別人忘在閱覽桌上的普物考古題", "physics past exam left on a reading desk"),
+         "2F": L("夾在期刊裡的考古題", "past exam tucked in a journal"),
+         "3F": L("離散數學的考古題", "discrete math past exam"),
+         "4F": L("老師指定參考書裡的筆記", "notes in the course reserve book"),
+         "5F": L("微積分解答本", "calculus solution manual"), "6F": L("原文書裡的期末重點", "final exam notes in a textbook")}
 NEED = 3               # 平衡：原本 4 份，室友太難贏
 # 多人（使用者 12/13：雙人改多人，自己決定幾隻鬼、幾個室友、幾個任務）：(抓人的, 室友) 人數
 COMBOS = [(1, 1), (1, 2), (1, 3), (2, 2)]
@@ -55,16 +62,82 @@ CHARS = {
                             "（樓梯被封鎖時 10 秒／12 秒）。", 60)},
 }
 # 使用者 12/16（新手引導）：選角大廳每個角色一句話定位，不用看細節也能選
+# 使用者 12/20：技能說明改短且明確（新手看不完）→ 選角卡只放這兩行：被動一句、Q 一句；CHARS 裡的長說明變成卡片下方的小字「詳細」
+SHORT = {
+    "senior": ("", "看室友在哪層、大概哪一帶"),
+    "athlete": ("跑得快、耳朵靈", "10 秒跑超快"),
+    "guard": ("", "鎖住這層樓梯電梯，還知道室友在不在"),
+    "stalker": ("", "藏感應器，室友踩到會通報你、他還會變慢"),
+    "dresser": ("", "變成旁邊路人的穿著"),
+    "faker": ("被探查時給假樓層", "下次通報多一個假樓層"),
+    "nerd": ("翻書快、坐著超像路人", "下一題只剩 2 選 1"),
+    "shy": ("", "6 秒內鬼看不到、聽不到你"),
+    "twin": ("", "跟路人換位置，再變出 2 個分身"),
+    "worker": ("", "站著 5 秒，直接傳到上下層"),
+}
+
+
+SHORT_EN = {
+    "senior": ("", "See which floor the roommate is on, roughly where"),
+    "athlete": ("Fast legs, sharp ears", "Sprint super fast for 10 s"),
+    "guard": ("", "Lock this floor's stairs and lift, and learn if the roommate is here"),
+    "stalker": ("", "Hide a sensor: it alerts you and slows the roommate"),
+    "dresser": ("", "Copy the outfit of the nearest student"),
+    "faker": ("Scans on you show a fake floor", "Your next alert shows an extra fake floor"),
+    "nerd": ("Searches fast, looks just like a reader", "Next question has only 2 choices"),
+    "shy": ("", "Invisible and silent to the catcher for 6 s"),
+    "twin": ("", "Swap places with a lookalike and spawn 2 clones"),
+    "worker": ("", "Stand still 5 s, then appear on another floor"),
+}
+def short_lines(key, skill):
+    passive, q = SHORT.get(key, ("", ""))
+    return ([L(f"被動：{passive}", f"Passive: {passive}")] if passive else []) + ([f"Q {skill}{L('：', ': ')}{q}"] if q else [])
+
+
 TAGS = {"senior": "全圖探查・找人核心", "athlete": "聽聲辨位・直線硬追", "guard": "封鎖樓層・關門抓人",
         "stalker": "佈置陷阱・守住動線", "dresser": "消除標記・混入人群", "faker": "假情報・騙過探查",
         "nerd": "極速偷卷・答錯不通報", "shy": "瞬間隱身・新手友善", "twin": "換位分身・甩掉追兵",
         "worker": "跨樓層移動・甩開守門"}
-STEPS = {"roommate": ("用走的裝路人（跑步有聲音）",
-                      "找「！」書櫃，答對拿考古題",
-                      "拿齊後衝去出口（綠光）"),
-         "catcher": ("聽腳步、看通報找樓層",
-                     "動作怪的人，靠近按 E 抓",
-                     "抓錯 2 次就輸！")}
+TAGS_EN = {"senior": "Map scan · core tracker", "athlete": "Hears steps · raw chaser", "guard": "Lock floors · trap them",
+           "stalker": "Set traps · hold routes", "dresser": "Wipe marks · blend in", "faker": "Fake intel · fool scans",
+           "nerd": "Fast cramming · silent misses", "shy": "Instant invisibility · beginner friendly",
+           "twin": "Swap & clones · lose chasers", "worker": "Change floors · dodge guards"}
+CHARS_EN = {
+    "catcher": {"senior": ("Senior", "Scan", "Shows which floor the roommate is on and roughly where (a big area, 3 s). The roommate notices the scan. "
+                           "If the Fibbing Junior fools you, you see 'signal glitch'.", 60),
+                "athlete": ("Athlete", "Full Sprint", "Fastest legs and sharpest ears: always 10% faster, hears running from 30 m (others 22) "
+                            "and even walking within 6 m. Press Q to sprint for 10 s at x1.6 run speed, cooldown 45 s (1 s out of breath after).", 45),
+                "guard": ("Hall Monitor", "Lockdown", "Locks this floor's stairs and lift for 20 s and tells you at once if the roommate is here "
+                          "(empty floor refunds half the cooldown). For the first 10 s the roommate can't start an exam and the stairs/lift ring an alarm; "
+                          "you run at 3.4 on this floor. The same floor can't be locked again for 30 s after it opens.", 65),
+                "stalker": ("Ambusher", "Ambush", "Hide sensors at your feet: hold up to 2 (1 back every 24 s), up to 4 placed, each lasts 75 s "
+                            "(invisible 2 s after placing). Roommate within 3.5 m: you get an alert, their outline glows through walls for 3 s "
+                            "and they slow down for 2.5 s.", 0)},
+    "roommate": {"dresser": ("Quick Changer", "Quick Change", "Instantly copy the jacket, hat and backpack of the nearest student on this floor for 30 s, "
+                             "no toilet needed (works while seated). The moment you change, every ! marking you on the catcher's map disappears "
+                             "and you run 30% faster for 2 s.", 45),
+                 "faker": ("Fibbing Junior", "Frame", "A born liar: when the Senior scans you or the Librarian is asked, they get a fake floor "
+                           "(after one lie, 35 s before you can lie again). Press Q before searching: your next exam alert shows two floors, "
+                           "one real and one fake (stores one use).", 45),
+                 "nerd": ("Bookworm", "Study Mode", "Best at blending in: when seated you read with your head down and don't follow anyone's gaze, "
+                          "exactly like an NPC. Search a shelf in 3 s (others 4), a wrong answer gives a new question at once, and the catcher "
+                          "gets your exam alert 4 s later. Others' wrong answers tell the catcher the floor; yours don't. "
+                          "Q Study Mode: next search takes 2 s with only 2 choices; still wrong refunds the whole cooldown (max 2 per round).", 30),
+                 "shy": ("Introvert", "Vanish", "For 6 s the catcher can't see you or hear your steps (not while seated or searching).", 50),
+                 "twin": ("Doppelganger", "Split Up", "Poof: swap places with a random lookalike on this floor (if they're seated you take their seat), "
+                          "and leave 2 clones behind. Used while walking: clones stroll like NPCs for 14 s; while running: they sprint off for 6 s. "
+                          "Grabbing a clone is not a wrong grab, but stuns the catcher for 3 s and the clones vanish.", 45),
+                 "worker": ("Library Aide", "Book Lift", "Press Q and stand still for 5 s (8 s for two floors), choose up or down with W/S "
+                            "(max two floors), and arrive at about the same spot on that floor (10 s / 12 s if the stairs are locked).", 60)},
+}
+if EN:
+    CHARS, SHORT, TAGS = CHARS_EN, SHORT_EN, TAGS_EN
+STEPS = {"roommate": (L("用走的裝路人（跑步有聲音）", "Walk like an NPC (running is loud)"),
+                      L("找「！」書櫃，答對拿考古題", "Find the ! shelf, answer to get the exam"),
+                      L("拿齊後衝去出口（綠光）", "Then rush to the exit (green light)")),
+         "catcher": (L("聽腳步、看通報找樓層", "Listen for steps, read alerts"),
+                     L("動作怪的人，靠近按 E 抓", "Odd behaviour? Get close, press E"),
+                     L("抓錯 2 次就輸！", "2 wrong grabs and you lose!"))}
 DISGUISE = 30.0         # 使用者 12/16：15 秒太短 → 30 秒（冷卻 45）
 DRESS_EXTRA = 5         # 躲貓貓：每層另外幾個路人穿成套的外套帽子書包（變裝達人照最近的那個換）
 DRESS_FAST, DRESS_RUN = 1.3, 2.0   # 使用者 12/16：變裝缺逃跑能力 → 換裝時小地圖標記清掉 + 2 秒 ×1.3
@@ -102,11 +175,15 @@ NERD_REFUNDS = 2       # 使用者 12/9：答錯退冷卻要有上限 → 一局
 NERD_ALERT = 10.0      # 書呆子翻到考古題後，過幾秒抓人的才收到通報（一般 6 秒）
 SEARCH_SPOTS = 1
 QUIZ_KIND = {"1F": "physics", "2F": "nthu", "3F": "discrete", "4F": "riddle", "5F": "calc", "6F": "prog"}   # 找到後要答的題目       # 每層的考古題藏在哪幾格裡（只給這一帶，要一格一格翻）
-BLOCKED = {("1F", "down"): "B1 密集書庫：館員專用。", ("6F", "up"): "7F 是行政中心，不對外開放。"}
+BLOCKED = {("1F", "down"): L("B1 密集書庫：館員專用。", "B1 compact stacks: staff only."),
+           ("6F", "up"): L("7F 是行政中心，不對外開放。", "7F is the admin office, closed to the public.")}
 
-KEYS_TIP = {"roommate": "WASD 走路　Shift 跑（會有腳步聲）　E 翻書櫃／坐下　1 2 道具　Q 技能　M 小地圖",
-            "catcher": "WASD 走路　Shift 跑　E 抓人　1 2 道具　Q 技能　M 小地圖",
-            "librarian": "WASD 走路　E 盤查　1 2 道具　Q 技能　M 小地圖"}
+KEYS_TIP = {"roommate": L("WASD 走路　Shift 跑（會有腳步聲）　E 翻書櫃／坐下　1 2 道具　Q 技能　M 小地圖",
+                         "WASD walk   Shift run (loud)   E search shelf / sit   1 2 items   Q skill   M map"),
+            "catcher": L("WASD 走路　Shift 跑　E 抓人　1 2 道具　Q 技能　M 小地圖",
+                        "WASD walk   Shift run   E grab   1 2 items   Q skill   M map"),
+            "librarian": L("WASD 走路　E 盤查　1 2 道具　Q 技能　M 小地圖",
+                          "WASD walk   E question   1 2 items   Q skill   M map")}
 KEYS_TIP_TIME = 60
 DEMO_AGAIN = 20       # Demo 模式：結算畫面幾秒後自動「同一邊再來」
 DEMO_BACK = 8         # Demo 模式：對方斷線時幾秒後回開房畫面      # 開局後幾秒內畫面最下面顯示按鍵說明
@@ -128,6 +205,28 @@ HELP = {
 }
 
 
+HELP_EN = {
+    "hide": ("2-4 computers on the same Wi-Fi or phone hotspot. One picks the mode and presses Host (catchers vs roommates, "
+             "how many exams),\nthe others press Join or type the host's IP. Once everyone is in, you go to the character lobby. "
+             "With more players the exams are shared and caught players spectate.\n\n"
+             "Roommate: on every floor some students dress exactly like you. Each floor hides one exam in\n"
+             "  the shelf with the !, press E to search for 4 s and answer its question (wrong = search again);\n"
+             "  get 3 and sneak out the exit to win (the exit is a random floor 1F-6F, shown once you're done); "
+             "survive to 22:00 (5 min) uncaught for a draw.\n"
+             "Catcher: eyes closed for the first 10 s, then search each floor for anyone acting odd and press E. "
+             "2 wrong grabs and you lose (5 s cooldown after a wrong grab).\n"
+             "Items (keys 1, 2): spill water to trip people, adrenaline to speed up, throw a book to block sight."),
+    "patrol": ("Two computers on the same Wi-Fi or phone hotspot. One picks the mode and presses Host,\n"
+               "the other presses Find Rooms or types the host's IP. All floors 1F-6F are open.\n\n"
+               "Catcher: the AI roommate is on one of 2F-6F. Spot them by their outfit and grab them, but act like a normal student.\n"
+               "  Every floor has a toilet to change clothes (2 times). Grabbing the wrong person alerts the librarian.\n"
+               "Librarian: find the catcher hiding in the crowd, E to question, 3 mistakes and you lose.\n"
+               "  The 1F CCTV room shows every camera; lasting until closing (7 min) also wins."),
+}
+if EN:
+    HELP = HELP_EN
+
+
 def angle_lerp(a, b, t):
     d = (b - a + 180) % 360 - 180
     return a + d * t
@@ -135,6 +234,9 @@ def angle_lerp(a, b, t):
 
 def wear(outfit):
     jacket, hat, bag = outfit
+    if EN:
+        from lang import outfit_en
+        return f"{outfit_en(jacket)} jacket, {outfit_en(hat)}, {outfit_en(bag)} backpack"
     return f"{jacket}外套、{hat}、{bag}書包"
 
 
@@ -167,7 +269,8 @@ def wall_cells(w):
 
 
 def combo_name(nc, nr):
-    return f"{nc} 鬼對 {nr} 室友" if nc + nr > 2 else "1 對 1"
+    return L(f"{nc} 鬼對 {nr} 室友" if nc + nr > 2 else "1 對 1",
+             f"{nc} catcher{'s' if nc > 1 else ''} vs {nr} roommate{'s' if nr > 1 else ''}" if nc + nr > 2 else "1 vs 1")
 
 
 def roster_roles(host_role, combo, n_players):

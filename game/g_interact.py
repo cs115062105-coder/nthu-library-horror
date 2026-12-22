@@ -1,4 +1,5 @@
 """互動：看得到哪些東西、按 E、密碼輸入、紙條（從 main.py 拆出來，行為不變）。"""
+from lang import EN, L, outfit_en
 from quiz import LOCKER_RIDDLES, NAMES as QUIZ_NAMES, pick as pick_quiz
 from ursina import Vec2, Vec3, camera
 from world import cell_pos
@@ -11,6 +12,9 @@ class InteractMixin:
     # ---------- 互動 ----------
     def show_note(self, text):
         self.play("page")
+        if EN:              # 英文紙條：照卡片寬度換行
+            from hud import wrap
+            text = wrap(text, 72)
         self.note_text.text = text
         self.note_bg.enabled = True
         self.note_x.enabled = self.note_x_text.enabled = True
@@ -31,11 +35,11 @@ class InteractMixin:
         out = []
         r = self.roommate
         if r.active and r.state in ("study", "look"):
-            out.append((r.position + Vec3(0, 1.0, 0), r.position, "抓住他！", self.catch_roommate))
+            out.append((r.position + Vec3(0, 1.0, 0), r.position, L("抓住他！", "Grab him!"), self.catch_roommate))
         for key, note in self.notes.items():
-            out.append((note.position, note.position, "看紙條", lambda k=key: self.read_note(k)))
+            out.append((note.position, note.position, L("看紙條", "Read the note"), lambda k=key: self.read_note(k)))
         for name, pos in self.world.clues.items():
-            label = "看白板" if name == "whiteboard" else "抽出那本凸出來的書"
+            label = L("看白板", "Read the whiteboard") if name == "whiteboard" else L("抽出那本凸出來的書", "Pull out the book that sticks out")
             look = self.world.whiteboard.position if name == "whiteboard" and self.world.whiteboard else pos
             out.append((look, pos, label, lambda n=name: self.read_clue(n)))
         for thing in self.world.interactables:
@@ -43,9 +47,9 @@ class InteractMixin:
         out += self.crowd.targets()
         if "phase2" in self.items and self.unread() and self.world.floor in ("5F", "6F"):
             for p in self.world.hides:
-                out.append((p + Vec3(0, 0.8, 0), p, "坐下來偷偷讀書", self.study))
+                out.append((p + Vec3(0, 0.8, 0), p, L("坐下來偷偷讀書", "Sit down and study in secret"), self.study))
         for direction, stair in self.world.stairs.items():
-            out.append((stair["door"].position, stair["pos"], "上樓" if direction == "up" else "下樓",
+            out.append((stair["door"].position, stair["pos"], L("上樓", "Go up") if direction == "up" else L("下樓", "Go down"),
                         lambda d=direction: self.take_stairs(d)))
         return out
 
@@ -92,9 +96,9 @@ class InteractMixin:
     def label(thing):
         kind = thing["kind"]
         if kind == "locker":
-            return f"打開 A{thing['data']:02d} 櫃"
-        return {"read": "閱讀", "counter_pc": "到櫃臺還書", "lab_pc": "使用電腦", "tape": "聽錄音帶",
-                "case": "打開展示櫃", "exam_book": "拿這本書"}.get(kind, "查看")
+            return L(f"打開 A{thing['data']:02d} 櫃", f"Open locker A{thing['data']:02d}")
+        return {"read": L("閱讀", "Read"), "counter_pc": L("到櫃臺還書", "Return books at the counter"), "lab_pc": L("使用電腦", "Use the computer"), "tape": L("聽錄音帶", "Play the tape"),
+                "case": L("打開展示櫃", "Open the display case"), "exam_book": L("拿這本書", "Take this book")}.get(kind, L("查看", "Look"))
 
     def update_prompt(self, off=False):
         """準心下方顯示現在按 E 會做什麼。"""
@@ -151,58 +155,62 @@ class InteractMixin:
 
             def wrong():
                 self.mistake()
-                self.dialog.talk([("櫃臺館員", "……同學，你真的有來過圖書館嗎？再想想看。")])
-            self.dialog.talk([("你", "還書。這三本……逾期了一點點。（為了報告借的參考文獻）"),
-                              ("櫃臺館員", "逾期三天喔。好，已經還了。還有什麼事嗎？"),
-                              ("你", "那個……可以幫我查我室友今天預約了什麼書嗎？我要找他。"),
-                              ("櫃臺館員", "查別人的預約？不行喔……除非你先答對這題館規，證明你是好讀者。")],
+                self.dialog.talk([("櫃臺館員", L("……同學，你真的有來過圖書館嗎？再想想看。", "...Have you ever actually been to a library? Think again."))])
+            self.dialog.talk([("你", L("還書。這三本……逾期了一點點。（為了報告借的參考文獻）", "Returning these. Three books... a tiny bit overdue. (References borrowed for my report.)")),
+                              ("櫃臺館員", L("逾期三天喔。好，已經還了。還有什麼事嗎？", "Three days overdue. OK, they're returned. Anything else?")),
+                              ("你", L("那個……可以幫我查我室友今天預約了什麼書嗎？我要找他。", "Um... could you check what books my roommate reserved today? I'm looking for him.")),
+                              ("櫃臺館員", L("查別人的預約？不行喔……除非你先答對這題館規，證明你是好讀者。", "Look up someone else's reservations? No... unless you answer this library-rules question first and prove you're a good reader."))],
                              quiz=pick_quiz("rule"), on_right=right, on_wrong=wrong, title=QUIZ_NAMES["rule"])
         elif kind == "exam_book":
             self.take_book(thing)
         elif kind == "locker":
             if data != self.locker_no:
-                self.show_hint(f"A{data:02d}：別人的書，不要亂開。", 2)
+                self.show_hint(L(f"A{data:02d}：別人的書，不要亂開。", f"A{data:02d}: someone else's books. Leave them alone."), 2)
                 self.mistake()
             elif "trail2" in self.items:
-                self.show_hint("你已經翻過這個櫃子了。", 2)
+                self.show_hint(L("你已經翻過這個櫃子了。", "You already searched this locker."), 2)
             else:
                 self.items.add("trail2")
                 self.play("page")
-                self.show_note("櫃子裡：《微積分 精選 500 題》《線性代數 一次搞懂》《期中考 必勝寶典》\n"
-                               "還夾著一張「2F 電腦教室」的座位預約單，時間就是今天。")
+                self.show_note(L(f"櫃子裡：《微積分 精選 500 題》《線性代數 一次搞懂》《期中考 必勝寶典》\n"
+                               f"微積分的書背貼著索書號：314.1 {self.call_no}\n"
+                               "還夾著一張「2F 電腦教室」的座位預約單，時間就是今天。", f"In the locker: \"Calculus: 500 Best Problems\", \"Linear Algebra Made Easy\", \"Midterm Survival Guide\"\n" f"The calculus book's spine has a call number: 314.1 {self.call_no}\n" "Also tucked inside: a seat booking for the \"2F computer room\", for today."))
         elif kind == "lab_pc":
             if "trail3" in self.items:
-                self.show_note("瀏覽紀錄還開著：「3F 視聽區 線代錄音」")
+                self.show_note(L("瀏覽紀錄還開著：「3F 視聽區 線代錄音」", "The browser history is still open: \"3F AV area linear algebra recording\""))
             elif "trail2" not in self.items:
-                self.show_hint("一台上鎖的電腦。（先去 1F 查查室友今天預約了什麼）", 3)
+                self.show_hint(L("一台上鎖的電腦。（先去 1F 查查室友今天預約了什麼）", "A locked computer. (Check on 1F what your roommate reserved today first.)"), 3)
                 self.mistake()
             else:
-                self.open_entry("電腦教室　登入", "密碼提示：本校在新竹建校的那一年", 4, self.lab_login)
+                self.open_entry(L("電腦教室　登入", "Computer Room · Log In"), L("密碼提示：我今天預約的那本微積分，索書號的最後四碼", "Password hint: the last 4 digits of the call number of the calculus book I reserved today"), 4, self.lab_login)
         elif kind == "tape":
             if "trail3" not in self.items:
-                self.show_hint("一台還在播的錄音機。這是誰的？", 2)
+                self.show_hint(L("一台還在播的錄音機。這是誰的？", "A tape player, still playing. Whose is this?"), 2)
                 self.mistake()
             else:
                 self.play_tape()
         elif kind == "case":
             if "notes" in self.items:
-                self.show_note("展示櫃已經空了。筆記在你書包裡。")
+                self.show_note(L("展示櫃已經空了。筆記在你書包裡。", "The display case is empty. The notes are in your backpack."))
             else:
-                self.open_entry("清華書房　展示櫃", f"三碼密碼鎖　你記得的：{self.code_hint()}", 3, self.case_open)
+                self.open_entry(L("清華書房　展示櫃", "Tsinghua Study · Display Case"), L(f"三碼密碼鎖　你記得的：{self.code_hint()}", f"3-digit lock   What you remember: {self.code_hint()}"), 3, self.case_open)
 
     def reservation(self):
-        return (f"預約取書紀錄\n讀者：陳○○（你的室友）\n書名：《微積分　精選 500 題》等 3 本\n"
-                f"取書櫃：A0?　櫃號提示：{LOCKER_RIDDLES[self.locker_no]}\n……說好的擺爛呢？")
+        return (L(f"預約取書紀錄\n讀者：陳○○（你的室友）\n書名：《微積分　精選 500 題》（索書號 314.1 {self.call_no}）等 3 本\n"
+                f"取書櫃：A0?　櫃號提示：{LOCKER_RIDDLES[self.locker_no]}\n……說好的擺爛呢？", f"Book pickup record\nReader: Chen ○○ (your roommate)\nTitle: \"Calculus: 500 Best Problems\" (call no. 314.1 {self.call_no}) and 2 more\n" f"Locker: A0?\nLocker hint: {LOCKER_RIDDLES[self.locker_no]}\n...So much for slacking off together?"))
 
+    # 使用者 12/20：建校年 1956 大家可能不知道 → 改成 1F 預約紀錄上那本書的索書號（每局不同，Demo 時看過的人也不能直接報答案）
     def lab_login(self, code):
-        if code != "1956":
-            self.show_hint("密碼錯誤。", 2)
-            self.mistake()
+        if code != self.call_no:
+            self.lab_wrong += 1
+            self.mistake()          # 先算錯誤（可能跳出卡關提示），再顯示密碼錯誤，才不會被蓋掉
+            self.show_hint(L("密碼錯誤。", "Wrong password.") if self.lab_wrong < 2 else
+                           L("密碼錯誤。\n（忘了索書號？取書櫃裡的書背有貼，1F 櫃臺電腦也能再查一次預約紀錄）", "Wrong password.\n(Forgot the call number? It's on the spine of the book in the pickup locker, or check the reservation again at the 1F counter computer.)"), 4)
             return
         self.items.add("trail3")
         self.items.add("clue_hat")
-        self.show_note("登入成功。室友的搜尋紀錄：\n「怎麼偷讀書不被室友發現」「3F 視聽區 線代錄音」\n"
-                       f"雲端相簿最新一張：今天的自拍，戴著{self.outfit[1]}（臉用貼圖遮住了）")
+        self.show_note(L("登入成功。室友的搜尋紀錄：\n「怎麼偷讀書不被室友發現」「3F 視聽區 線代錄音」\n"
+                       f"雲端相簿最新一張：今天的自拍，戴著{self.outfit[1]}（臉用貼圖遮住了）", "Logged in. Your roommate's search history:\n\"how to study secretly without roommate noticing\" \"3F AV area linear algebra recording\"\n" f"Newest photo in the cloud album: a selfie from today, wearing a {outfit_en(self.outfit[1])} (face covered with a sticker)"))
 
     def play_tape(self):
         """3F 視聽座位的錄音帶：嗶幾聲就是第一碼。"""
@@ -210,38 +218,46 @@ class InteractMixin:
             return
         self.tape_playing = True
         n = int(self.code[0])
-        self.show_hint("（喀。錄音帶開始轉）", 1.2)
+        self.show_hint(L("（喀。錄音帶開始轉）", "(Click. The tape starts turning.)"), 1.2)
         for i in range(n):
-            self.later(lambda k=i + 1: (self.play("beep"), self.show_hint("嗶 " * k, 1.5)), 1.5 + i * 0.6)
+            self.later(lambda k=i + 1: (self.play("beep"), self.show_hint(L("嗶 ", "Beep ") * k, 1.5)), 1.5 + i * 0.6)
 
         def done():
             self.tape_playing = False
             self.found.add(0)
             self.items.add("trail4")
-            self.show_note("錄音帶是室友自己錄的線代重點，最後他小聲說：\n「……錄到這裡，我上 4F 中文書區繼續讀，讀到閉館。\n絕對不能讓他知道。」\n（剛剛嗶了幾聲？記下來）")
+            self.show_note(L("錄音帶是室友自己錄的線代重點，最後他小聲說：\n「……錄到這裡，我上 4F 中文書區繼續讀，讀到閉館。\n絕對不能讓他知道。」\n（剛剛嗶了幾聲？記下來）", "The tape is your roommate's own linear algebra notes. At the end he whispers:\n\"...That's it for this one. I'm going up to the 4F Chinese books area to study until closing.\nHe must never find out.\"\n(How many beeps were there? Remember that.)"))
         self.later(done, 2.5 + n * 0.6)
 
     def case_open(self, code):
         if code != self.code:
-            self.show_hint("鎖沒有開。", 2)
+            self.show_hint(L("鎖沒有開。", "The lock didn't open."), 2)
             return
         self.items.add("notes")
         self.play("page")
-        self.show_note("展示櫃裡是一本手寫筆記，封面寫著：\n「給那個說要擺爛的傢伙　期中考重點」\n……你默默把它收進書包。")
+        self.show_note(L("展示櫃裡是一本手寫筆記，封面寫著：\n「給那個說要擺爛的傢伙　期中考重點」\n……你默默把它收進書包。", "Inside the case is a handwritten notebook. The cover says:\n\"For the guy who said he'd slack off: midterm notes\"\n...You quietly put it in your backpack."))
 
     # ---------- 輸入密碼的畫面 ----------
     def open_entry(self, title, hint, length, on_submit):
         self.entry = dict(buf="", length=length, on_submit=on_submit)
         self.hide_note()
         self.entry_bg.enabled = True
+        if EN:              # 英文提示比較長：照框的寬度換行
+            from hud import wrap
+            hint = wrap(hint, 66)
         self.entry_title.text = f"{title}\n{hint}"
+        extra = hint.count("\n") * 0.035                      # 提示比較長（推理題）時框往上長
+        self.entry_bg.scale_y = 0.45 + extra
+        self.entry_bg.y = extra / 2
+        self.entry_title.y = 0.16 + extra / 2
         self.player.mouse_sensitivity = Vec2(0, 0)
         self.refresh_entry()
 
     def refresh_entry(self):
         e = self.entry
         shown = " ".join(e["buf"].ljust(e["length"], "_"))
-        self.entry_text.text = f"{shown}\n\n數字鍵輸入　Enter 確定　Esc 取消"
+        self.entry_text.text = shown
+        self.entry_tip.text = L("數字鍵輸入　Enter 確定　Esc 取消", "Type digits   Enter Confirm   Esc Cancel")
 
     def entry_key(self, key):
         e = self.entry
@@ -263,7 +279,7 @@ class InteractMixin:
         self.entry = None
         self.entry_bg.enabled = False
         self.entry_title.text = ""
-        self.entry_text.text = ""
+        self.entry_text.text = self.entry_tip.text = ""
         self.player.mouse_sensitivity = Vec2(40, 40)
 
     def hide_note(self):

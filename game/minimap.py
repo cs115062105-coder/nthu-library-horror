@@ -8,6 +8,7 @@
 按 M 可以開關。
 """
 from PIL import Image, ImageDraw
+from lang import EN
 import time
 
 from ursina import Entity, Mesh, Text, Texture, camera, color, destroy, window
@@ -113,18 +114,20 @@ class Minimap:
             destroy(t)
         self.labels = []
         seen, boxes = set(), []
-        for (c, r), (zh, _) in world.spec.get("hanging", {}).items():
+        for (c, r), (zh, en) in world.spec.get("hanging", {}).items():
             if "樓梯" in zh or zh in seen:
                 continue
             seen.add(zh)
+            name = en if EN and en else zh          # 英文版：用吊牌上的英文名
+            w_name = sum(1 if ord(ch) > 0x2E80 else 0.5 for ch in name) if EN else len(name)
             x, y = ((c + 0.5) / self.cols - 0.5) * w, (0.5 - (r + 0.5) / self.rows) * h
-            half = len(zh) * 0.0062 + 0.004
+            half = w_name * 0.0062 + 0.004
             for _ in range(4):          # 跟已經放的名字疊在一起：往下挪一點
                 if not any(abs(x - px) < half + ph and abs(y - py) < 0.013 for px, py, ph in boxes):
                     break
                 y -= 0.013
             boxes.append((x, y, half))
-            t = Text(parent=self.root, text=zh, position=(x, y), origin=(0, 0), z=-0.025, scale=0.5,
+            t = Text(parent=self.root, text=name, position=(x, y), origin=(0, 0), z=-0.025, scale=0.5,
                      color=color.rgb32(30, 50, 120))
             t.create_background(padding=0.004, radius=0.003, color=color.rgba32(255, 255, 255, 170))
             self.labels.append(t)
