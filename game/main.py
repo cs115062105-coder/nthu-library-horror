@@ -53,7 +53,7 @@ from npc import Hunter, Librarian, Roommate, to_cell
 from player import Player
 from versus import DuoPanel
 from view3p import ThirdPerson
-from hud import Hud, card_tex, text_w, tex as hud_tex, wrap as hud_wrap
+from hud import Hud, card_tex, read_time, text_w, tex as hud_tex, wrap as hud_wrap
 import fastops
 import nav
 from shading import light_scene, refresh_nodes as refresh_shader_nodes, set_fog, update_camera
@@ -703,6 +703,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
             self.hud.push(msg, level, seconds)
             return
         if EN:
+            seconds = read_time(msg, seconds)
             msg = hud_wrap(msg, 84)      # 英文提示太長會頂到框的右邊
         self.hint.text = msg
         self.hint_bg.enabled = self.hint_bar.enabled = bool(msg)

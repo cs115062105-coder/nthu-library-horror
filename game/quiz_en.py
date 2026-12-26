@@ -120,7 +120,7 @@ BANK_EN = {
         ("A function with no return statement returns?", ["None", "0", "False", "Error"], 0),
         ("def f(*args): return len(args). f(1, 2, 3) is?", ["3", "1", "6", "Error"], 0),
         ("def f(x=[]): x.append(1); return len(x). Second call of f() returns?", ["2", "1", "0", "Error"], 0),
-        ("Calling next() on a finished generator raises?", ["StopIteration", "Returns None", "Restarts it", "Returns the last value"], 0),
+        ("What happens if you call next() on a finished generator?", ["Raises StopIteration", "Returns None", "Restarts it", "Returns the last value"], 0),
         ("Which sort is O(n log n) in the worst case?", ["Merge sort", "Quick sort", "Insertion sort", "Bubble sort"], 0),
         ("Insertion sort on already-sorted data runs in?", ["O(n)", "O(n log n)", "O(n^2)", "O(log n)"], 0),
         ("L = [3, 1, 2]; x = L.sort(). x is?", ["None", "[1, 2, 3]", "[3, 1, 2]", "Error"], 0),

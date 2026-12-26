@@ -5,6 +5,7 @@
 """
 from lang import EN, L, tokens
 import math
+import re
 
 from ursina import Button, Entity, Slider, Text, camera, color, time, window
 
@@ -796,7 +797,7 @@ class Lobby:
             n, lh = (18, 27) if self.tab != 1 else (21, 32)
             lines = [w for ln in text.split("\n") for w in p.wrap(ln, n, x1 - x0 - 100)]
             if len(lines) > int((bottom - top) // lh):
-                lines = [w for ln in text.split("\n") for w in p.wrap(ln, n, (x1 - x0) / 2 - 70)]
+                lines = self.two_columns(p, text, n, (x1 - x0) / 2 - 70, int((bottom - top) // lh))
         per = int((bottom - top) // lh)
         two = len(lines) > per
         colw = (x1 - x0 - 80) / 2
@@ -806,6 +807,23 @@ class Lobby:
             col = YEL if head and self.tab != 1 else WHITE
             p.text((x0 + 50 + c * colw, top + r * lh), ln, n, fill=col)
         p.text((x1 - 30, 650), L("← → 切換分頁　Esc 返回", "← → Switch tab　Esc Back"), 18, fill=GRY, anchor="rm")
+
+    def two_columns(self, p, text, n, width, per):
+        """英文說明分兩欄：整段一起換到右欄（不會一句話斷在兩欄），接續的行縮排對齊。"""
+        paras = []
+        for ln in text.split("\n"):
+            body = ln.lstrip("　 ")
+            lead = "　　" if re.match(r"\dF　", ln) else ln[:len(ln) - len(body)]
+            rows = [r.lstrip("　 ") for r in p.wrap(body, n, width - len(lead) * n)]
+            first = "" if re.match(r"\dF　", ln) else lead
+            paras.append([(first if i == 0 else lead) + r for i, r in enumerate(rows)] or [""])
+        left = []
+        while paras and len(left) + len(paras[0]) <= per:
+            left += paras.pop(0)
+        right = [r for q in paras for r in q]
+        while right and not right[0]:
+            right.pop(0)
+        return left + [""] * (per - len(left)) + right
 
     def draw_controls(self, p, x0, x1):
         """操作頁：左邊按鍵表（按鍵黃色、說明白色），右邊小提示。"""

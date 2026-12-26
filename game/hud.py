@@ -6,7 +6,7 @@
 - 準心下方狀態倒數條；危險時畫面邊緣泛紅
 - 按住 Tab 看事件紀錄
 圖示都是 PIL 畫的，不靠字型（字型缺字會變方塊）。"""
-from lang import L, tokens
+from lang import EN, L, tokens
 import math
 import re
 
@@ -48,6 +48,11 @@ def wrap(msg, limit):
             n += w
         out.append(cur)
     return "\n".join(out)
+
+
+def read_time(msg, secs):
+    """英文同一句話長一倍，照長度多留一點時間（中文版不變）。"""
+    return max(secs, min(7.0, 1.2 + len(msg) / 17)) if EN else secs
 
 
 def rgb(c, a=255):
@@ -248,7 +253,9 @@ class Slot:
         self.badge = ui_quad(self.root, tex("badge"), scale=0.026, position=(-s / 2 + 0.004, s / 2 - 0.004), z=-0.01)
         self.key = Text(parent=self.root, text=key, origin=(0, 0), position=(-s / 2 + 0.004, s / 2 - 0.004), z=-0.02,
                         scale=0.85, color=color.rgb32(20, 20, 20))
-        self.name = Text(parent=self.root, origin=(0, 0), position=(0, -s / 2 - 0.018), scale=0.85, color=color.white)
+        # 英文名字比格子寬：小一點、換行，不然會跟隔壁疊在一起
+        self.name = Text(parent=self.root, origin=L((0, 0), (0, 0.5)), position=(0, -s / 2 - L(0.018, 0.008)),
+                         scale=L(0.85, 0.75), color=color.white)
 
     def set(self, icon, name, frac=0.0, secs="", ready=False):
         """icon=None：空格。frac：冷卻剩幾成（0 = 可以用）。"""
@@ -265,7 +272,7 @@ class Slot:
         self.icon.texture = tex("icon_" + icon)
         self.dim.scale_y = (self.SIZE - 0.006) * max(0.0, min(1.0, frac))
         self.secs.text = secs
-        self.name.text = name
+        self.name.text = wrap(name, 11) if EN else name
         self.name.color = color.white
 
 
@@ -335,7 +342,7 @@ class Hud:
             tt = Text(parent=self.root, position=(-0.34, y), z=-0.11, scale=1.0, color=color.rgb32(160, 160, 160),
                       enabled=False)
             bar = ui_quad(self.root, None, position=(-0.255, y - 0.012), scale=(0.007, 0.03), z=-0.11, enabled=False)
-            mt = Text(parent=self.root, position=(-0.23, y), z=-0.11, scale=1.05, enabled=False)
+            mt = Text(parent=self.root, position=(-0.23, y), z=-0.11, scale=L(1.05, 0.8), enabled=False)
             self.log_rows.append((tt, bar, mt))
         self.clock = L("開局", "start")
 
@@ -367,6 +374,7 @@ class Hud:
             self.layout_minor()
             return
         self.items = [it for it in self.items if it[0] != msg]
+        secs = read_time(msg, secs)
         self.items.insert(0, [msg, level, max(2.5, secs + 1.0)])
         self.items = self.items[:3]
         if level in ("danger", "report"):
@@ -386,11 +394,15 @@ class Hud:
             if not on:
                 continue
             msg, level, _ = self.items[k]
-            msg = wrap(msg, 34 if k == 0 else 48)
+            small = EN and (k > 0 or len(msg) > 34)      # 英文長句：字小一點、一行寬一點，才不會一路蓋到準心
+            size = (1.15 if k == 0 else 0.95) if small else (1.55 if k == 0 else 1.15)
+            if t.scale_x != size:
+                t.scale = size
+            msg = wrap(msg, (48 if k == 0 else 58) if small else (34 if k == 0 else 48))
             t.text = msg
             t.color = rgb(COL[level])
             lines = msg.count("\n") + 1
-            h = (0.05 if k == 0 else 0.04) * lines + 0.012
+            h = ((0.036 if k == 0 else 0.03) if small else (0.05 if k == 0 else 0.04)) * lines + 0.012
             w = text_w(msg, t.scale_x) + 0.07
             t.position = (0.008, y - h / 2)
             bg.position, bg.scale = (0, y - h / 2), (w, h)
@@ -417,7 +429,12 @@ class Hud:
             if have:
                 tt.text, lv, mt.text = rows[k]
                 bar.color = rgb(COL[lv])
-                most = L(26, 52)
+                if EN:                       # 英文一行放不下：小字排兩行，最後面的樓層才看得到
+                    two = wrap(mt.text, 60).split("\n")
+                    mt.text = "\n".join(two[:2]) + ("..." if len(two) > 2 else "")
+                    mt.y = tt.y + (0.008 if len(two) > 1 else -0.003)
+                    continue
+                most = 26
                 if len(mt.text) > most:
                     mt.text = mt.text[:most - 1] + "…"
         if on and not rows:

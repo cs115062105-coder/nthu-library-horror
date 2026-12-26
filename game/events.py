@@ -18,7 +18,7 @@ ANNOUNCEMENTS = [
     L("（叮咚）4F 的同學，翻書請小聲一點，你翻得太認真了。", "(Ding-dong) Students on 4F, please turn pages more quietly. You're studying too hard."),
 ]
 STORIES = [
-    L("室友剛發了限時動態：「今天在宿舍睡一整天 😴」\n……背景是總圖的落地窗。", "Your roommate just posted a story: \"Sleeping in the dorm all day 😴\"\n...the background is the library's big windows."),
+    L("室友剛發了限時動態：「今天在宿舍睡一整天」\n……背景是總圖的落地窗。", "Your roommate just posted a story: \"Sleeping in the dorm all day\"\n...the background is the library's big windows."),
     L("室友剛發了限時動態：「讀書？那是什麼？能吃嗎」\n照片角落露出一本微積分。", "Your roommate just posted a story: \"Study? What's that? Can you eat it?\"\nA calculus book peeks out in the corner of the photo."),
     L("室友在群組說：「欸今天要不要一起打電動」\n訊息顯示的定位：清華大學圖書館。", "Your roommate in the group chat: \"Hey, wanna play games today?\"\nMessage location: NTHU Library."),
 ]
