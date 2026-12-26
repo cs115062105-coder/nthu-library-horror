@@ -417,8 +417,9 @@ class Hud:
             if have:
                 tt.text, lv, mt.text = rows[k]
                 bar.color = rgb(COL[lv])
-                if len(mt.text) > 26:
-                    mt.text = mt.text[:25] + "…"
+                most = L(26, 52)
+                if len(mt.text) > most:
+                    mt.text = mt.text[:most - 1] + "…"
         if on and not rows:
             self.log_rows[0][2].enabled = True
             self.log_rows[0][2].text = L("還沒有事情發生。", "Nothing has happened yet.")
@@ -468,7 +469,7 @@ class Hud:
             bottom = 0.405 - 0.048 * (len(panel["rows"]) - 1) - 0.014
         self.panel.scale_y = self.panel.y - bottom + 0.016
         self.panel.scale_x = max(0.5, text_w(self.look_t.text, 0.8) + 0.04,
-                                 self.role_t.x + text_w(self.role_t.text, 1.0) + 0.02,
+                                 self.role_t.x + text_w(self.role_t.text, 1.0) + 0.04,
                                  *(n.x + text_w(n.text, 0.85) + 0.02 for _, _, n in self.row if n.enabled))
         # 訊息倒數
         changed = False

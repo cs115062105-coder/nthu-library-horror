@@ -30,7 +30,7 @@ def text_width(s):
     return sum(2 if ord(ch) > 0x2E80 else 1 for ch in s)
 
 
-def wrap(s, width=64):
+def wrap(s, width=L(64, 84)):
     """照畫面寬度換行（中文算 2 格）；英文程式碼盡量在空白處斷，不切在字中間。"""
     out = []
     for line in s.split("\n"):

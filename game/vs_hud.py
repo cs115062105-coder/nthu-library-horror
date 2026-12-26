@@ -30,7 +30,7 @@ class HudMixin:
         sub = L("躲貓貓", "Hide & Seek")
         if self.char:
             name, skill, _, _ = CHARS[self.role][self.char]
-            sub = f"{name}｜Q {skill}"
+            sub = L(f"{name}｜Q {skill}", name)
             passive, q = SHORT.get(self.char, ("", TAGS.get(self.char, skill)))   # 使用者 12/20：技能說明短且明確
             lines.append(L(f"按 Q {skill}：{q}。", f"Press Q for {skill}: {q}.") + (L(f"被動：{passive}。", f" Passive: {passive}.") if passive else ""))
         names = [CHARS[p.role][p.char][0] for p in self.foes() if p.char in CHARS.get(p.role, {})]
@@ -115,7 +115,7 @@ class HudMixin:
             note = L(f"去 {self.exit_floor()} 出口溜出去！", f"Sneak out the exit on {self.exit_floor()}!") if n >= self.need else L("驚嘆號那格書櫃按 E", "Press E at the '!' shelf")
             nf = max(1, len(self.foes()))
             rows = [(L("考古題", "Exams"), n, self.need, "circle", note),
-                    (L("對手抓錯", "Foe misses"), self.foe_warns(), self.limit(self.other_role()) * nf, "cross", L(f"{nf} 個鬼", f"{nf} catchers") if nf > 1 else "")]
+                    (L("對手抓錯", "Foe miss"), self.foe_warns(), self.limit(self.other_role()) * nf, "cross", L(f"{nf} 個鬼", f"{nf} catchers") if nf > 1 else "")]
             if nr > 1:
                 rows.append((L("還在場上", "Still free"), self.standing("roommate"), nr, "circle", L("全被抓光就輸", "All caught = lose")))
             look = (L(f"你穿：{wear(self.outfit)}", f"You wear: {wear(self.outfit)}") if self.disguise <= 0 else L("變裝中：抓人的認不出你", "Disguised: the catcher can't tell")) + L("\nE 坐下假裝讀書", "\nE sit and pretend to read")

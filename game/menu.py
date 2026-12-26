@@ -84,7 +84,7 @@ GOAL = L("""第一階段：抓到偷卷的室友
 　　Ask the student by the lockers (riddle) → his backpack colour
 2F　Ask the professor (NTHU trivia) → computer password hint; log in → his hat
 3F　Play the tape (number of beeps = first digit of the display case); ask the old man (riddle) → his jacket colour
-4F　Lots of students studying: use the three clues to spot him, walk up while his head is down, press E, then mash E to beat him up
+4F　Lots of students studying: use the three clues to spot him, walk up while his head is down, then mash E
 　　(grabbing the wrong person gets you a warning from the librarian)
 
 Phase 2: Your turn to cram
@@ -106,7 +106,7 @@ M　　　　小地圖：小 → 放大 → 關
 Enter／X　關掉中間的紙條、筆記
 - / =　　 背景音樂音量（主選單「設定」也能調）
 ESC　　　暫停（看目前線索、下一步，也能開設定）
-Tab　　　跳過開局的新手教學
+空白鍵／Tab　跳過開局的新手教學
 
 小提示
 · 館員頭上冒「噓！」就是被警告了，一天三次就出局
@@ -127,7 +127,7 @@ M　Minimap: small → large → off
 Enter / X　Close the note in the middle
 - / =　Music volume (also in Settings on the main menu)
 ESC　Pause (see current clues and next step, open settings)
-Tab　Skip the opening tutorial
+Space / Tab　Skip the opening tutorial
 
 Tips
 · "Shh!" over the librarian's head means you got a warning. Three in one day and you're out
@@ -898,7 +898,7 @@ class Lobby:
             a, b = MODES[mode]
             p.panel((x, 158, x + cw, 640), a=215 if sel else 150, r=18,
                     outline=YEL + (255,) if sel else None, width=4 if sel else 1)
-            p.photo(photos / f"mode_{mode}.jpg", (x + 18, 176, x + cw - 18, 176 + (cw - 36) * 9 / 16), r=12)
+            p.photo(photos / f"mode_{mode}{'_en' if EN else ''}.jpg", (x + 18, 176, x + cw - 18, 176 + (cw - 36) * 9 / 16), r=12)
             ty = 176 + (cw - 36) * 9 / 16 + 14
             p.text((x + 30, ty), name, 40, fill=YEL if sel else WHITE)
             p.text((x + cw - 30, ty + 18), L(f"一局 {ROUND[mode] // 60} 分鐘", f"{ROUND[mode] // 60} min per round"), 18, fill=GRY, anchor="rm")
@@ -946,7 +946,8 @@ class Lobby:
                     outline=colr + (255,) if on else (YEL + (255,) if cur == f"role{k}" else (0, 0, 0, 0)),
                     width=3)
             p.ellipse((x + 18, y + 17, x + 38, y + 37), fill=colr)
-            p.text((x + 52, y + 27), L("我當", "I'm ") + ROLE_NAME[role], 24, anchor="lm")
+            t = L("我當", "I'm ") + ROLE_NAME[role]
+            p.text((x + 48, y + 27), t, next((n for n in range(24, 14, -1) if p.tw(t, n) <= half - 60), 14), anchor="lm")
             self.hit((x, y, x + half, y + 54), lambda k=k: self.room_pick_role(k), ("duo_room", f"role{k}"))
         if hide:            # 多人（使用者 12/13）：幾對幾、幾份考古題
             nc, nr = COMBOS[duo.combo_i]
@@ -1026,7 +1027,7 @@ class Lobby:
             p.text((p.W / 2, 548), L("人到齊就自動進選角大廳。Mac 問「允許傳入連線」、Windows 跳防火牆，請按允許", "The lobby opens when everyone's in. If Mac asks about incoming connections or Windows Firewall pops up, click Allow"), 17,
                    fill=GRY, anchor="mm")
         elif duo.waiting == "host":
-            p.text((p.W / 2, 215), L("房間開好了，等對方加入……", "Room ready, waiting for the other player…"), 34, anchor="mm")
+            p.text((p.W / 2, 215), L("房間開好了，等對方加入……", "Waiting for the other player…"), 34, anchor="mm")
             p.text((p.W / 2, 400), L("對方在「加入」會看到這個房間，或輸入", "They will see this room under \"Join\", or can type"), 22, fill=GRY, anchor="mm")
             p.text((p.W / 2, 452), duo.my_ip(), 48, fill=YEL, anchor="mm")
             p.text((p.W / 2, 510), L(f"{mode}·你當{ROLE_NAME[duo.my_role]}", f"{mode} · you're {ROLE_NAME[duo.my_role]}"), 22, fill=GRY, anchor="mm")

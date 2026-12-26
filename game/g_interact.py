@@ -14,7 +14,7 @@ class InteractMixin:
         self.play("page")
         if EN:              # 英文紙條：照卡片寬度換行
             from hud import wrap
-            text = wrap(text, 72)
+            text = wrap(text, 80)
         self.note_text.text = text
         self.note_bg.enabled = True
         self.note_x.enabled = self.note_x_text.enabled = True
@@ -103,8 +103,9 @@ class InteractMixin:
     def update_prompt(self, off=False):
         """準心下方顯示現在按 E 會做什麼。"""
         target = None if off or self.entry or self.hidden else self.focus()
-        self.prompt.text = f"[E] {target[0]}" if target else ""
-        self.prompt_bg.enabled = bool(target)
+        show = target and not self.note_bg.enabled      # 紙條開著時不要疊在字上面
+        self.prompt.text = f"[E] {target[0]}" if show else ""
+        self.prompt_bg.enabled = bool(show)
         if target:
             self.prompt_bg.scale = (len(self.prompt.text) * 0.022 + 0.04, 0.045)
         self.dot.enabled = not off
@@ -210,7 +211,7 @@ class InteractMixin:
         self.items.add("trail3")
         self.items.add("clue_hat")
         self.show_note(L("登入成功。室友的搜尋紀錄：\n「怎麼偷讀書不被室友發現」「3F 視聽區 線代錄音」\n"
-                       f"雲端相簿最新一張：今天的自拍，戴著{self.outfit[1]}（臉用貼圖遮住了）", "Logged in. Your roommate's search history:\n\"how to study secretly without roommate noticing\" \"3F AV area linear algebra recording\"\n" f"Newest photo in the cloud album: a selfie from today, wearing a {outfit_en(self.outfit[1])} (face covered with a sticker)"))
+                       f"雲端相簿最新一張：今天的自拍，戴著{self.outfit[1]}（臉用貼圖遮住了）", "Logged in. Your roommate's search history:\n\"how to study secretly without roommate noticing\" \"3F AV area linear algebra recording\"\n" f"Newest photo in the cloud album: a selfie from today, wearing {outfit_en(self.outfit[1]) if self.outfit[1] == '沒戴帽子' else 'a ' + outfit_en(self.outfit[1])} (face covered with a sticker)"))
 
     def play_tape(self):
         """3F 視聽座位的錄音帶：嗶幾聲就是第一碼。"""

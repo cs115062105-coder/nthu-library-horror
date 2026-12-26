@@ -117,13 +117,14 @@ class Minimap:
                 continue
             seen.add(zh)
             name = en if EN and en else zh          # 英文版：用吊牌上的英文名
-            w_name = sum(1 if ord(ch) > 0x2E80 else 0.5 for ch in name) if EN else len(name)
+            w_name = sum(1 if ord(ch) > 0x2E80 else 0.75 for ch in name) if EN else len(name)
             x, y = ((c + 0.5) / self.cols - 0.5) * w, (0.5 - (r + 0.5) / self.rows) * h
             half = w_name * 0.0062 + 0.004
-            for _ in range(4):          # 跟已經放的名字疊在一起：往下挪一點
-                if not any(abs(x - px) < half + ph and abs(y - py) < 0.013 for px, py, ph in boxes):
+            gap = 0.018 if EN else 0.013
+            for _ in range(5 if EN else 4):          # 跟已經放的名字疊在一起：往下挪一點
+                if not any(abs(x - px) < half + ph and abs(y - py) < gap for px, py, ph in boxes):
                     break
-                y -= 0.013
+                y -= gap
             boxes.append((x, y, half))
             t = Text(parent=self.root, text=name, position=(x, y), origin=(0, 0), z=-0.025, scale=0.5,
                      color=color.rgb32(30, 50, 120))

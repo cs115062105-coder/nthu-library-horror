@@ -650,7 +650,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         self.note_text.text = ""
         if first:
             msg = (L("18:00。你抱著逾期的書走進總圖。\n"
-                   "先去左邊的櫃臺還書，順便查查室友在搞什麼。\n頭上有「？」的路人可以問線索。", "18:00. You walk into the main library carrying overdue books. Return them at the counter on the left first,\n" "and find out what your roommate is up to. People with a \"?\" over their heads have clues."))
+                   "先去左邊的櫃臺還書，順便查查室友在搞什麼。\n頭上有「？」的路人可以問線索。", "18:00. You walk into the main library carrying overdue books. Return them at the counter on the left first, " "and find out what your roommate is up to. People with a \"?\" over their heads have clues."))
         else:
             msg = L(f"{why}\n第 {self.day} 天 18:00，你又來到總圖 {self.world.floor}。查到的線索都還記得。", f"{why}\nDay {self.day}, 18:00. You're back at the main library, {self.world.floor}. You still remember every clue.")
             title = L(f"第 {self.day} 天　18:00", f"Day {self.day}   18:00")
@@ -702,12 +702,14 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         if self.hud.on:              # 躲貓貓的新介面：訊息疊起來、分顏色（level：danger/report/info/good/minor）
             self.hud.push(msg, level, seconds)
             return
+        if EN:
+            msg = hud_wrap(msg, 84)      # 英文提示太長會頂到框的右邊
         self.hint.text = msg
         self.hint_bg.enabled = self.hint_bar.enabled = bool(msg)
         lines = msg.count("\n") + 1
         box = self.hint.getTightBounds(camera.ui) if msg else None      # 量真的字寬：每台電腦字型不一樣，用估的會超出框
         w = box[1][0] - box[0][0] if box else text_w(msg, self.hint.scale_x)
-        w, h = min(1.5, w + 0.09), lines * 0.042 + 0.024
+        w, h = min(1.5, w + 0.09), L(lines * 0.042 + 0.024, lines * 0.029 + 0.037)
         self.hint_bg.scale = (w, h)
         self.hint.x = 0.012                      # 左邊留給黃色細條
         self.hint_bar.position, self.hint_bar.scale = (-w / 2 + 0.012, -0.293), (0.007, h - 0.01)
@@ -717,6 +719,39 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
                 self.hint.text = ""
                 self.hint_bg.enabled = self.hint_bar.enabled = False
         invoke(clear, delay=seconds)
+
+    def fit_card(self):
+        """左上卡片照真的字寬、字高撐開（每台電腦字型不一樣，用字數估會塞不下；使用者 12/26）。"""
+        texts = (self.clock_text, self.goal_text, self.look_text)
+        key = tuple(t.text for t in texts)
+        if key == getattr(self, "_card_key", None):
+            return
+        self._card_key = key
+        box = self.goal_text.getTightBounds(self.ui_left)
+        bottom = min(0.405, box[0][1]) if box else 0.405        # 目標那幾行的底
+        self.look_text.y = bottom - 0.02
+        boxes = [t.getTightBounds(self.ui_left) for t in texts if t.text]
+        right = max([b[1][0] for b in boxes if b] + [0.0])
+        low = min([b[0][1] for b in boxes if b] + [bottom])
+        w = max(0.82, math.ceil((right + 0.01) / 0.02) * 0.02)
+        h = max(0.14, round(0.49 - low + 0.018, 2))
+        if (w, h) != getattr(self, "_card_size", None):
+            self._card_size = (w, h)
+            self.hud_bg.scale = (w, h)
+            self.hud_bg.texture = card_tex(w, h)
+
+    def skip_hint(self):
+        """單人模式按空白鍵：先收掉下面的提示，再來是教學卡；都沒有才輪到跳（使用者 12/26：空白鍵跳不過提示）。"""
+        if self.versus:
+            return False
+        if self.hint.text:
+            self.hint.text = ""
+            self.hint_bg.enabled = self.hint_bar.enabled = False
+            return True
+        if self.tutorial.active:
+            self.tutorial.stop()
+            return True
+        return False
 
     def flash_fade(self):
         self.flash.color = color.rgba32(0, 0, 0, 0)
@@ -776,19 +811,13 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
         minutes = 18 * 60 + int((total - max(0, self.time_left)) / total * 240)
         self.clock_text.text = (L(f"{minutes // 60:02d}:{minutes % 60:02d}　第 {self.day} 天　{self.world.floor}　"
                                 f"館員警告 {self.warnings}/3", f"{minutes // 60:02d}:{minutes % 60:02d}   Day {self.day}   {self.world.floor}   " f"Warnings {self.warnings}/3")
-                                + (L(f"　被室友抓 {self.caught}/{CAUGHT_LIMIT}", f"   Caught by roommate {self.caught}/{CAUGHT_LIMIT}") if "phase2" in self.items else ""))
+                                + (L(f"　被室友抓 {self.caught}/{CAUGHT_LIMIT}", f"   Caught {self.caught}/{CAUGHT_LIMIT}") if "phase2" in self.items else ""))
         goal = L("目標：", "Goal: ") + self.goal()
         # 目標太長就換行，左上的卡片跟著變高、線索往下挪（中文謎語、4F 的目標以前會超出黑框）
-        goal = hud_wrap(goal, L(56, 84))
-        n = goal.count("\n")
-        if getattr(self, "_goal_lines", 0) != n:
-            self._goal_lines = n
-            step = L(0.033, 0.029) * n
-            self.hud_bg.scale_y = 0.14 + step
-            self.hud_bg.texture = card_tex(0.82, round(0.14 + step, 3))
-            self.look_text.y = 0.385 - step
+        goal = hud_wrap(goal, L(56, 74))
         self.goal_text.text = goal
         self.look_text.text = "" if "phase2" in self.items else self.clue_text()
+        self.fit_card()
         self.update_help()
         self.crowd.update()
         quiet = not self.dialog.active          # 對話框打開時，左下聲音條先收起來（不然字會疊在對話框上）
@@ -836,7 +865,7 @@ class Game(SettingsMixin, MenuSceneMixin, HelpMixin, StoryMixin, InteractMixin):
             self.show_hint(L("館員好像聽到這邊有聲音，往這裡走過來了。", "The librarian seems to have heard something and is walking this way."), 2)
         self.noise_bar.scale_x = 0.3 * self.noise
         self.noise_bar.color = color.rgb32(200, 60, 40) if self.noise > 0.8 else color.rgb32(90, 90, 100)
-        self.noise_label.text = L("躲在桌子底下", "Hiding under a table") if self.hidden else L("聲音（Shift 跑步會變大）", "Noise (louder when running with Shift)")
+        self.noise_label.text = L("躲在桌子底下", "Hiding under a table") if self.hidden else L("聲音（Shift 跑步會變大）", "Noise (Shift = louder)")
 
     def update_body(self):
         if self.moving:
@@ -1066,7 +1095,7 @@ def handle_input(key):
     if game.won and game.cleared and key == "enter" and not game.results.active:
         game.open_results()
         return
-    if key in ("enter", "x") and game.note_bg.enabled and not game.cleared and game.state == "play":
+    if key in ("enter", "x", "space") and game.note_bg.enabled and not game.cleared and game.state == "play":
         game.hide_note()
         return
     if key in ("v", "f5") and game.state == "play" and not game.cleared and not game.fight:
@@ -1091,7 +1120,8 @@ def handle_input(key):
     elif key == "c" and not game.cleared and not game.fight and not game.versus:
         game.toggle_hide()
     elif key == "space" and game.state == "play" and not game.cleared and not game.fight:
-        game.jump()
+        if not game.skip_hint():
+            game.jump()
     elif key == "m":
         game.minimap.toggle()
     elif key in ("-", "="):          # 遊戲中調背景音樂音量
