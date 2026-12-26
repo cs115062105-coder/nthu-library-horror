@@ -1,5 +1,6 @@
 """單人劇情：線索、對話、第二階段讀書、痛扁、結局（從 main.py 拆出來，行為不變）。"""
-from lang import L, diff_name, outfit_en
+from lang import EN, L, diff_name, outfit_en
+from hud import wrap as word_wrap
 import math
 import random
 from minimap import bang_texture
@@ -18,7 +19,7 @@ class StoryMixin:
         jacket, hat, bag = self.outfit
         got = lambda key, v: v if key in self.items else "？"
         return (L(f"室友今天：外套 {got('clue_jacket', jacket)}　帽子 {got('clue_hat', hat)}　"
-                f"書包 {got('clue_bag', bag)}", f"Roommate today: jacket {outfit_en(got('clue_jacket', jacket))}   hat {outfit_en(got('clue_hat', hat))}   " f"backpack {outfit_en(got('clue_bag', bag))}"))
+                f"書包 {got('clue_bag', bag)}", f"Roommate today: jacket {outfit_en(got('clue_jacket', jacket))}   hat {outfit_en(got('clue_hat', hat)).replace('no hat', 'none')}   " f"backpack {outfit_en(got('clue_bag', bag))}"))
 
     def anchor(self, kind, data=None):
         it = next((t for t in self.world.interactables if t["kind"] == kind and (data is None or t.get("data") == data)), None)
@@ -218,6 +219,8 @@ class StoryMixin:
         self.note_text.text = (L(f"—— GAME OVER ——\n\n你被室友抓到 {self.caught} 次。\n"
                                "他把你的考試用書全部沒收，還在宿舍門口貼了一張「偷卷者」。\n\n"
                                f"{self.difficulty}·第 {self.day} 天·館員警告 {self.total_warnings} 次\n按 Enter 回到大廳", f"-- GAME OVER --\n\nYour roommate caught you {self.caught} times.\n" "He confiscated all your exam books and stuck a \"CRAMMER\" sign on the dorm door.\n\n" f"{diff_name(self.difficulty)} · Day {self.day} · Librarian warnings {self.total_warnings}\nPress Enter to return to the lobby"))
+        if EN:
+            self.note_text.text = word_wrap(self.note_text.text, 80)
 
     def demo_jump(self, key):
         """Demo 快速跳關（使用者 pitch 用）：F1 線索都拿到、直接到 4F 認室友；F2 直接進第二階段的 5F。"""
@@ -434,3 +437,5 @@ class StoryMixin:
                      "擺爛聯盟，正式解散。\n\n—— 結局：大家都在偷卷 ——", "Results: you 85, him 100.\nYou stare at each other in the dorm for three seconds, then both shout: \"YOU CRAMMED!\"\n" "The Slacker Alliance is officially dissolved.\n\n-- Ending: Everyone Was Cramming --"))
         self.note_text.text = (L(f"{story}\n{self.difficulty}·第 {self.day} 天·被室友發現 {self.spotted} 次·"
                                f"館員警告 {self.total_warnings} 次\n按 Enter 看評分", f"{story}\n{diff_name(self.difficulty)} · Day {self.day} · Spotted by roommate {self.spotted} times · " f"Librarian warnings {self.total_warnings}\nPress Enter to see your rating"))
+        if EN:
+            self.note_text.text = word_wrap(self.note_text.text, 80)

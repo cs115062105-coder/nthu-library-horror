@@ -1,6 +1,6 @@
 """遊戲手感（回饋：跟市面上的遊戲比，缺的是手感）：
 · Tension：被館員盯上時畫面泛紅、心跳聲、音樂變快
-· Tutorial：開局 5 步的新手教學（邊玩邊教，Tab 跳過）
+· Tutorial：開局 5 步的新手教學（邊玩邊教，空白鍵或 Tab 跳過）
 · FightFX：痛扁時的爆炸星、畫面震動、最後一拳慢動作、連擊數
 · Results：破關後的評分＋本機排行榜（可以輸入名字）
 · PauseScreen：暫停選單（跟主選單同一個樣式，右邊看目前線索和下一步）
@@ -190,7 +190,7 @@ class Tutorial:
             p.text((x + w / 2, y + 16), k, 20, fill=(30, 30, 30), anchor="mm")
             x += w + 10
         p.text((x + (8 if keys else 0), y + 16), goal, 18, fill=GRY, anchor="lm")
-        p.text((540, h - 12), L("Tab 跳過教學", "Tab to skip tutorial"), 15, fill=GRY, anchor="rb")
+        p.text((540, h - 12), L("空白鍵跳過教學", "Space: skip tutorial"), 15, fill=GRY, anchor="rb")
         self.card.texture = tex(p.img.crop((0, 0, int(560 * 2), int(h * 2))))
         self.card.scale = (560 / 720, h / 720)
         self.card.position = (0, -0.5 + 0.2 + h / 720 / 2)

@@ -103,8 +103,9 @@ class InteractMixin:
     def update_prompt(self, off=False):
         """準心下方顯示現在按 E 會做什麼。"""
         target = None if off or self.entry or self.hidden else self.focus()
-        self.prompt.text = f"[E] {target[0]}" if target else ""
-        self.prompt_bg.enabled = bool(target)
+        show = target and not self.note_bg.enabled      # 紙條開著時不要疊在字上面
+        self.prompt.text = f"[E] {target[0]}" if show else ""
+        self.prompt_bg.enabled = bool(show)
         if target:
             self.prompt_bg.scale = (len(self.prompt.text) * 0.022 + 0.04, 0.045)
         self.dot.enabled = not off

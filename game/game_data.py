@@ -1,5 +1,5 @@
 """單人劇情的文字資料、設定檔、字型等小工具（從 main.py 拆出來）。"""
-from lang import L
+from lang import EN, L
 import os
 from pathlib import Path
 from ursina import Text, application, color
@@ -92,7 +92,10 @@ FONT_CANDIDATES = [
 
 
 def wrap(s, width=20):
-    """中文沒有空白可以斷行，固定每幾個字換一行（原本的換行保留）。"""
+    """中文沒有空白可以斷行，固定每幾個字換一行（原本的換行保留）。英文照單字換行。"""
+    if EN:
+        from hud import wrap as word_wrap
+        return word_wrap(s, 3 * width)
     return "\n".join(line[i:i + width] for line in s.split("\n") for i in range(0, max(len(line), 1), width))
 
 
