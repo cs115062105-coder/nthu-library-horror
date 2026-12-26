@@ -112,7 +112,7 @@ class HelpMixin:
         在 4F 認室友那一步不指（不然直接指出室友是誰）。"""
         target = None
         if self.state == "play" and not self.cleared and not self.fight and not self.dialog.active and not self.dead \
-                and self.show_guide:
+                and self.show_guide and not self.note_bg.enabled and not self.entry:      # 紙條、輸入框開著時不要疊在上面
             target = self.help_target()
             if target is not None and "trail4" in self.items and "phase2" not in self.items and self.world.floor == "4F":
                 target = None

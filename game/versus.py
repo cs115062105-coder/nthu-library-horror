@@ -476,7 +476,9 @@ class Versus(CarMixin, TaskMixin, NpcMixin, MoveMixin, CatchMixin, SkillMixin, I
             g.player.speed = 0
             return
         if self.host:
-            self.time_left -= dt
+            # 開局那一幀的 dt 會把載入的好幾秒算進去，鬼的閉眼 10 秒一下就沒了、兩邊變成同時開始（使用者 12/26）
+            early = self.round - self.time_left < HEADSTART
+            self.time_left -= min(dt, 0.1) if early else dt
         sec = int(self.time_left) + 1
         if sec <= 10 and sec != getattr(self, "count_sec", None) and self.time_left > 0:
             self.count_sec = sec                 # 最後 10 秒每秒「嗶」（12/18 P2）

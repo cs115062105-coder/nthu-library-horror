@@ -7,7 +7,7 @@
   兩邊都站上去才開始。門旁邊有一張「對手角色一覽」海報，按 E 看對方陣營有哪些技能。
 · 角色卡、名牌、狀態列的字都先用 PIL 畫成圖片再貼上去，字不會糊掉或疊在一起。
 """
-from lang import L, tokens
+from lang import EN, L, tokens
 import math
 
 from PIL import Image, ImageDraw
@@ -340,6 +340,13 @@ def _font_img(font_path, size):
     return tx._font(font_path, size)
 
 
+def fit_font(d, font_path, text, size, width):
+    """放得進 width 的最大字級（不超過 size）：英文比較長、每台電腦字型寬度也不同，不要超出框。"""
+    while size > 14 and d.textlength(text, font=_font_img(font_path, size)) > width:
+        size -= 1
+    return _font_img(font_path, size)
+
+
 def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w=900, h=380, cd="", detail=""):
     """角色卡（跟主選單同一個樣式）：圓角深色底、黃色名字、技能標籤、說明、最下面一行操作提示。"""
     fb = _font_img(font_path, 34 if detail else 30)
@@ -353,7 +360,7 @@ def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w
     f = _font_img(font_path, 58)
     d.text((44, 26), title, font=f, fill=(255, 206, 64))
     x = 44 + d.textlength(title, font=f) + 26
-    fs = _font_img(font_path, 28)
+    fs = fit_font(d, font_path, sub, 28, w - x - 36 - 24)
     tw = d.textlength(sub, font=fs)
     d.rounded_rectangle([x, 44, x + tw + 36, 92], 24, fill=accent + (255,))
     d.text((x + 18, 68), sub, font=fs, fill=(255, 255, 255), anchor="lm")
@@ -371,7 +378,7 @@ def card_image(font_path, title, sub, body_lines, foot, accent=(226, 112, 42), w
         for chunk in dl:
             d.text((44, y), chunk, font=fd, fill=(140, 146, 160))
             y += 32
-    d.text((w - 40, h - 30), foot, font=_font_img(font_path, 25), fill=(165, 170, 185), anchor="rd")
+    d.text((w - 40, h - 30), foot, font=fit_font(d, font_path, foot, 25, w - 80), fill=(165, 170, 185), anchor="rd")
     return img
 
 
@@ -397,6 +404,13 @@ def wrap_px(s, font, width):
     """照實際字寬換行（英數字比較窄），標點不放在行首、英數字串不拆開。"""
     d = ImageDraw.Draw(Image.new("L", (1, 1)))
     out, cur = [], ""
+    if EN:                      # 英文照空白斷：don't、'glitch' 這種不從引號切開
+        for tok in tokens(s):
+            if cur and d.textlength((cur + tok).rstrip(), font=font) > width:
+                out.append(cur.rstrip())
+                cur = ""
+            cur += tok
+        return out + [cur] if cur or not out else out
     i = 0
     while i < len(s):
         j = i + 1
@@ -420,9 +434,9 @@ def plate_image(font_path, name, skill, accent):
     d.rounded_rectangle([4, 4, w - 5, h - 5], 26, fill=(16, 17, 22, 225), outline=(*accent, 255), width=3)
     d.rounded_rectangle([4, 4, w - 5, 20], 10, fill=(*accent, 255))
     d.rectangle([4, 14, w - 5, 20], fill=(16, 17, 22, 225))
-    f = _font_img(font_path, 52)
+    f = fit_font(d, font_path, name, 52, w - 40)
     d.text((w / 2, 62), name, font=f, fill=(248, 244, 232), anchor="mm")
-    fs = _font_img(font_path, 28)
+    fs = fit_font(d, font_path, skill, 28, w - 60)
     tw = d.textlength(skill, font=fs)
     d.rounded_rectangle([w / 2 - tw / 2 - 18, 96, w / 2 + tw / 2 + 18, 134], 19, fill=(*accent, 255))
     d.text((w / 2, 115), skill, font=fs, fill=(255, 255, 255), anchor="mm")
@@ -433,7 +447,7 @@ def banner_image(font_path, text, sub, bg, w=1024, h=200):
     img = Image.new("RGB", (w, h), bg)
     d = ImageDraw.Draw(img)
     for t, size, y in ((text, 92, 18), (sub, 40, 130)):
-        f = _font_img(font_path, size)
+        f = fit_font(d, font_path, t, size, w - 60)
         d.text(((w - d.textlength(t, font=f)) / 2, y), t, font=f, fill=(250, 246, 236))
     return img
 
@@ -471,7 +485,7 @@ def poster_image(font_path, title, rows, accent, w=520, h=680):
     img = Image.new("RGB", (w, h), (250, 246, 236))
     d = ImageDraw.Draw(img)
     d.rectangle([0, 0, w - 1, 110], fill=accent)
-    f = _font_img(font_path, 52)
+    f = fit_font(d, font_path, title, 52, w - 40)
     d.text(((w - d.textlength(title, font=f)) / 2, 24), title, font=f, fill=(255, 255, 255))
     y = 140
     step = min(110, (h - 210) // max(1, len(rows)))      # 角色變多就排緊一點，不壓到最下面那行字
@@ -542,15 +556,18 @@ def tutorial_image(font_path, page, w=1100, h=620):
     d.rounded_rectangle([w - 48 - tw - 36, 40, w - 48, 90], 25, fill=(*col, 255))
     d.text((w - 48 - 18, 65), chip, font=fs, fill=(255, 255, 255), anchor="rm")
     y = 136
-    fb = _font_img(font_path, 33)
+    size = 33          # 字太多就縮一點，不要壓到最下面那行提示
+    while size > 20 and sum(len(wrap_px(t, _font_img(font_path, size), w - 136)) * (size + 13) + 16 for t in lines) > h - 136 - 70:
+        size -= 1
+    fb = _font_img(font_path, size)
     for line in lines:
         for j, chunk in enumerate(wrap_px(line, fb, w - 136)):
             d.text((48 if j == 0 else 88, y), chunk, font=fb, fill=(235, 235, 240))
-            y += 46
+            y += size + 13
         y += 16
     foot = L("空白鍵下一頁　Esc 跳過　（門邊的「怎麼玩」看板按 E 可以重看）", "Space next page   Esc skip   (press E at the 'How to play' board by the door to see this again)") if page < len(TUT_PAGES) - 1 else \
         L("空白鍵或 Esc 關掉，去選角色吧！（門邊的「怎麼玩」看板按 E 可以重看）", "Space or Esc to close and go pick a character! (press E at the 'How to play' board to see this again)")
-    d.text((w - 40, h - 30), foot, font=_font_img(font_path, 25), fill=(165, 170, 185), anchor="rd")
+    d.text((w - 40, h - 30), foot, font=fit_font(d, font_path, foot, 25, w - 80), fill=(165, 170, 185), anchor="rd")
     return img
 
 
@@ -1160,7 +1177,7 @@ class PickRoom:
     def text_img(self, text, size=40, w=1100, h=84, bg=(0, 0, 0, 170), fg=(255, 255, 255)):
         img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
         d = ImageDraw.Draw(img)
-        f = _font_img(self.font, size)
+        f = fit_font(d, self.font, text, size, w - 56)
         tw = d.textlength(text, font=f)
         d.rounded_rectangle([(w - tw) / 2 - 24, 4, (w + tw) / 2 + 24, h - 4], 14, fill=bg)
         d.text(((w - tw) / 2, (h - size) / 2 - 4), text, font=f, fill=fg)
@@ -1218,13 +1235,14 @@ class PickRoom:
         d.text((44, 26), L(f"對手（{ROLE_NAME[role]}）可能會選", f"The opponent ({ROLE_NAME[role]}) may pick"), font=_font_img(self.font, 50), fill=(245, 240, 228))
         y = 120
         for head, lines in rows:
-            d.text((44, y), head, font=_font_img(self.font, 36), fill=accent)
+            d.text((44, y), head, font=fit_font(d, self.font, head, 36, w - 88), fill=accent)
             y += 56
             for ln in lines:
-                d.text((64, y), ln, font=_font_img(self.font, 28), fill=(220, 214, 200))
+                d.text((64, y), ln, font=fit_font(d, self.font, ln, 28, w - 100), fill=(220, 214, 200))
                 y += 40
             y += 14
-        d.text((44, h - 50), L("對方選了誰開局才公布　　走開或按 E 關掉", "Who they picked is revealed when the round starts   Walk away or press E to close"), font=_font_img(self.font, 26), fill=(170, 170, 170))
+        foot = L("對方選了誰開局才公布　　走開或按 E 關掉", "Who they picked is revealed when the round starts   Walk away or press E to close")
+        d.text((44, h - 50), foot, font=fit_font(d, self.font, foot, 26, w - 88), fill=(170, 170, 170))
         sw = 1.25
         self.card.texture = tex(img)
         self.card.scale, self.card.y = (sw, sw * h / w), -0.02
@@ -1340,7 +1358,7 @@ def result_image(font_path, head, why, time_line, cols, foot, win=False, w=1200,
     d.rectangle([0, 0, w - 1, h - 1], outline=accent, width=5)
 
     def center(text, size, y, fill):
-        f = _font_img(font_path, size)
+        f = fit_font(d, font_path, text, size, w - 80)
         d.text(((w - d.textlength(text, font=f)) / 2, y), text, font=f, fill=fill)
     center(head, 76, 34, accent)
     y = 140
@@ -1360,12 +1378,12 @@ def result_image(font_path, head, why, time_line, cols, foot, win=False, w=1200,
         yy = top + 56
         tf = _font_img(font_path, 40 if big else 28)
         for part in ([title] if big or d.textlength(title, font=tf) < colw - 2 * pad else title.split("·")):
-            d.text((x0 + pad, yy), part, font=tf, fill=(245, 240, 228))
+            d.text((x0 + pad, yy), part, font=fit_font(d, font_path, part, 40 if big else 28, colw - 20 - 2 * pad), fill=(245, 240, 228))
             yy += 48 if big else 34
         yy += 14 if big else 8
         for r in rows:
-            d.text((x0 + pad, yy), r, font=_font_img(font_path, 30 if big else 24), fill=(220, 214, 200))
+            d.text((x0 + pad, yy), r, font=fit_font(d, font_path, r, 30 if big else 24, colw - 20 - 2 * pad), fill=(220, 214, 200))
             yy += 44 if big else 32
-    f = _font_img(font_path, 30)
+    f = fit_font(d, font_path, foot, 30, w - 60)
     d.text(((w - d.textlength(foot, font=f)) / 2, h - 158), foot, font=f, fill=(255, 210, 120))   # 下面留給按鈕
     return img

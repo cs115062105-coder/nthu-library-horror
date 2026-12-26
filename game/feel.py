@@ -6,7 +6,7 @@
 · PauseScreen：暫停選單（跟主選單同一個樣式，右邊看目前線索和下一步）
 介面都用 menu.Painter 畫成圖片貼上去。
 """
-from lang import L, diff_name
+from lang import EN, L, diff_name, outfit_en
 import json
 import math
 import random
@@ -169,8 +169,8 @@ class Tutorial:
 
     def render(self, done=False):
         title, desc, keys, goal = STEPS[self.step]
-        h = 200
         p = Painter(self.g.font_path, 560 / 720, 2.0)
+        h = 200 if len(p.wrap(desc, 20, 510)) < 2 else 214      # 說明兩行時卡片高一點，按鍵才不會貼到底
         p.panel((4, 4, 556, h - 4), a=235, r=18)
         p.chip((24, 18, 160, 48), L(f"教學 {self.step + 1} / {len(STEPS)}", f"Tutorial {self.step + 1} / {len(STEPS)}"), 18, YEL)
         for k in range(len(STEPS)):
@@ -193,7 +193,7 @@ class Tutorial:
         p.text((540, h - 12), L("空白鍵跳過教學", "Space: skip tutorial"), 15, fill=GRY, anchor="rb")
         self.card.texture = tex(p.img.crop((0, 0, int(560 * 2), int(h * 2))))
         self.card.scale = (560 / 720, h / 720)
-        self.card.position = (0, -0.5 + 0.2 + h / 720 / 2)
+        self.card.position = (0, -0.5 + 0.222 + h / 720 / 2)      # 下面留給提示框
         self.card.enabled = True
 
     def next(self):
@@ -561,7 +561,7 @@ class PauseScreen:
         p.shade(left=600, dim=0, vignette=False)
         p.text((70, 60), L("暫停", "Paused"), 64, fill=(255, 236, 200), stroke=2, sc=(150, 30, 30))
         sub = g.clock_text.text.replace("　", "·") if g.clock_text.text else ""
-        p.text((76, 150), sub[:40], 20, fill=GRY)
+        p.text((76, 150), sub[:L(40, 80)], 20, fill=GRY)
         self.hits = []
         for i, name in enumerate(PAUSE_ITEMS):
             y = 240 + i * 62
@@ -581,15 +581,15 @@ class PauseScreen:
                 rows = [(L("考試用書", "Exam books"), L(f"讀了 {len(g.studied)} / {len(g.required)} 本", f"Read {len(g.studied)} / {len(g.required)}"), True),
                         (L("被室友抓", "Caught by roommate"), L(f"{g.caught} / 3 次", f"{g.caught} / 3 times"), True)]
             else:
-                jacket, hat, bag = g.outfit
+                jacket, hat, bag = (outfit_en(v) if EN else v for v in g.outfit)
                 rows = [(k, v if key in g.items else "？", key in g.items)
                         for k, v, key in ((L("外套", "Jacket"), jacket, "clue_jacket"), (L("帽子", "Hat"), hat, "clue_hat"), (L("書包", "Backpack"), bag, "clue_bag"))]
             for i, (a, b, ok) in enumerate(rows):
                 y = 225 + i * 50
                 p.text((x0 + 26, y), a, 22, fill=GRY)
-                p.text((x0 + 130, y), b, 24, fill=WHITE if ok else (120, 120, 130))
+                p.text((x0 + max(130, 46 + p.tw(a, 22)), y), b, 24, fill=WHITE if ok else (120, 120, 130))
             p.text((x0 + 26, 400), L("下一步", "Next step"), 22, fill=YEL)
-            goal = g.goal_text.text.replace(L("目標：", "Goal: "), "") if g.goal_text.text else ""
+            goal = g.goal_text.text.replace(L("目標：", "Goal: "), "").replace("\n", L("", " ")) if g.goal_text.text else ""
             for j, ln in enumerate(p.wrap(goal, 20, 410)[:4]):
                 p.text((x0 + 26, 435 + j * 30), ln, 20)
             p.text((x0 + 26, 556), L(f"館員警告 {g.warnings} / 3", f"Librarian warnings {g.warnings} / 3"), 20, fill=GRY)
@@ -598,10 +598,14 @@ class PauseScreen:
         self.root.scale = (window.aspect_ratio, 1)
 
     def show(self):
+        self.map_on = self.g.minimap.root.enabled       # 放大的小地圖會蓋在暫停選單上面：先收起來
+        self.g.minimap.root.enabled = False
         self.root.enabled = True
         self.render()
 
     def hide(self):
+        if self.root.enabled and getattr(self, "map_on", False):
+            self.g.minimap.root.enabled = True
         self.root.enabled = False
 
     def mouse_base(self):

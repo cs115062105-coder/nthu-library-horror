@@ -45,7 +45,7 @@ NOTES = {
     "2": L("（2F 桌上的便條，室友的字）「電腦教室最裡面那台，密碼就用我預約那本書的索書號，他絕對想不到。」\n下面又補一行：「……我為什麼要寫下來？」", "(A note on a 2F desk, in your roommate's handwriting) \"The last computer in the computer room. The password is the call number of the book I reserved. He'll never guess.\"\nAnd below: \"...why am I writing this down?\""),
     "3": L("一張計算紙，寫滿了微積分。最下面寫著：「不能讓他知道。」", "A sheet of scratch paper covered in calculus. At the bottom: \"He must never know.\""),
     "5": L("（語言學習區，耳機還是熱的）隨手寫的紙條：\n「線代錄音 → 視聽區最裡面那台（螢幕亮著）」", "(Language learning area, the headphones are still warm) A scribbled note:\n\"Linear algebra recording → last station in the AV area (screen on)\""),
-    "6": L("（被撕下來的筆記本內頁）「清華書房展示櫃：三碼。\n第一碼＝錄音帶的嗶聲數，第二碼夾在『300 科學類』的書裡，\n第三碼在討論室白板上。裡面放的是……要給他的東西。」", "(A page torn from a notebook) \"Tsinghua Study display case: 3 digits.\nDigit 1 = number of beeps on the tape, digit 2 is tucked in a book in '300 Science',\ndigit 3 is on the discussion room whiteboard. Inside is... something for him.\""),
+    "6": L("（被撕下來的筆記本內頁）「清華書房展示櫃：三碼。\n第一碼＝錄音帶的嗶聲數，第二碼夾在『300 科學類』的書裡，\n第三碼在討論室白板上。裡面放的是……要給他的東西。」", "(A page torn from a notebook) \"Tsinghua Study display case: 3 digits.\nDigit 1 = number of beeps on the tape, digit 2 is tucked in a book in '300 Science', digit 3 is on the discussion room whiteboard. Inside is... something for him.\""),
     "4": L("（B1 入口桌上）你到底怎麼進來的？館員看到會哭。", "(Desk at the B1 entrance) How did you even get in here? The librarian would cry."),
 }
 # 樓梯間的門鎖：(樓層, 方向) → (需要的東西, 沒有時的提示)。白天的樓梯大家都能走，只有這兩扇不行

@@ -21,10 +21,10 @@ BANK_EN = {
     ],
     "nthu": [
         ("What is the lake on the NTHU campus called?", ["Sun Moon Lake", "Cheng Kung Lake", "West Lake", "Love River"], 1),
-        ("The Mei Garden (梅園) honours which president?", ["Mei Yi-chi", "Hu Shih", "Cai Yuanpei", "Fu Ssu-nien"], 0),
+        ("The Mei Garden honours which president?", ["Mei Yi-chi", "Hu Shih", "Cai Yuanpei", "Fu Ssu-nien"], 0),
         ("NTHU's motto is...", ["Fraternity, Love, Sincerity", "Self-Discipline and Social Commitment", "Virtue and Learning", "Know the new, reach far"], 1),
         ("The Mei-Chu Games are NTHU versus...", ["NTU", "NYCU (Chiao Tung)", "NCKU", "NCCU"], 1),
-        ("The NTHU Main Library is inside which building?", ["General Building II", "Macronix Building (旺宏館)", "Delta Building", "Auditorium"], 1),
+        ("The NTHU Main Library is inside which building?", ["General Building II", "Macronix Building", "Delta Building", "Auditorium"], 1),
         ("NTHU's school colour is...", ["Red", "Purple", "Green", "Orange"], 1),
         ("Tsinghua was first founded in 1911 in...", ["Beijing", "Nanjing", "Shanghai", "Hsinchu"], 0),
         ("NTHU's main gate is on which road in Hsinchu?", ["Zhonghua Rd", "Guangfu Rd", "Jingguo Rd", "Dongda Rd"], 1),
