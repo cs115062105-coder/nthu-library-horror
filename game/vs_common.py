@@ -40,13 +40,13 @@ ALERT_DELAY = 6.0      # 平衡：室友翻到考古題後，過幾秒抓人的�
 # 技能平衡（使用者：所有技能平衡一下，不要有些太強）。一局 6 分鐘，冷卻 60 秒大約能用 5–6 次。
 # 原則：資訊類技能給「大概」不給精確；位移類不能跟腎上腺素疊；每個技能對方都有辦法應對。
 CHARS = {
-    "catcher": {"senior": ("學長", "探查", "顯示室友在哪一層、大概哪一帶（範圍很大，3 秒）。室友會察覺被探查。被騙子學弟騙到時會出現「訊號異常」。", 45),
-                "athlete": ("體保生", "全力衝刺", "全場最快的腿、最靈的耳朵：平常就比別人快 10%，跑步聲 30 公尺外就聽得到（別人 22），6 公尺內連走路聲都聽得到。按 Q 全力衝刺 10 秒，跑速 ×1.6，冷卻只要 35 秒（衝完喘 1 秒）", 35),
+    "catcher": {"senior": ("學長", "探查", "顯示室友在哪一層、大概哪一帶（範圍很大，3 秒）。室友會察覺被探查。被騙子學弟騙到時會出現「訊號異常」。", 60),
+                "athlete": ("體保生", "全力衝刺", "全場最快的腿、最靈的耳朵：平常就比別人快 10%，跑步聲 30 公尺外就聽得到（別人 22），6 公尺內連走路聲都聽得到。按 Q 全力衝刺 10 秒，跑速 ×1.6，冷卻 45 秒（衝完喘 1 秒）", 45),
                 "guard": ("糾察隊長", "封鎖樓梯", "把你這層的樓梯、電梯鎖住 20 秒，馬上知道室友在不在這層（沒人冷卻退一半）。"
                           "前 10 秒室友不能開始翻考古題，他去按樓梯電梯會響警鈴；你在這層跑步變 3.4。"
-                          "同一層解封後 30 秒內不能再鎖。", 50),
+                          "同一層解封後 30 秒內不能再鎖。", 65),
                 # 使用者（12/3）新版埋伏者：充能制
-                "stalker": ("埋伏者", "埋伏", "在腳下藏感應器：最多存 2 顆（每 18 秒回 1 顆），場上最多 4 顆，每顆 75 秒（放下 2 秒後隱形）。"
+                "stalker": ("埋伏者", "埋伏", "在腳下藏感應器：最多存 2 顆（每 24 秒回 1 顆），場上最多 4 顆，每顆 75 秒（放下 2 秒後隱形）。"
                             "室友走進 3.5 公尺：你收到通報、他的輪廓穿牆亮 3 秒、他變慢 2.5 秒。", 0)},
     "roommate": {"dresser": ("變裝達人", "快速換裝", "當場換成這層最近一個路人的外套帽子書包 30 秒，不用去廁所（坐著也能用）。"
                              "換裝瞬間抓人的小地圖上標你的驚嘆號全部消失，你還會快 30% 跑 2 秒。", 45),
@@ -104,13 +104,13 @@ TAGS_EN = {"senior": "Map scan · core tracker", "athlete": "Hears steps · raw 
            "twin": "Swap & clones · lose chasers", "worker": "Change floors · dodge guards"}
 CHARS_EN = {
     "catcher": {"senior": ("Senior", "Scan", "Shows which floor the roommate is on and roughly where (a big area, 3 s). The roommate notices the scan. "
-                           "If the Fibbing Junior fools you, you see 'signal glitch'.", 45),
+                           "If the Fibbing Junior fools you, you see 'signal glitch'.", 60),
                 "athlete": ("Athlete", "Full Sprint", "Fastest legs and sharpest ears: always 10% faster, hears running from 30 m (others 22) "
-                            "and even walking within 6 m. Press Q to sprint for 10 s at x1.6 run speed, cooldown only 35 s (1 s out of breath after).", 35),
+                            "and even walking within 6 m. Press Q to sprint for 10 s at x1.6 run speed, cooldown 45 s (1 s out of breath after).", 45),
                 "guard": ("Hall Monitor", "Lockdown", "Locks this floor's stairs and lift for 20 s and tells you at once if the roommate is here "
                           "(empty floor refunds half the cooldown). For the first 10 s the roommate can't start an exam and the stairs/lift ring an alarm; "
-                          "you run at 3.4 on this floor. The same floor can't be locked again for 30 s after it opens.", 50),
-                "stalker": ("Ambusher", "Ambush", "Hide sensors at your feet: hold up to 2 (1 back every 18 s), up to 4 placed, each lasts 75 s "
+                          "you run at 3.4 on this floor. The same floor can't be locked again for 30 s after it opens.", 65),
+                "stalker": ("Ambusher", "Ambush", "Hide sensors at your feet: hold up to 2 (1 back every 24 s), up to 4 placed, each lasts 75 s "
                             "(invisible 2 s after placing). Roommate within 3.5 m: you get an alert, their outline glows through walls for 3 s "
                             "and they slow down for 2.5 s.", 0)},
     "roommate": {"dresser": ("Quick Changer", "Quick Change", "Instantly copy the jacket, hat and backpack of the nearest student on this floor for 30 s, "
@@ -152,7 +152,7 @@ LOCK_NOTASK = 10      # 使用者 12/16：封鎖的前幾秒不能翻考古題�
 RELOCK = 30.0          # 使用者 12/16：同一層封鎖結束後幾秒內不能再鎖（不然室友一直被鎖在同一層，沒辦法做考古題）
 LOCK_FAST = 3.4 / 3.2   # 使用者（12/3）：糾察隊長在自己封鎖的樓層跑步 3.4（不跟腎上腺素、暴衝疊加）
 TRAP_TIME = 75.0
-TRAP_MAX_CHARGE, TRAP_RECHARGE, TRAP_MAX_ON = 2, 18.0, 4   # 使用者 12/16：場上 3→4 顆   # 存幾顆、幾秒回一顆、場上最多幾顆
+TRAP_MAX_CHARGE, TRAP_RECHARGE, TRAP_MAX_ON = 2, 24.0, 4   # 使用者 12/16：場上 3→4 顆   # 存幾顆、幾秒回一顆、場上最多幾顆
 # 多人平衡（使用者 12/15：少人的一方要加強；同晚：太強了 → 減半）：少 2 人以上抓錯上限 +1；技能冷卻乘這個
 UNDERDOG_CD = {0: 1.0, 1: 1.0, 2: 0.75}   # 使用者 12/16：1 鬼對 2 人鬼勝率 100% → 1v2 不再減冷卻
 TRAP_RADIUS, TRAP_HIDE = 3.5, 2.0                          # 感應半徑、放下後幾秒隱形（也是幾秒後才開始感應）
