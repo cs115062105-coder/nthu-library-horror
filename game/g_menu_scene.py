@@ -44,8 +44,9 @@ class MenuSceneMixin:
         if self.menu_people:      # 最靠近鏡頭的那個嘴硬
             talker = self.menu_people[0]
             img = menu_bubble(L("我真的沒讀啦！", "I swear I didn't study!"), self.font_path)
+            size = L(0.42, 0.3)      # 英文比較長，照原本大小會被畫面右邊切掉
             self.menu_bubble = Entity(parent=talker.root, model="quad", y=1.75, billboard=True,
-                                      scale=(0.42 * img.width / img.height, 0.42),
+                                      scale=(size * img.width / img.height, size),
                                       texture=Texture(img, filtering="bilinear"))
         for i in range(2):        # 窗邊走道來回走的人
             n = NPC(rng.choice(["學生", "學生", "市民"]), rng, self.font_path)

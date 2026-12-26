@@ -6,7 +6,7 @@
 · 作答後選的那個變綠（答對）或變紅（答錯，同時把正確答案標綠）0.8 秒再關掉
 整張用 PIL 畫成一張圖再貼到畫面上（跟主選單一樣），字才不會糊、排版才好控制。
 """
-from lang import L
+from lang import EN, L
 import os
 import re
 
@@ -33,6 +33,8 @@ MONO_CANDIDATES = [
 MONO = next((p for p in MONO_CANDIDATES if os.path.exists(p)), None)
 _FONTS = {}
 CODE_RE = re.compile(r"[()\[\]{}=]|\bdef\b|\bprint\b|\bfor\b|\breturn\b|\+\+|::|->|'")
+if EN:      # 英文題目裡的 for、return、what's 只是普通句子，要有真的程式符號才算
+    CODE_RE = re.compile(r"[\[\]{}=]|\w\(|\bdef \w|\+\+|::|->|'\w+'")
 
 
 def font(path, size):

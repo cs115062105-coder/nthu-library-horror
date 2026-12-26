@@ -272,7 +272,7 @@ class SkillMixin:
             swapped = self.swap_with_lookalike(p)
             g.play("sting", volume=0.3)
             secs = int(CLONE_MODES[mode][0])
-            g.show_hint((L("煙一散，你已經跟這層穿一樣的同學換了位置！", "The smoke clears and you've swapped places with a lookalike on this floor!") if swapped else L("煙霧裡你往旁邊一閃！", "You dodge sideways in the smoke!")) +
+            g.show_hint((L("煙一散，你已經跟這層穿一樣的同學換了位置！", "The smoke clears and you've swapped places with a lookalike on this floor! ") if swapped else L("煙霧裡你往旁邊一閃！", "You dodge sideways in the smoke! ")) +
                         (L(f"分身往兩邊狂奔（{secs} 秒）。", f"Clones sprint off both ways ({secs} s).") if mode == "run" else L(f"分身裝成路人往兩邊走（{secs} 秒）。", f"Clones stroll off like NPCs ({secs} s).")),
                         3, level="good")
         elif self.char == "faker":

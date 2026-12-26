@@ -120,7 +120,7 @@ class Dialog:
         img, self.boxes = quizpanel.render(self.font_path, window.aspect_ratio, k, who, col, q, options,
                                            hover=self.hover, picked=self.picked, answer=right,
                                            tag=bool(self.title),
-                                           code=None if not self.title else "程式" in self.title)
+                                           code=None if not self.title else ("程式" in self.title or "Programming" in self.title))
         self.panel.scale = (window.aspect_ratio, 1)
         quizpanel.upload(self.panel, img, self.holder)
 
@@ -239,5 +239,8 @@ class Dialog:
         if not self.lines:
             return
         words = self.lines[self.i][1]
-        self.shown = min(len(words), self.shown + time.dt * 30)
-        self.text.text = wrap(words[:int(self.shown)])
+        self.shown = min(len(words), self.shown + time.dt * L(30, 60))      # 英文字母多，打字快一點
+        if EN:                 # 先排好整句再一個一個出現，不然打到一半的單字會跳到下一行
+            self.text.text = wrap(words)[:int(self.shown)]
+        else:
+            self.text.text = wrap(words[:int(self.shown)])
