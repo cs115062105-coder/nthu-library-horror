@@ -10,6 +10,7 @@ import math
 import os
 import weakref
 import random
+import sys
 from collections import deque
 
 from panda3d.core import BoundingSphere, LMatrix4f, Point3, PTA_LMatrix4f
@@ -177,7 +178,8 @@ HIP_B, TORSO_B, ARM_B, ELBOW_B, LEG_B, KNEE_B, FOOT_B = 0, 1, 2, 4, 6, 8, 10    
 _SKIN_UV = {}
 _LIVE = weakref.WeakSet()
 _task = None
-SKIN = os.environ.get("TJ_NOSKIN") != "1"     # TJ_NOSKIN=1：退回一節一節的舊做法（比較、除錯用）
+# TJ_NOSKIN=1 或 python game/main.py --safe：退回一節一節的舊做法（某些顯示卡驅動畫蒙皮會破圖時用）
+SKIN = os.environ.get("TJ_NOSKIN") != "1" and "--safe" not in sys.argv
 
 
 def _skin_weights(mesh, kind, side):
@@ -252,7 +254,8 @@ def _skin_task(task):
             if p._head_dirty:
                 p._head_dirty = False
                 p._merge_head()
-            if p._seen and p._pose_now:          # 這一幀關節有重擺過才要重算蒙皮
+            if p._seen and (p._pose_now or not p._skinned):     # 這一幀關節有重擺過才要重算蒙皮；第一次被看到一定要算
+                p._skinned = True
                 p.skin_update()
             step = next((k for dist, k in ANIM_STEPS if d > dist), 1)
             p._pose_now = (_frame[0] + p._phase) % step == 0      # 下一幀要不要擺姿勢（每個人錯開）
@@ -278,7 +281,7 @@ class Person:
     _seen = True          # 上一幀在不在鏡頭前面（_skin_task 算的）；看不到的人不用擺姿勢
     _pose_now = True      # 這一幀要不要擺姿勢（遠的人隔幀擺，_skin_task 算的）
     _phase = 0
-
+    _skinned = False      # 蒙皮算過了沒
 
     def __init__(self, shirt, pants, hair, skin=color.rgb32(235, 200, 170), style="short", glasses=True,
                  shoes=(60, 50, 45), top="jacket", build=None, fit="loose", inner=(44, 44, 50), sleeves="long",
@@ -368,6 +371,9 @@ class Person:
                                                 for j in grp]
         self._unbind = [LMatrix4f.translate_mat(-j.getPos(self.skin_np)) for j in self._bones]
         self._pta = PTA_LMatrix4f.empty_array(len(self._bones))
+        # empty_array 不會清成 0，裡面是記憶體剩下的垃圾：還沒算過就被畫出來，整個人會炸成黑白大三角形（使用者 12/26 破圖）
+        for i in range(len(self._bones)):
+            self._pta[i] = LMatrix4f.ident_mat()
         kinds = {id(self.torso): ("torso", 0)}
         for side in (0, 1):
             for grp, kind in ((self.arms, "arm"), (self.elbows, "elbow"), (self.legs, "leg"), (self.knees, "knee"),
