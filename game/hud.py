@@ -395,10 +395,10 @@ class Hud:
                 continue
             msg, level, _ = self.items[k]
             small = EN and (k > 0 or len(msg) > 34)      # 英文長句：字小一點、一行寬一點，才不會一路蓋到準心
-            size = (1.15 if k == 0 else 0.95) if small else (1.55 if k == 0 else 1.15)
+            size = (1.1 if k == 0 else 0.95) if small else (1.55 if k == 0 else 1.15)
             if t.scale_x != size:
                 t.scale = size
-            msg = wrap(msg, (48 if k == 0 else 58) if small else (34 if k == 0 else 48))
+            msg = wrap(msg, (44 if k == 0 else 58) if small else (34 if k == 0 else 48))
             t.text = msg
             t.color = rgb(COL[level])
             lines = msg.count("\n") + 1
