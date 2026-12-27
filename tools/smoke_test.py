@@ -47,7 +47,7 @@ def child_single():
     m = _boot()
     g, app, lobby = m.game, m.app, m.lobby
     _steps(app, 10)
-    for scr in ("title", "main", "diff", "help", "settings", "board", "duo_mode", "duo_room"):
+    for scr in ("title", "main", "diff", "help", "settings", "board", "duo_room"):
         lobby.show(scr) if scr == "title" else lobby.go(scr, sound=False)
         _steps(app, 3)
     # 設定頁：真的用「滑鼠點」畫質按鈕和拉音量滑桿（之前整列的空白點擊區蓋在按鈕上面，點不動）
@@ -130,8 +130,10 @@ def child_duo(side):
     lobby.input("space")
     d = lobby.duo
     d.open()
-    _steps(app, 3)
-    lobby.input("enter")
+    assert lobby.screen == "duo_room", "多人連線應該直接到開房間／加入"
+    lobby.input("escape")
+    assert lobby.screen == "main", "開房間畫面按 Esc 應該回主選單"
+    d.open()
     _steps(app, 5)
     if side == "host":
         lobby.input("enter")
@@ -281,8 +283,7 @@ def child_multi(idx):
     _steps(app, 10)
     d = lobby.duo
     d.open()
-    _steps(app, 3)
-    lobby.input("enter")                          # 躲貓貓
+    assert lobby.screen == "duo_room", "多人連線應該直接到開房間／加入"
     _steps(app, 5)
     if idx == 0:
         d.combo_i = versus.COMBOS.index((1, 3))

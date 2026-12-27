@@ -8,7 +8,7 @@ from vs_common import (CHARS, COMBOS, MODES, NEED, NEED_CHOICES, ROLE_NAME, rost
 
 class DuoPanel:
     """連線的流程：選模式 → 開房間（選邊、幾對幾、幾份考古題）／加入（自動找到的房間或輸入 IP）→ 等人到齊 → 選角大廳 → 開始。
-    畫面由 menu.Lobby 畫（duo_mode／duo_room／duo_wait），這裡只管連線和狀態。
+    畫面由 menu.Lobby 畫（duo_room／duo_wait），這裡只管連線和狀態。
     多人（使用者 12/13）：躲貓貓最多 4 人（1 對 1、1 鬼對 2／3 室友、2 鬼對 2 室友）；巡館還是 2 人。"""
 
     def __init__(self, lobby, game):
@@ -48,7 +48,7 @@ class DuoPanel:
 
     @property
     def combo(self):
-        return COMBOS[self.combo_i] if self.mode == "hide" else (1, 1)
+        return COMBOS[self.combo_i]
 
     def my_ip(self):
         if self._ip is None:
@@ -86,10 +86,10 @@ class DuoPanel:
         self.lobby.dirty = True
 
     def open(self, status=""):
-        """從主選單進來：先選模式。"""
+        """從主選單進來：直接到開房間／加入（使用者 12/27：巡館模式刪掉，只剩躲貓貓）。"""
+        self.pick("hide")
         self.status = status
-        self.lobby.sel["duo_mode"] = 0 if self.mode == "hide" else 1
-        self.lobby.go("duo_mode")
+        self.lobby.go("duo_room")
 
     def cancel(self):
         if self.net:
@@ -230,7 +230,7 @@ class DuoPanel:
             self.lobby.go("duo_wait")
 
     def all_in(self):
-        """房主：人到齊了 → 分配角色，大家一起進選角大廳（巡館直接開始）。"""
+        """房主：人到齊了 → 分配角色，大家一起進選角大廳。"""
         net = self.net
         net.seal()
         seed = random.randrange(1, 10 ** 9)
@@ -239,14 +239,9 @@ class DuoPanel:
         self.roster = {0: self.my_role, **{pid: base[k + 1] for k, pid in enumerate(others)}}
         m = {"seed": seed, "mode": self.mode, "need": self.need,
              "roster": {str(k): v for k, v in self.roster.items()}}
-        if self.mode == "hide":     # 躲貓貓：先進選角大廳
-            for pid in others:
-                net.send(dict(m, t="lobby", role=self.roster[pid], to=pid))
-            self.enter_pick(self.my_role, seed, self.mode)
-        else:
-            for pid in others:
-                net.send(dict(m, t="start", role=self.roster[pid], to=pid))
-            self.begin(self.my_role, seed, self.mode)
+        for pid in others:
+            net.send(dict(m, t="lobby", role=self.roster[pid], to=pid))
+        self.enter_pick(self.my_role, seed, self.mode)
 
     def update(self):
         # 停在「開房間／加入」畫面時一直找房間

@@ -5,10 +5,9 @@ from lang import EN, L
 
 FLOORS = ["1F", "2F", "3F", "4F", "5F", "6F"]
 UPPER = FLOORS[1:]
-MODES = {"hide": ("roommate", "catcher"), "patrol": ("catcher", "librarian")}
-MODE_NAME = {"hide": L("躲貓貓：偷卷室友 vs 抓人的", "Hide & Seek: Sneaky Roommate vs Catcher"),
-             "patrol": L("巡館：抓人的 vs 館員", "Patrol: Catcher vs Librarian")}
-ROUND = {"hide": 300, "patrol": 420}     # 使用者：室友十幾把沒贏過 → 躲貓貓 6 分鐘改 5 分鐘
+MODES = {"hide": ("roommate", "catcher")}
+MODE_NAME = {"hide": L("躲貓貓：偷卷室友 vs 抓人的", "Hide & Seek: Sneaky Roommate vs Catcher")}
+ROUND = {"hide": 300}     # 使用者：室友十幾把沒贏過 → 躲貓貓 6 分鐘改 5 分鐘
 HEADSTART = 10         # 躲貓貓：抓人的先閉眼幾秒
 ASK_UNLOCK = 50        # 使用者（12/3）：問館員開局 50 秒後才能用，讓室友先分散
 COVER_SEEN = 5.0       # 同學罩我：抓人的準確位置標幾秒
@@ -188,24 +187,18 @@ DEMO_AGAIN = 20       # Demo 模式：結算畫面幾秒後自動「同一邊再
 DEMO_BACK = 8         # Demo 模式：對方斷線時幾秒後回開房畫面      # 開局後幾秒內畫面最下面顯示按鍵說明
 
 HELP = {
-    "hide": ("2–4 台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」（選幾鬼對幾室友、幾份考古題），\n"
+    "hide": ("2–4 台電腦連同一個 Wi-Fi 或手機熱點。一台按「開房間」（選幾鬼對幾室友、幾份考古題），\n"
              "其他台按「加入」或輸入對方的 IP。人到齊就進選角大廳。多人時考古題全隊共用，被抓的人改當觀戰。\n\n"
              "偷卷室友：每層都有同學跟你穿得一模一樣。每層有一份考古題藏在\n"
              "　驚嘆號那格書櫃，按 E 翻 4 秒，找到要答對上面的題目（答錯要再翻一次）；\n"
              "　拿到 3 份從出口溜出去就贏（出口每局隨機在 1F–6F，做完才會標出來）；撐到 22:00（5 分鐘）沒被抓算和局。\n"
              "抓人的：前 10 秒閉眼，之後一層層找出動作怪怪的人按 E 抓。抓錯 2 次輸（抓錯後 5 秒不能再抓）。\n"
              "道具（1、2 鍵）：水倒地上讓人滑倒、腎上腺素加速、丟書擋視線。"),
-    "patrol": ("兩台電腦連同一個 Wi-Fi 或手機熱點。一台選模式按「開房間」，\n"
-               "另一台按「自動找房間」或輸入對方的 IP。整棟 1F–6F 都能跑。\n\n"
-               "抓人的：AI 室友在 2F–6F 某一層，照穿著認出他抓住他，但要裝成普通同學。\n"
-               "　每層都有廁所可以換衣服（2 次）。抓錯人館員會收到通報。\n"
-               "館員：找出混在人群裡的抓人的，E 盤查，錯 3 次輸。\n"
-               "　1F 監控室可以看全館監視器；撐到閉館（7 分鐘）也算贏。"),
 }
 
 
 HELP_EN = {
-    "hide": ("2-4 computers on the same Wi-Fi or phone hotspot. One picks the mode and presses Host (catchers vs roommates, "
+    "hide": ("2-4 computers on the same Wi-Fi or phone hotspot. One presses Host (catchers vs roommates, "
              "how many exams),\nthe others press Join or type the host's IP. Once everyone is in, you go to the character lobby. "
              "With more players the exams are shared and caught players spectate.\n\n"
              "Roommate: on every floor some students dress exactly like you. Each floor hides one exam in\n"
@@ -215,12 +208,6 @@ HELP_EN = {
              "Catcher: eyes closed for the first 10 s, then search each floor for anyone acting odd and press E. "
              "2 wrong grabs and you lose (5 s cooldown after a wrong grab).\n"
              "Items (keys 1, 2): spill water to trip people, adrenaline to speed up, throw a book to block sight."),
-    "patrol": ("Two computers on the same Wi-Fi or phone hotspot. One picks the mode and presses Host,\n"
-               "the other presses Find Rooms or types the host's IP. All floors 1F-6F are open.\n\n"
-               "Catcher: the AI roommate is on one of 2F-6F. Spot them by their outfit and grab them, but act like a normal student.\n"
-               "  Every floor has a toilet to change clothes (2 times). Grabbing the wrong person alerts the librarian.\n"
-               "Librarian: find the catcher hiding in the crowd, E to question, 3 mistakes and you lose.\n"
-               "  The 1F CCTV room shows every camera; lasting until closing (7 min) also wins."),
 }
 if EN:
     HELP = HELP_EN
